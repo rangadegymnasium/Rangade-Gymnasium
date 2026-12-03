@@ -852,4 +852,26 @@ begin
 end $$;
 
 reset role;
+-- Sign-in bootstrap returns each user's own role (regression: role column was read as the user id).
+do $$
+declare v_case record; v jsonb;
+begin
+  for v_case in select * from (values
+    ('11000000-0000-0000-0000-000000000001'::uuid, 'admin'),
+    ('11000000-0000-0000-0000-000000000004'::uuid, 'staff'),
+    ('11000000-0000-0000-0000-000000000005'::uuid, 'member')) t(uid, role)
+  loop
+    perform test.login(v_case.uid);
+    execute 'set local role authenticated';
+    v := app_bootstrap();
+    execute 'reset role';
+    if v -> 'user' ->> 'role' is distinct from v_case.role then
+      raise exception 'app_bootstrap returned role % for %, expected %', v -> 'user' ->> 'role', v_case.uid, v_case.role;
+    end if;
+    if (v -> 'user' ->> 'id')::uuid is distinct from v_case.uid then
+      raise exception 'app_bootstrap returned the wrong user for %', v_case.uid;
+    end if;
+  end loop;
+end $$;
+
 rollback;

@@ -4677,7 +4677,7 @@ begin
   if v_profile.account_status <> 'active' then
     perform app_error('FORBIDDEN', 'This account is not active. Contact the gym owner.');
   end if;
-  select * into v_role from user_roles where user_id = auth.uid();
+  select role into v_role from user_roles where user_id = auth.uid();
   select permissions into v_permissions from user_roles where user_id = auth.uid();
   select * into v_gym from gyms where id = v_profile.gym_id;
   select * into v_member from members where auth_user_id = auth.uid() and status <> 'cancelled';
