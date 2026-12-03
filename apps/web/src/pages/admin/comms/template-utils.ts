@@ -6,20 +6,30 @@ import type {
 } from '@/types/domain';
 
 /**
- * Message tokens the server-side dispatcher (supabase/functions/dispatch-notifications) can fill in.
- * Anything else renders as an empty string, so the editor warns about unknown tokens.
+ * Message tokens the server-side dispatcher fills in (TSD 10.4), plus the legacy aliases it still accepts.
+ * An unknown token blocks the send on the server, so the editor warns about anything else.
  */
 export const SUPPORTED_TOKENS = [
   'member_name',
   'member_code',
   'gym_name',
+  'gym_phone',
+  'gym_email',
+  'gym_address',
   'plan_name',
   'due_date',
   'expiry_date',
+  'balance',
+  'amount_paid',
+  'payment_mode',
+  'invoice_no',
+  'receipt_no',
+  'invoice_total',
+  'invoice_link',
+  'renewal_contact',
+  // Legacy aliases (still filled by the dispatcher).
   'outstanding_amount',
   'payment_amount',
-  'payment_mode',
-  'receipt_no',
   'support_phone',
   'support_email',
 ] as const;
@@ -31,13 +41,22 @@ export const SAMPLE_VALUES: Record<SupportedToken, string> = {
   member_name: 'Asha Patil',
   member_code: 'RG-0001',
   gym_name: 'Rangade Gymnasium',
+  gym_phone: '+91 90000 00000',
+  gym_email: 'help@example.com',
+  gym_address: 'Main Road, Pune',
   plan_name: 'Monthly',
   due_date: '07 Dec 2026',
   expiry_date: '07 Dec 2026',
+  balance: '₹1,200.00',
+  amount_paid: '₹1,200.00',
+  payment_mode: 'UPI',
+  invoice_no: 'RG/2026-27/00012',
+  receipt_no: 'RG/RC/2026-27/00012',
+  invoice_total: '₹1,200.00',
+  invoice_link: 'https://example.com/member/invoices',
+  renewal_contact: '+91 90000 00000',
   outstanding_amount: '₹1,200.00',
   payment_amount: '₹1,200.00',
-  payment_mode: 'UPI',
-  receipt_no: 'RG/2026-27/0012',
   support_phone: '+91 90000 00000',
   support_email: 'help@example.com',
 };
@@ -55,18 +74,18 @@ export interface TemplateKeyInfo {
 }
 
 export const TEMPLATE_KEYS: TemplateKeyInfo[] = [
-  { specKey: 'membership_due_4d', category: 'membership_due_4d', label: 'First reminder (4 days before)', purpose: 'First due / expiry reminder', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
-  { specKey: 'membership_due_3d', category: 'membership_due_3d', label: 'Second reminder (3 days before)', purpose: 'Second due / expiry reminder', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
-  { specKey: 'membership_due_date', category: 'membership_due_date', label: 'Due date notice', purpose: 'Fee due today', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
-  { specKey: 'membership_overdue', category: 'membership_overdue', label: 'Overdue reminder', purpose: 'Outstanding balance after the due date', suggested: ['member_name', 'outstanding_amount', 'support_phone'], marketing: false },
-  { specKey: 'membership_expired', category: 'membership_expired', label: 'Expiry notice', purpose: 'Membership has expired', suggested: ['member_name', 'expiry_date', 'support_phone'], marketing: false },
-  { specKey: 'membership_rejoin_7d', category: 'membership_rejoin_7d', label: 'Rejoining follow-up (7 days after)', purpose: 'Ask whether the member wishes to restart', suggested: ['member_name', 'gym_name', 'support_phone'], marketing: true },
-  { specKey: 'membership_rejoin_final', category: 'membership_rejoin_final', label: 'Final rejoining follow-up (optional)', purpose: 'Optional last follow-up 15–30 days after expiry', suggested: ['member_name', 'gym_name', 'support_phone'], marketing: true },
-  { specKey: 'payment_received', category: 'payment_receipt', label: 'Payment received', purpose: 'Payment acknowledgement', suggested: ['member_name', 'payment_amount', 'receipt_no'], marketing: false },
-  { specKey: 'invoice_ready', category: 'invoice_ready', label: 'Invoice ready', purpose: 'Invoice available to download', suggested: ['member_name', 'receipt_no'], marketing: false },
+  { specKey: 'membership_due_4d', category: 'membership_due_4d', label: 'First reminder (4 days before)', purpose: 'First due / expiry reminder', suggested: ['member_name', 'due_date', 'balance', 'renewal_contact'], marketing: false },
+  { specKey: 'membership_due_3d', category: 'membership_due_3d', label: 'Second reminder (3 days before)', purpose: 'Second due / expiry reminder', suggested: ['member_name', 'due_date', 'balance', 'renewal_contact'], marketing: false },
+  { specKey: 'membership_due_date', category: 'membership_due_date', label: 'Due date notice', purpose: 'Fee due today', suggested: ['member_name', 'due_date', 'balance', 'renewal_contact'], marketing: false },
+  { specKey: 'membership_overdue', category: 'membership_overdue', label: 'Overdue reminder', purpose: 'Outstanding balance after the due date', suggested: ['member_name', 'balance', 'renewal_contact'], marketing: false },
+  { specKey: 'membership_expired', category: 'membership_expired', label: 'Expiry notice', purpose: 'Membership has expired', suggested: ['member_name', 'expiry_date', 'renewal_contact'], marketing: false },
+  { specKey: 'membership_rejoin_7d', category: 'membership_rejoin_7d', label: 'Rejoining follow-up (7 days after)', purpose: 'Ask whether the member wishes to restart', suggested: ['member_name', 'gym_name', 'renewal_contact'], marketing: true },
+  { specKey: 'membership_rejoin_final', category: 'membership_rejoin_final', label: 'Final rejoining follow-up (optional)', purpose: 'Optional last follow-up 15–30 days after expiry', suggested: ['member_name', 'gym_name', 'renewal_contact'], marketing: true },
+  { specKey: 'payment_received', category: 'payment_receipt', label: 'Payment received', purpose: 'Payment acknowledgement', suggested: ['member_name', 'amount_paid', 'receipt_no'], marketing: false },
+  { specKey: 'invoice_ready', category: 'invoice_ready', label: 'Invoice ready', purpose: 'Invoice available to download', suggested: ['member_name', 'invoice_no', 'invoice_link'], marketing: false },
   { specKey: 'welcome', category: 'welcome', label: 'Welcome', purpose: 'Account activated', suggested: ['member_name', 'member_code', 'gym_name'], marketing: false },
   { specKey: 'renewal_confirmed', category: 'renewal_confirmed', label: 'Renewal confirmed', purpose: 'Renewal recorded', suggested: ['member_name', 'plan_name', 'expiry_date'], marketing: false },
-  { specKey: 'renewal_request', category: 'renewal_request', label: 'Renewal request received', purpose: 'Acknowledge a renewal request', suggested: ['member_name', 'support_phone'], marketing: false },
+  { specKey: 'renewal_request', category: 'renewal_request', label: 'Renewal request received', purpose: 'Acknowledge a renewal request', suggested: ['member_name', 'renewal_contact'], marketing: false },
 ];
 
 /** The six keys TSD 10.4 requires; shown first and flagged when missing. */
@@ -126,27 +145,21 @@ export function renderPreview(body: string, overrides: Partial<Record<SupportedT
 
 export type FailureKind = 'transient' | 'permanent' | 'ambiguous' | 'suppressed' | 'unknown';
 
-/** Outbox row with optional backend fields added by the reminder-pipeline migration. */
-export type OutboxRow = NotificationOutboxItem & {
-  failure_kind?: string | null;
-  last_error_code?: string | null;
-};
+export type OutboxRow = NotificationOutboxItem;
 
-const PERMANENT_HINT = /(invalid|opt.?out|opted out|not allowed|rejected|unsubscribe|bounce|complain|blocked|not.?found|no (valid )?(phone|email|destination)|permission|\b4\d\d\b)/i;
-
+/** Failure class recorded by the dispatcher (`failure_kind`); 'unknown' when a failed row has none. */
 export function failureKind(item: OutboxRow): FailureKind {
-  const kind = item.failure_kind?.toLowerCase();
-  if (kind === 'transient' || kind === 'permanent' || kind === 'ambiguous' || kind === 'suppressed') return kind;
-  if (item.status !== 'failed') return 'unknown';
-  const text = `${item.last_error_code ?? ''} ${item.last_error ?? ''}`;
-  if (/ambiguous|timeout after accept/i.test(text)) return 'ambiguous';
-  if (PERMANENT_HINT.test(text)) return 'permanent';
-  return 'transient';
+  return item.failure_kind ?? 'unknown';
 }
 
-/** Only transient failures below the attempt cap may be retried from the UI (PRD 7.4, TSD 9.3). */
+/**
+ * Only transient failures below the attempt cap may be retried from the UI (PRD 7.4, TSD 9.3). Rows without a
+ * recorded failure class are left to the server, which refuses permanent failures.
+ */
 export function canRetry(item: OutboxRow): boolean {
-  return item.status === 'failed' && failureKind(item) === 'transient' && item.attempts < item.max_attempts;
+  if (item.status !== 'failed' || item.attempts >= item.max_attempts) return false;
+  const kind = failureKind(item);
+  return kind === 'transient' || kind === 'unknown';
 }
 
 export function retryBlockedReason(item: OutboxRow): string | null {
@@ -155,8 +168,17 @@ export function retryBlockedReason(item: OutboxRow): string | null {
   const kind = failureKind(item);
   if (kind === 'permanent') return 'Permanent failure — fix contact details, preferences or template first';
   if (kind === 'ambiguous') return 'Outcome unclear — check with the provider before resending';
+  if (kind === 'suppressed') return 'Skipped by a rule (opt-out, pause or payment received)';
   return null;
 }
+
+export const FAILURE_KIND_LABEL: Record<FailureKind, string> = {
+  transient: 'Temporary failure',
+  permanent: 'Permanent failure',
+  ambiguous: 'Outcome unclear',
+  suppressed: 'Skipped',
+  unknown: 'Failure type not recorded',
+};
 
 export function canCancel(item: OutboxRow): boolean {
   return item.status === 'scheduled' || item.status === 'processing';

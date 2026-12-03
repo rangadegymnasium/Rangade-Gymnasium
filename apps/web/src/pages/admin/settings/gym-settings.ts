@@ -5,27 +5,10 @@ import type { ReminderPolicy } from '../comms/template-utils';
 export const gymQueryKey = ['gym'] as const;
 
 /**
- * Extra settings keys stored in the gyms.settings jsonb column. `settings_update` merges
- * (`settings || payload.settings`), so these persist with both the Supabase and demo adapters.
- * Requested as typed GymSettings fields in contracts/REQUESTS.md.
+ * Gym settings plus the page-only `reminder_policy` key (stored in the same jsonb column; `settings_update` merges).
+ * Attendance policy is not edited here: it has its own API (attendance.settings / saveSettings).
  */
-export interface ExtendedSettings {
-  invoice_document_type: 'receipt' | 'tax_invoice';
-  financial_year_start_month: number;
-  gst_ca_confirmed: boolean;
-  gst_ca_confirmed_note: string;
-  payment_modes: PaymentMode[];
-  attendance_shift_start: string;
-  attendance_shift_end: string;
-  reminder_send_time: string;
-  inactivity_timeout_minutes: number;
-  privacy_notice_text: string;
-  privacy_notice_version: string;
-  retention_notes: string;
-  reminder_policy: ReminderPolicy;
-}
-
-export type AllSettings = GymSettings & Partial<ExtendedSettings>;
+export type AllSettings = GymSettings & { reminder_policy?: ReminderPolicy };
 
 export const ALL_PAYMENT_MODES: Array<{ value: PaymentMode; label: string }> = [
   { value: 'cash', label: 'Cash' },
@@ -60,7 +43,6 @@ export function gymUpdateInput(
     gst_rate_bps: gym.gst_rate_bps,
     invoice_prefix: gym.invoice_prefix,
     ...overrides,
-    // Extended keys are stored in the same jsonb column; see ExtendedSettings.
     settings: settings as Partial<GymSettings>,
   };
 }

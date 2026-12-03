@@ -42,7 +42,9 @@ export default function AdminSettings() {
       <PageHeader title="Settings" description="Gym details, invoices, attendance, privacy and integrations" />
       <Tabs label="Settings sections" value={section} onValueChange={(v) => setParams(v === 'profile' ? {} : { section: v }, { replace: true })}
         items={SECTIONS.map((s) => ({ value: s.value, label: s.label }))} className="mb-4" />
-      {section === 'access' ? (
+      {section === 'attendance' ? (
+        <div className="max-w-4xl"><AttendanceSection /></div>
+      ) : section === 'access' ? (
         <>
           <RolesSection />
           <BackupSection />
@@ -54,7 +56,6 @@ export default function AdminSettings() {
             <div className="max-w-4xl">
               {section === 'profile' && <GymProfileSection gym={g} />}
               {section === 'invoices' && <InvoiceSection gym={g} />}
-              {section === 'attendance' && <AttendanceSection gym={g} />}
               {section === 'reminders' && <OperationsSection gym={g} />}
               {section === 'privacy' && <PrivacySection gym={g} />}
             </div>

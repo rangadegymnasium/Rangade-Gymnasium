@@ -3,7 +3,7 @@ import type { NotificationOutboxItem } from '@/types/domain';
 import { canRetry, extractTokens, failureKind, healthTokens, healthWordsInText, readReminderPolicy, renderPreview, unknownTokens } from './template-utils';
 import { diffBeforeAfter, otherContext, redact } from '../settings/audit-utils';
 
-const outbox = (over: Partial<NotificationOutboxItem> & { failure_kind?: string | null }): NotificationOutboxItem & { failure_kind?: string | null } => ({
+const outbox = (over: Partial<NotificationOutboxItem>): NotificationOutboxItem => ({
   id: 'o1', member_id: 'm1', membership_id: null, category: 'membership_due_4d', channel: 'whatsapp', template_key: 'membership_due_4d',
   scheduled_at: '2026-12-01T04:30:00Z', status: 'failed', attempts: 1, max_attempts: 3, provider_message_id: null, last_error: null,
   sent_at: null, delivered_at: null, cancelled_at: null, cancel_reason: null, cycle_key: 'c', idempotency_key: 'k', created_at: '2026-12-01T00:00:00Z',
@@ -13,7 +13,7 @@ const outbox = (over: Partial<NotificationOutboxItem> & { failure_kind?: string 
 describe('template tokens', () => {
   it('extracts tokens and flags unknown ones', () => {
     expect(extractTokens('Hi {{member_name}}, due {{ due_date }} {{balance}}')).toEqual(['member_name', 'due_date', 'balance']);
-    expect(unknownTokens('Hi {{member_name}} {{gym_phone}}')).toEqual(['gym_phone']);
+    expect(unknownTokens('Hi {{member_name}} {{gym_phone}} {{balance}} {{support_phone}} {{bogus_token}}')).toEqual(['bogus_token']);
   });
 
   it('blocks health tokens and never fills them in previews', () => {
@@ -34,9 +34,11 @@ describe('outbox retry rules', () => {
     expect(canRetry(outbox({ status: 'sent' }))).toBe(false);
   });
 
-  it('classifies legacy rows by error text', () => {
-    expect(failureKind(outbox({ last_error: 'Recipient opted out' }))).toBe('permanent');
-    expect(failureKind(outbox({ last_error: 'Provider returned HTTP 503' }))).toBe('transient');
+  it('uses the recorded failure_kind and leaves unclassified rows to the server', () => {
+    expect(failureKind(outbox({ failure_kind: 'ambiguous' }))).toBe('ambiguous');
+    expect(canRetry(outbox({ failure_kind: 'ambiguous' }))).toBe(false);
+    expect(failureKind(outbox({ last_error: 'Recipient opted out' }))).toBe('unknown');
+    expect(canRetry(outbox({ failure_kind: null }))).toBe(true);
   });
 });
 

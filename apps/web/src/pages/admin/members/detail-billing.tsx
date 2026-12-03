@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { Download, Flag, Plus, Receipt, RotateCcw, Share2 } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
@@ -25,8 +25,17 @@ import { PaymentForm, type PaymentSubmit } from './billing-forms';
 import { useInvalidateMember } from './detail-memberships';
 import { downloadBlob, paymentModeLabel, shareOrDownload } from './shared';
 
+const PAGE_SIZE = 20;
+
 export function PaymentsTab({ member }: { member: MemberDetail }) {
   const { user } = useAuth();
+  const [page, setPage] = useState(1);
+  const payments = useQuery({
+    queryKey: ['payments', { member_id: member.id, page, page_size: PAGE_SIZE }],
+    queryFn: () => api.payments.list({ member_id: member.id, status: 'all', page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  const totals = payments.data?.totals;
   const invalidate = useInvalidateMember(member.id);
   const [recordOpen, setRecordOpen] = useState(false);
   const [reverseTarget, setReverseTarget] = useState<Payment | null>(null);
@@ -64,6 +73,7 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
     { id: 'status', header: 'Status', cell: (p) => (
       <span className="flex flex-col items-start gap-1">
         <StatusChip status={p.status} kind="payment" />
+        {p.dispute_status === 'open' && <StatusChip status="in_review" kind="generic" label="Under review" tone="danger" />}
         {p.reversal_reason && <span className="max-w-[14rem] truncate text-xs text-muted" title={p.reversal_reason}>{p.reversal_reason}</span>}
       </span>
     ) },
@@ -76,7 +86,7 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
           {p.receipt_no && <IconButton size="sm" label={`Download receipt ${p.receipt_no}`} icon={<Receipt aria-hidden className="size-4" />} loading={receipt.isPending && receipt.variables?.id === p.id} onClick={() => receipt.mutate(p)} />}
           {canReverse && p.status === 'paid' && (
             <>
-              <IconButton size="sm" label="Flag as disputed" icon={<Flag aria-hidden className="size-4" />} onClick={() => setDisputeTarget(p)} />
+              {p.dispute_status !== 'open' && <IconButton size="sm" label="Flag as disputed" icon={<Flag aria-hidden className="size-4" />} onClick={() => setDisputeTarget(p)} />}
               <IconButton size="sm" label="Reverse payment" icon={<RotateCcw aria-hidden className="size-4" />} onClick={() => setReverseTarget(p)} />
             </>
           )}
@@ -87,9 +97,16 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <MetricCard label="Total paid" value={formatINR(member.total_paid_minor)} tone="positive" />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <MetricCard label="Total paid" value={formatINR(totals?.paid_minor ?? member.total_paid_minor)} tone="positive" hint={totals ? `${totals.count} payment records` : undefined} loading={payments.isPending} />
         <MetricCard label="Outstanding" value={formatINR(member.outstanding_minor)} tone={member.outstanding_minor > 0 ? 'danger' : 'default'} />
+        <MetricCard
+          label="Reversed / under review"
+          value={formatINR(totals?.reversed_minor ?? 0)}
+          tone={(totals?.under_review_count ?? 0) > 0 ? 'danger' : 'default'}
+          hint={totals ? (totals.under_review_count > 0 ? `${totals.under_review_count} under review` : 'None under review') : undefined}
+          loading={payments.isPending}
+        />
         <div className="flex items-center justify-center rounded-card border border-dashed border-line p-4">
           {canRecord ? (
             <Button leftIcon={<Plus aria-hidden className="size-4" />} disabled={!payable} onClick={() => setRecordOpen(true)}>
@@ -104,9 +121,13 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
       <DataTable
         caption="Payment history"
         columns={columns}
-        rows={member.payments}
+        rows={payments.data?.rows}
         getRowId={(p) => p.id}
+        loading={payments.isPending}
+        error={payments.error}
+        onRetry={() => void payments.refetch()}
         defaultSort={{ id: 'date', direction: 'desc' }}
+        pagination={{ page, pageSize: PAGE_SIZE, total: payments.data?.total ?? 0, onPageChange: setPage }}
         emptyTitle="No payments yet"
         dense
       />
@@ -179,6 +200,13 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
 }
 
 export function InvoicesTab({ member }: { member: MemberDetail }) {
+  const [page, setPage] = useState(1);
+  const invoices = useQuery({
+    queryKey: ['invoices', { member_id: member.id, page, page_size: PAGE_SIZE }],
+    queryFn: () => api.invoices.list({ member_id: member.id, status: 'all', page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  });
+  const totals = invoices.data?.totals;
   const pdf = useMutation({
     meta: { silentError: true },
     mutationFn: async ({ invoice, share }: { invoice: Invoice; share: boolean }) => {
@@ -212,10 +240,28 @@ export function InvoicesTab({ member }: { member: MemberDetail }) {
 
   return (
     <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <MetricCard label="Billed" value={formatINR(totals?.total_minor ?? 0)} hint={totals ? `${totals.count} invoices${totals.cancelled_count ? ` · ${totals.cancelled_count} cancelled` : ''}` : undefined} loading={invoices.isPending} />
+        <MetricCard label="Paid" value={formatINR(totals?.paid_minor ?? 0)} tone="positive" loading={invoices.isPending} />
+        <MetricCard label="Balance" value={formatINR(totals?.balance_minor ?? 0)} tone={(totals?.balance_minor ?? 0) > 0 ? 'danger' : 'default'} loading={invoices.isPending} />
+        <MetricCard label="Credit notes" value={formatINR(totals?.credit_minor ?? 0)} tone="info" loading={invoices.isPending} />
+      </div>
       <p className="text-sm text-muted">
         Issued invoices are never edited. Use cancellation or an adjustment from the <Link className="font-semibold text-info-fg hover:underline" to={`/admin/invoices?q=${encodeURIComponent(member.member_code)}`}>Invoices register</Link>.
       </p>
-      <DataTable caption="Invoices" columns={columns} rows={member.invoices} getRowId={(i) => i.id} defaultSort={{ id: 'date', direction: 'desc' }} emptyTitle="No invoices yet" dense />
+      <DataTable
+        caption="Invoices"
+        columns={columns}
+        rows={invoices.data?.rows}
+        getRowId={(i) => i.id}
+        loading={invoices.isPending}
+        error={invoices.error}
+        onRetry={() => void invoices.refetch()}
+        defaultSort={{ id: 'date', direction: 'desc' }}
+        pagination={{ page, pageSize: PAGE_SIZE, total: invoices.data?.total ?? 0, onPageChange: setPage }}
+        emptyTitle="No invoices yet"
+        dense
+      />
     </div>
   );
 }

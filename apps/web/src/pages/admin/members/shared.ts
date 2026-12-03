@@ -76,3 +76,6 @@ export const PRIVACY_TYPE_LABEL: Record<PrivacyRequestType, string> = {
   grievance: 'Grievance',
   other: 'Other',
 };
+
+/** Reason stored with an owner-review flag when staff do not type one (no health details in it). */
+export const DEFAULT_HEALTH_FLAG_REASON = 'Flagged at registration for owner review before training starts';

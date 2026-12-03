@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, HeartPulse, Lock } from 'lucide-react';
+import { CheckCircle2, Eye, Flag, HeartPulse, Lock } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { canViewHealth } from '@/lib/permissions';
@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmDialog,
   DescriptionList,
   Dialog,
   EmptyState,
@@ -30,7 +31,8 @@ import { HealthStep, type HealthStepValues } from './registration-health';
  */
 export function HealthTab({ member }: { member: MemberDetail }) {
   const { user } = useAuth();
-  const allowed = canViewHealth(user?.role, user?.permissions);
+  // `health_restricted` is the server's answer for this viewer; it wins over the client-side permission check.
+  const allowed = canViewHealth(user?.role, user?.permissions) && !member.health_restricted;
   const [revealed, setRevealed] = useState(false);
 
   if (!allowed) {
@@ -58,8 +60,22 @@ const FIELDS: Array<{ key: keyof HealthDeclaration; label: string }> = [
   { key: 'medical_clearance_note', label: 'Medical clearance note' },
 ];
 
+const ACCESS_KIND_LABEL: Record<string, string> = {
+  profile_view: 'viewed the declaration',
+  history_view: 'viewed version history',
+  export: 'exported',
+};
+
 function HealthContent({ member }: { member: MemberDetail }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const isOwner = user?.role === 'admin';
+  const [flagOpen, setFlagOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const refreshHealth = () => {
+    void qc.invalidateQueries({ queryKey: ['health', member.id] });
+    void qc.invalidateQueries({ queryKey: ['health-access-log', member.id] });
+  };
   const versions = useQuery({ queryKey: ['health', member.id], queryFn: () => api.health.list(member.id), staleTime: 0, gcTime: 0 });
   const log = useQuery({ queryKey: ['health-access-log', member.id], queryFn: () => api.health.accessLog(member.id), enabled: versions.isSuccess });
   const [selected, setSelected] = useState<string>('');
@@ -68,22 +84,15 @@ function HealthContent({ member }: { member: MemberDetail }) {
   const submit = useMutation({
     meta: { silentError: true },
     mutationFn: async (v: HealthStepValues) => {
-      const { escalate, ...input } = v;
+      const { escalate, escalate_reason, ...input } = v;
       const saved = await api.health.submit(member.id, { ...input, privacy_acknowledged: true });
       if (escalate) {
-        await api.tasks.create({
-          member_id: member.id,
-          task_type: 'general',
-          title: 'Review health declaration before training',
-          description: 'Flagged for owner review. Open the member’s restricted Health tab to review.',
-          due_date: saved.submitted_at.slice(0, 10),
-          priority: 'high',
-        });
+        await api.health.flagForReview(saved.id, escalate_reason?.trim() || 'Flagged for owner review when this version was recorded');
       }
       return saved;
     },
     onSuccess: (d) => {
-      void qc.invalidateQueries({ queryKey: ['health', member.id] });
+      refreshHealth();
       setSelected(d.id);
       toast.success(`Declaration version ${d.version} saved`);
       setEditing(false);
@@ -119,6 +128,7 @@ function HealthContent({ member }: { member: MemberDetail }) {
               <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>Record new version</Button>
             </div>
           </div>
+          <ReviewStatus declaration={current} isOwner={isOwner} onFlag={() => setFlagOpen(true)} onMarkReviewed={() => setReviewOpen(true)} />
           <DescriptionList
             className="mt-4"
             columns={2}
@@ -132,6 +142,7 @@ function HealthContent({ member }: { member: MemberDetail }) {
 
       <Card as="section" aria-labelledby="hd-log">
         <h2 id="hd-log" className="font-display text-base font-semibold">Access log</h2>
+        <p className="text-sm text-muted">Everyone who opened this member’s health information, newest first.</p>
         {log.isPending ? (
           <LoadingState label="Loading access log" />
         ) : log.isError ? (
@@ -142,13 +153,60 @@ function HealthContent({ member }: { member: MemberDetail }) {
           <ul className="mt-2 divide-y divide-line text-sm">
             {log.data.slice(0, 20).map((entry) => (
               <li key={entry.id} className="flex justify-between gap-3 py-2">
-                <span>{entry.accessed_by_name ?? 'Unknown user'} <span className="text-muted">· {entry.access_kind.replace('_', ' ')}</span></span>
+                <span>
+                  {entry.accessed_by_name ?? 'Unknown user'}
+                  {entry.actor_role && <span className="text-muted"> ({entry.actor_role === 'admin' ? 'Owner/admin' : entry.actor_role === 'staff' ? 'Staff' : 'Member'})</span>}
+                  <span className="text-muted"> · {ACCESS_KIND_LABEL[entry.access_kind] ?? entry.access_kind}</span>
+                </span>
                 <span className="tabular text-muted">{formatDateTime(entry.accessed_at)}</span>
               </li>
             ))}
           </ul>
         )}
       </Card>
+
+      <ConfirmDialog
+        open={flagOpen}
+        onOpenChange={setFlagOpen}
+        title="Flag for owner review?"
+        description="The owner will see this declaration in the review list. The reason stays inside the restricted health record."
+        confirmLabel="Flag for review"
+        requireReason
+        reasonLabel="What needs reviewing?"
+        reasonPlaceholder="For example, unclear answer about a recent injury"
+        onConfirm={async (reason) => {
+          try {
+            await api.health.flagForReview(current!.id, reason);
+            refreshHealth();
+            toast.success('Flagged for owner review');
+          } catch (e) {
+            toast.error('Couldn’t flag the declaration', { description: userMessageForError(e) });
+            throw e;
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        title="Mark as reviewed?"
+        description="Confirms the owner has reviewed this declaration. Do not record medical advice in the note."
+        confirmLabel="Mark reviewed"
+        requireReason
+        minReasonLength={0}
+        reasonLabel="Review note (optional)"
+        reasonPlaceholder="For example, spoke with the member; cleared to start with the trainer"
+        onConfirm={async (note) => {
+          try {
+            await api.health.markReviewed(current!.id, note || undefined);
+            refreshHealth();
+            toast.success('Declaration marked as reviewed');
+          } catch (e) {
+            toast.error('Couldn’t mark it as reviewed', { description: userMessageForError(e) });
+            throw e;
+          }
+        }}
+      />
 
       <Dialog open={editing} onOpenChange={(o) => !submit.isPending && setEditing(o)} size="lg" title="Record health declaration" description="Saving creates a new version; earlier versions are kept." dismissible={!submit.isPending}>
         <div className="pb-4">
@@ -162,6 +220,50 @@ function HealthContent({ member }: { member: MemberDetail }) {
           />
         </div>
       </Dialog>
+    </div>
+  );
+}
+
+function ReviewStatus({
+  declaration: d,
+  isOwner,
+  onFlag,
+  onMarkReviewed,
+}: {
+  declaration: HealthDeclaration;
+  isOwner: boolean;
+  onFlag: () => void;
+  onMarkReviewed: () => void;
+}) {
+  const pending = Boolean(d.requires_owner_review) && !d.reviewed_at;
+  if (pending) {
+    return (
+      <Notice
+        tone="warn"
+        icon={<Flag />}
+        className="mt-4"
+        title="Needs owner review"
+        action={isOwner && d.is_current ? <Button size="sm" variant="secondary" leftIcon={<CheckCircle2 aria-hidden className="size-4" />} onClick={onMarkReviewed}>Mark reviewed</Button> : undefined}
+      >
+        <span className="block">{d.flag_reason || 'Flagged automatically because something was disclosed.'}</span>
+        {d.flagged_at && <span className="block text-xs tabular text-muted">Flagged {formatDateTime(d.flagged_at)}</span>}
+        {!isOwner && <span className="block text-xs text-muted">Only the owner can mark it as reviewed.</span>}
+      </Notice>
+    );
+  }
+  if (d.reviewed_at) {
+    return (
+      <Notice tone="positive" icon={<CheckCircle2 />} className="mt-4" title="Reviewed by the owner">
+        <span className="block text-xs tabular text-muted">{d.reviewed_by_name ?? 'Owner'} · {formatDateTime(d.reviewed_at)}</span>
+        {d.review_note && <span className="mt-1 block">{d.review_note}</span>}
+        {d.is_current && <Button size="sm" variant="ghost" className="mt-2" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>Flag again</Button>}
+      </Notice>
+    );
+  }
+  if (!d.is_current) return null;
+  return (
+    <div className="mt-4 flex justify-end">
+      <Button size="sm" variant="ghost" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>Flag for owner review</Button>
     </div>
   );
 }

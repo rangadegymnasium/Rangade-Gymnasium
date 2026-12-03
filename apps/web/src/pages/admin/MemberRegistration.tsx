@@ -28,7 +28,7 @@ import { DuplicateCheckStep, type DuplicateReview } from './members/registration
 import { DetailsStep, PrivacyConsentStep, type ConsentValues, type DetailsValues } from './members/registration-details';
 import { HealthStep, type HealthStepValues } from './members/registration-health';
 import { MembershipPlanForm, PaymentForm, type PaymentSubmit, type PlanSubmit } from './members/billing-forms';
-import { downloadBlob, shareOrDownload } from './members/shared';
+import { CONSENT_WORDING_VERSION, DEFAULT_HEALTH_FLAG_REASON, PRIVACY_NOTICE_VERSION, downloadBlob, shareOrDownload } from './members/shared';
 
 const STEPS = ['Duplicate check', 'Details', 'Privacy & consent', 'Health declaration', 'Plan', 'Payment', 'Invoice'] as const;
 
@@ -120,7 +120,6 @@ export default function AdminMemberRegistration() {
     mutationFn: async (consent: ConsentValues) => {
       const d = state.details!;
       const override = state.review?.override;
-      const noteParts = [d.notes?.trim(), override ? `Duplicate review: continued as a different person. Reason: ${override.reason}` : ''].filter(Boolean);
       return api.members.create({
         full_name: d.full_name,
         phone: d.phone,
@@ -131,8 +130,11 @@ export default function AdminMemberRegistration() {
         emergency_contact_phone: d.emergency_contact_phone,
         joined_on: d.joined_on,
         preferred_channel: d.preferred_channel,
-        notes: noteParts.join('\n') || undefined,
+        notes: d.notes?.trim() || undefined,
         allow_duplicate: Boolean(override),
+        duplicate_override_reason: override?.reason || undefined,
+        privacy_notice_version: PRIVACY_NOTICE_VERSION,
+        consent_wording_version: CONSENT_WORDING_VERSION,
         create_login: Boolean(d.email) && consent.create_login,
         whatsapp_enabled: consent.whatsapp_enabled,
         email_enabled: Boolean(d.email) && consent.email_enabled,
@@ -157,25 +159,17 @@ export default function AdminMemberRegistration() {
     },
   });
 
-  /* Step 4 → health declaration (+ optional owner escalation task with no health details). */
+  /* Step 4 → health declaration (+ optional owner-review flag, kept inside the restricted health record). */
   const saveHealth = useMutation({
     meta: { silentError: true },
     mutationFn: async (values: HealthStepValues) => {
       const member = state.member!;
-      const { escalate, ...input } = values;
-      await api.health.submit(member.id, { ...input, privacy_acknowledged: true });
+      const { escalate, escalate_reason, ...input } = values;
+      const declaration = await api.health.submit(member.id, { ...input, privacy_acknowledged: true });
       if (escalate) {
-        await api.tasks.create({
-          member_id: member.id,
-          task_type: 'general',
-          title: 'Review health declaration before training',
-          description: 'Flagged at registration for owner review. Open the member’s restricted Health tab to review.',
-          due_date: gymToday(),
-          priority: 'high',
-          assigned_to: user?.id ?? null,
-        });
+        await api.health.flagForReview(declaration.id, escalate_reason?.trim() || DEFAULT_HEALTH_FLAG_REASON);
       }
-      return escalate;
+      return escalate || Boolean(declaration.requires_owner_review);
     },
     onSuccess: (escalated) => {
       patch({ health: 'submitted', escalated });
@@ -490,7 +484,17 @@ function DoneStep({ state }: { state: WizardState }) {
     onError: (e) => toast.error('Couldn’t create the receipt PDF', { description: userMessageForError(e) }),
   });
 
-  const loginInvited = Boolean(state.consent?.create_login && member.email);
+  const [invitedNow, setInvitedNow] = useState(false);
+  const invite = useMutation({
+    meta: { silentError: true },
+    mutationFn: () => api.members.inviteLogin(member.id),
+    onSuccess: () => {
+      setInvitedNow(true);
+      toast.success('Invitation sent', { description: `An activation email was sent to ${member.email}.` });
+    },
+    onError: (e) => toast.error('Couldn’t send the invitation', { description: userMessageForError(e) }),
+  });
+  const loginInvited = invitedNow || Boolean(member.auth_user_id) || Boolean(state.consent?.create_login && member.email);
 
   return (
     <div className="space-y-5">
@@ -549,7 +553,16 @@ function DoneStep({ state }: { state: WizardState }) {
       <Notice tone={loginInvited ? 'positive' : 'info'} icon={<Mail />} title={loginInvited ? 'Member app invitation sent' : 'No member app login yet'}>
         {loginInvited
           ? `An invitation was emailed to ${member.email}. Ask the member to open it, set a password and confirm they can see their profile and membership.`
-          : 'A login can be created later from the member’s record once an email address is added.'}
+          : member.email
+            ? 'The member did not ask for a login at registration. You can send an invitation now or later from the member’s record.'
+            : 'A login can be created later from the member’s record once an email address is added.'}
+        {!loginInvited && member.email && (
+          <div className="mt-3">
+            <Button size="sm" variant="secondary" leftIcon={<Mail aria-hidden className="size-4" />} loading={invite.isPending} loadingText="Sending…" onClick={() => invite.mutate()}>
+              Invite to member app
+            </Button>
+          </div>
+        )}
       </Notice>
 
       <div className="flex flex-wrap justify-end gap-2">

@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
-import { formatDate } from '@/lib/dates';
+import { formatDate, gymToday } from '@/lib/dates';
 import {
   Button,
   DataTable,
+  DateInput,
   FilterBar,
   ListItem,
   PageHeader,
@@ -15,10 +16,11 @@ import {
   Select,
   StatusChip,
   Tabs,
+  notify,
   type DataTableColumn,
 } from '@/components/ui';
-import type { Membership, MembershipStatus } from '@/types/domain';
-import { useDebouncedUrlSearch, usePermissions, useUrlFilters } from './finance/shared';
+import type { Membership, MembershipStatus, Task } from '@/types/domain';
+import { errorText, useDebouncedUrlSearch, usePermissions, useUrlFilters } from './finance/shared';
 import { PlanCatalogue } from './finance/PlanCatalogue';
 import {
   ExtendDialog,
@@ -49,25 +51,43 @@ function daysLabel(m: Membership) {
   return `${m.days_remaining} day(s) left`;
 }
 
+const TAB_ALIASES: Record<string, string> = { 'follow-ups': 'followups', follow_ups: 'followups' };
+const OPEN_TASK_STATUSES = new Set<Task['status']>(['open', 'in_progress', 'escalated']);
+
 export default function AdminMemberships() {
   const perms = usePermissions();
-  const { values, set } = useUrlFilters({ tab: 'periods', q: '', status: 'all', page: '1', new: '' });
+  const { values, set } = useUrlFilters({ tab: 'periods', q: '', status: 'all', plan: '', end_from: '', end_to: '', page: '1', new: '', action: '' });
   const [search, setSearch] = useDebouncedUrlSearch(values.q, (q) => set({ q }));
   const page = Math.max(1, Number(values.page) || 1);
-  const activeCount = (values.q ? 1 : 0) + (values.status !== 'all' ? 1 : 0);
-  const reset = () => set({ q: '', status: 'all' });
+  const tab = TAB_ALIASES[values.tab] ?? values.tab;
+  const activeCount = [values.q, values.plan, values.end_from, values.end_to].filter(Boolean).length + (values.status !== 'all' ? 1 : 0);
+  const reset = () => set({ q: '', status: 'all', plan: '', end_from: '', end_to: '' });
 
   const [selected, setSelected] = useState<Membership | null>(null);
   const [action, setAction] = useState<{ kind: MembershipAction; membership: Membership } | null>(null);
-  const creating = values.new === '1';
+  // Dashboard quick action uses `?action=new`; older links use `?new=1`.
+  const creating = values.new === '1' || values.action === 'new';
+  const closeCreate = () => set({ new: '', action: '' });
 
+  // `?tab=follow-ups` is normalised once so tabs and links agree.
+  useEffect(() => {
+    if (tab !== values.tab) set({ tab });
+  }, [tab, values.tab, set]);
+
+  const filters = {
+    search: values.q || undefined,
+    status: values.status === 'all' ? undefined : values.status,
+    plan_id: values.plan || undefined,
+    end_date_from: values.end_from || undefined,
+    end_date_to: values.end_to || undefined,
+  };
   const list = useQuery({
-    queryKey: ['memberships', 'list', values.q, values.status, page],
-    queryFn: () => api.memberships.list({ search: values.q || undefined, status: values.status === 'all' ? undefined : values.status, page, page_size: PAGE_SIZE }),
+    queryKey: ['memberships', 'list', filters, page],
+    queryFn: () => api.memberships.list({ ...filters, page, page_size: PAGE_SIZE }),
     placeholderData: keepPreviousData,
-    enabled: values.tab === 'periods',
+    enabled: tab === 'periods' && perms.isAdmin,
   });
-  // Plan details (freeze rules) for the freeze dialog.
+  // Plan details (freeze rules) for the freeze dialog and the plan filter.
   const plans = useQuery({ queryKey: ['plans', 'catalogue', true], queryFn: () => api.plans.list(true), staleTime: 60_000 });
 
   if (!perms.isAdmin) {
@@ -119,20 +139,26 @@ export default function AdminMemberships() {
       <PageHeader
         title="Memberships"
         description="Plans, membership periods, renewals and approved exceptions"
-        actions={values.tab === 'periods'
+        actions={tab === 'periods'
           ? <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => set({ new: '1' })}>New membership</Button>
           : undefined}
       />
       <Tabs
         label="Membership sections"
-        value={values.tab}
-        onValueChange={(tab) => set({ tab })}
-        items={[{ value: 'periods', label: 'Membership periods' }, { value: 'plans', label: 'Plan catalogue' }]}
+        value={tab}
+        onValueChange={(next) => set({ tab: next })}
+        items={[
+          { value: 'periods', label: 'Membership periods' },
+          { value: 'followups', label: 'Renewal follow-ups' },
+          { value: 'plans', label: 'Plan catalogue' },
+        ]}
         className="mb-4"
       />
 
-      {values.tab === 'plans' ? (
+      {tab === 'plans' ? (
         <PlanCatalogue canManage={perms.isAdmin} />
+      ) : tab === 'followups' ? (
+        <RenewalFollowUps />
       ) : (
         <div className="space-y-4">
           <FilterBar
@@ -142,6 +168,10 @@ export default function AdminMemberships() {
           >
             <Select aria-label="Membership status" value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-48"
               options={[{ value: 'all', label: 'All statuses' }, ...STATUS_OPTIONS]} />
+            <Select aria-label="Plan" value={values.plan} onChange={(e) => set({ plan: e.target.value })} className="sm:w-48"
+              options={[{ value: '', label: 'All plans' }, ...(plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : `${p.name} (inactive)` }))]} />
+            <DateInput aria-label="Ends on or after" value={values.end_from} max={values.end_to || undefined} onChange={(e) => set({ end_from: e.target.value })} className="sm:w-40" />
+            <DateInput aria-label="Ends on or before" value={values.end_to} min={values.end_from || undefined} onChange={(e) => set({ end_to: e.target.value })} className="sm:w-40" />
           </FilterBar>
           <DataTable
             caption="Membership periods"
@@ -168,7 +198,7 @@ export default function AdminMemberships() {
         </div>
       )}
 
-      {creating && <MembershipPeriodDialog onClose={() => set({ new: '' })} />}
+      {creating && <MembershipPeriodDialog onClose={closeCreate} />}
       {selected && !action && (
         <MembershipSheet
           membership={selected}
@@ -181,5 +211,74 @@ export default function AdminMemberships() {
       {action?.kind === 'extend' && <ExtendDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
       {action?.kind === 'hold' && <HoldDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
     </div>
+  );
+}
+
+/** Open renewal follow-up tasks (created by the scheduler for expiring/expired members). */
+function RenewalFollowUps() {
+  const qc = useQueryClient();
+  const today = gymToday();
+  const tasks = useQuery({
+    queryKey: ['tasks', 'renewal-follow-ups'],
+    queryFn: () => api.tasks.list({ status: 'all', task_type: 'renewal_follow_up' }),
+  });
+  const complete = useMutation({
+    mutationFn: (id: string) => api.tasks.updateStatus(id, 'completed'),
+    meta: { silentError: true },
+    onSuccess: () => {
+      notify.success('Follow-up marked done');
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (error) => notify.error('Couldn’t update the follow-up', errorText(error)),
+  });
+  const rows = (tasks.data ?? []).filter((t) => OPEN_TASK_STATUSES.has(t.status)).sort((a, b) => a.due_date.localeCompare(b.due_date));
+
+  const columns: DataTableColumn<Task>[] = [
+    {
+      id: 'member', header: 'Member',
+      cell: (t) => (
+        <div className="min-w-0">
+          <Link to={`/admin/members/${t.member_id}`} className="font-medium text-fg hover:underline">{t.member_name ?? '—'}</Link>
+          <div className="text-xs text-muted tabular">{t.member_code}</div>
+        </div>
+      ),
+    },
+    { id: 'title', header: 'Follow-up', hideBelow: 'md', cell: (t) => <span className="line-clamp-2">{t.title}</span> },
+    {
+      id: 'due', header: 'Due',
+      cell: (t) => <span className={t.due_date < today ? 'tabular font-semibold text-danger-fg' : 'tabular'}>{formatDate(t.due_date)}</span>,
+    },
+    { id: 'assignee', header: 'Assigned to', hideBelow: 'lg', cell: (t) => <span className="text-muted">{t.assignee_name ?? 'Unassigned'}</span> },
+    { id: 'status', header: 'Status', cell: (t) => <StatusChip status={t.status} kind="task" /> },
+    {
+      id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right',
+      cell: (t) => (
+        <Button size="sm" variant="secondary" loading={complete.isPending && complete.variables === t.id} disabled={complete.isPending}
+          onClick={() => complete.mutate(t.id)}>Mark done</Button>
+      ),
+    },
+  ];
+
+  return (
+    <DataTable
+      caption="Renewal follow-ups"
+      columns={columns}
+      rows={tasks.data ? rows : undefined}
+      getRowId={(t) => t.id}
+      loading={tasks.isPending}
+      error={tasks.error}
+      onRetry={() => void tasks.refetch()}
+      emptyTitle="No renewal follow-ups"
+      emptyDescription="Follow-ups appear here when a membership is about to expire or has expired."
+      pageSize={PAGE_SIZE}
+      renderMobileRow={(t) => (
+        <ListItem
+          title={t.member_name ?? '—'}
+          subtitle={<span className="tabular">{t.title} · due {formatDate(t.due_date)}</span>}
+          trailing={<StatusChip status={t.status} kind="task" />}
+        />
+      )}
+    />
   );
 }

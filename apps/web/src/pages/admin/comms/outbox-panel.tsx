@@ -25,8 +25,9 @@ import {
   toast,
   type DataTableColumn,
 } from '@/components/ui';
-import type { NotificationCategory, NotificationChannel, NotificationStatus } from '@/types/domain';
+import type { NotificationCategory, NotificationChannel, NotificationFilters, NotificationStatus } from '@/types/domain';
 import {
+  FAILURE_KIND_LABEL,
   OUTBOX_STATUSES,
   TEMPLATE_KEYS,
   canCancel,
@@ -39,7 +40,15 @@ import {
 } from './template-utils';
 
 const PAGE_SIZE = 25;
-const FILTER_KEYS = ['q', 'channel', 'status', 'category', 'from', 'to'] as const;
+const FILTER_KEYS = ['q', 'channel', 'status', 'failure', 'category', 'member_id', 'from', 'to'] as const;
+type FailureFilter = NonNullable<NotificationFilters['failure_kind']>;
+const FAILURE_OPTIONS: Array<{ value: FailureFilter; label: string }> = [
+  { value: 'all', label: 'Any failure type' },
+  { value: 'transient', label: 'Temporary failure' },
+  { value: 'permanent', label: 'Permanent failure' },
+  { value: 'ambiguous', label: 'Outcome unclear' },
+  { value: 'suppressed', label: 'Skipped' },
+];
 
 export const outboxQueryKey = ['outbox'] as const;
 
@@ -51,6 +60,9 @@ export function OutboxPanel() {
   const channel = (params.get('channel') ?? 'all') as NotificationChannel | 'all';
   const status = (params.get('status') ?? 'all') as NotificationStatus | 'all';
   const category = (params.get('category') ?? 'all') as NotificationCategory | 'all';
+  const failure = (params.get('failure') ?? 'all') as FailureFilter;
+  // Deep link from a member profile: /admin/notifications?member_id=<uuid>
+  const memberId = params.get('member_id') ?? '';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
@@ -79,7 +91,18 @@ export function OutboxPanel() {
     return value && value !== 'all';
   }).length;
 
-  const filters = { search: debouncedSearch || undefined, channel, status, category, from: from || undefined, to: to || undefined, page, page_size: PAGE_SIZE };
+  const filters: NotificationFilters = {
+    search: debouncedSearch || undefined,
+    channel,
+    status,
+    category,
+    failure_kind: failure,
+    member_id: memberId || undefined,
+    from: from || undefined,
+    to: to || undefined,
+    page,
+    page_size: PAGE_SIZE,
+  };
   const q = useQuery({
     queryKey: [...outboxQueryKey, filters],
     queryFn: () => api.notifications.list(filters),
@@ -107,7 +130,8 @@ export function OutboxPanel() {
     },
   });
 
-  const rows = q.data?.rows as OutboxRow[] | undefined;
+  const rows: OutboxRow[] | undefined = q.data?.rows;
+  const memberLabel = memberId ? rows?.find((r) => r.member_id === memberId) : undefined;
 
   const columns: DataTableColumn<OutboxRow>[] = [
     {
@@ -129,7 +153,7 @@ export function OutboxPanel() {
       cell: (r) => (
         <div>
           <StatusChip status={r.status} kind="reminder" label={outboxStatusLabel(r.status)} />
-          {r.status === 'failed' && <div className="mt-1 text-xs text-muted">{failureKind(r) === 'transient' ? 'Temporary failure' : failureKind(r) === 'ambiguous' ? 'Outcome unclear' : 'Permanent failure'}</div>}
+          {r.status === 'failed' && <div className="mt-1 text-xs text-muted">{FAILURE_KIND_LABEL[failureKind(r)]}{r.last_error_code ? <span className="tabular"> · {r.last_error_code}</span> : null}</div>}
         </div>
       ),
     },
@@ -165,11 +189,19 @@ export function OutboxPanel() {
           options={[{ value: 'all', label: 'All channels' }, { value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }]} />
         <Select aria-label="Status" className="sm:w-40" value={status} onChange={(e) => setParam('status', e.target.value)}
           options={[{ value: 'all', label: 'All statuses' }, ...OUTBOX_STATUSES]} />
+        <Select aria-label="Failure type" className="sm:w-44" value={failure} onChange={(e) => setParam('failure', e.target.value)}
+          options={FAILURE_OPTIONS} />
         <Select aria-label="Message category" className="sm:w-56" value={category} onChange={(e) => setParam('category', e.target.value)}
           options={[{ value: 'all', label: 'All categories' }, ...TEMPLATE_KEYS.map((k) => ({ value: k.category, label: k.label }))]} />
         <DateInput aria-label="Scheduled from" className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
         <DateInput aria-label="Scheduled to" className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
       </FilterBar>
+
+      {memberId && (
+        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('member_id', '')}>Show all members</Button>}>
+          Showing messages for {memberLabel ? <>{memberLabel.member_name} <span className="tabular">({memberLabel.member_code})</span></> : 'one member'} only.
+        </Notice>
+      )}
 
       <DataTable
         caption="Message outbox"
@@ -238,11 +270,13 @@ function AttemptsSheet({ item, onClose }: { item: OutboxRow | null; onClose: () 
             { label: 'Sent', value: <span className="tabular">{formatDateTime(item.sent_at)}</span> },
             { label: 'Delivered', value: <span className="tabular">{formatDateTime(item.delivered_at)}</span> },
             { label: 'Attempts', value: <span className="tabular">{item.attempts} of {item.max_attempts}</span> },
+            ...(item.status === 'failed' ? [{ label: 'Failure type', value: FAILURE_KIND_LABEL[failureKind(item)] }] : []),
+            ...(item.next_attempt_at ? [{ label: 'Next attempt', value: <span className="tabular">{formatDateTime(item.next_attempt_at)}</span> }] : []),
             { label: 'Template', value: item.template_key },
             { label: 'Billing cycle', value: <span className="tabular">{item.cycle_key}</span> },
           ]} />
           {item.status === 'cancelled' && item.cancel_reason && <Notice tone="info" title="Cancelled">{item.cancel_reason}</Notice>}
-          {item.last_error && <Notice tone="danger" title="Last error">{item.last_error}</Notice>}
+          {item.last_error && <Notice tone="danger" title="Last error">{item.last_error_code ? <span className="tabular">{item.last_error_code}: </span> : null}{item.last_error}</Notice>}
           {blocked && <Notice tone="warn" title="Retry not available">{blocked}</Notice>}
           <section>
             <h3 className="mb-2 font-display text-base font-semibold text-fg">Delivery attempts</h3>

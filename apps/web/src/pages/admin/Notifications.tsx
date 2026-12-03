@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Send } from 'lucide-react';
+import { CalendarClock, RefreshCw, Send } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { can } from '@/lib/permissions';
@@ -38,17 +38,31 @@ export default function AdminNotifications() {
     mutationFn: () => api.notifications.runScheduler(),
     meta: { silentError: true },
     onSuccess: (r) => {
-      toast.success('Scheduler finished', { description: `Queued ${r.queued} · cancelled ${r.cancelled} · skipped ${r.suppressed}` });
+      const followUps = r.tasks_created ? ` · ${r.tasks_created} follow-up tasks` : '';
+      toast.success('Scheduler finished', { description: `Queued ${r.queued} · cancelled ${r.cancelled} · skipped ${r.suppressed}${followUps}` });
       void qc.invalidateQueries({ queryKey: outboxQueryKey });
+      if (r.tasks_created) void qc.invalidateQueries({ queryKey: ['tasks'] });
     },
     onError: (error) => toast.error('Scheduler could not run', { description: userMessageForError(error) }),
+  });
+
+  // Re-derives stored membership/member statuses (normally done by the daily cron job).
+  const refreshStatuses = useMutation({
+    mutationFn: () => api.notifications.refreshStatuses(),
+    meta: { silentError: true },
+    onSuccess: (r) => {
+      toast.success('Statuses refreshed', { description: `${r.memberships_updated} memberships and ${r.members_updated} members updated for ${r.business_date}` });
+      for (const key of ['memberships', 'members', 'member', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
+    },
+    onError: (error) => toast.error('Statuses could not be refreshed', { description: userMessageForError(error) }),
   });
 
   const dispatch = useMutation({
     mutationFn: () => api.notifications.dispatchDue(),
     meta: { silentError: true },
     onSuccess: (r) => {
-      toast.success('Dispatch finished', { description: `Sent ${r.sent} · failed ${r.failed} · skipped ${r.suppressed}` });
+      if (r.disabled) toast.info('Messaging is switched off', { description: 'Nothing was sent. Turn on a channel in Channel status first.' });
+      else toast.success('Dispatch finished', { description: `Sent ${r.sent} · failed ${r.failed} · skipped ${r.suppressed}` });
       void qc.invalidateQueries({ queryKey: outboxQueryKey });
     },
   });
@@ -71,6 +85,8 @@ export default function AdminNotifications() {
         title="Reminder centre"
         description="Reminder schedule, message templates and delivery history"
         actions={<>
+          <Button variant="ghost" onClick={() => refreshStatuses.mutate()} loading={refreshStatuses.isPending} loadingText="Refreshing…" disabled={!online}
+            leftIcon={<RefreshCw aria-hidden className="size-4" />}>Refresh statuses</Button>
           <Button variant="secondary" onClick={() => runScheduler.mutate()} loading={runScheduler.isPending} loadingText="Running…" disabled={!online || dispatch.isPending}
             leftIcon={<CalendarClock aria-hidden className="size-4" />}>Run scheduler now</Button>
           <Button onClick={() => setConfirmDispatch(true)} disabled={!online || runScheduler.isPending || dispatch.isPending} loading={dispatch.isPending} loadingText="Sending…"

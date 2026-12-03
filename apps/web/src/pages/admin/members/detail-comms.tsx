@@ -45,8 +45,8 @@ export function NotificationsTab({ member }: { member: MemberDetail }) {
   const qc = useQueryClient();
   const prefs = useQuery({ queryKey: ['member-preferences', member.id], queryFn: () => api.notifications.preferences(member.id) });
   const outbox = useQuery({
-    queryKey: ['notifications', { search: member.member_code, page_size: 20 }],
-    queryFn: () => api.notifications.list({ search: member.member_code, page_size: 20 }),
+    queryKey: ['notifications', { member_id: member.id, page_size: 20 }],
+    queryFn: () => api.notifications.list({ member_id: member.id, page_size: 20 }),
   });
   const [pauseOpen, setPauseOpen] = useState(false);
   const [resumeOpen, setResumeOpen] = useState(false);
@@ -286,8 +286,8 @@ export function NotesTab({ member }: { member: MemberDetail }) {
 export function ActivityTab({ member }: { member: MemberDetail }) {
   const [page, setPage] = useState(1);
   const audit = useQuery({
-    queryKey: ['audit', { search: member.id, page }],
-    queryFn: () => api.settings.audit({ search: member.id, page, page_size: 20 }),
+    queryKey: ['audit', { entity_type: 'member', entity_id: member.id, page }],
+    queryFn: () => api.settings.audit({ entity_type: 'member', entity_id: member.id, page, page_size: 20 }),
   });
   return (
     <div className="space-y-4">

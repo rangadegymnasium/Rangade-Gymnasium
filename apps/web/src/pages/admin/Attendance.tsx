@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Pencil, Plus } from 'lucide-react';
 import { api } from '@/lib/api/client';
@@ -54,7 +54,11 @@ function classify(records: AttendanceRecord[], splitShifts: boolean, today: stri
 export default function AdminAttendance() {
   const perms = usePermissions();
   const today = gymToday();
-  const { values, set } = useUrlFilters({ tab: 'daily', date: today, month: monthKey(today), staff: '' });
+  const { values, set } = useUrlFilters({ tab: 'daily', view: '', date: today, month: monthKey(today), staff: '' });
+  // Dashboard links use `?view=exceptions`; fold it into `tab` so both spellings work.
+  useEffect(() => {
+    if (values.view && ['daily', 'exceptions', 'monthly'].includes(values.view)) set({ tab: values.view, view: '' });
+  }, [values.view, set]);
   const [correcting, setCorrecting] = useState<AttendanceRecord | null>(null);
   const [manual, setManual] = useState<{ staffId?: string } | null>(null);
   const pdf = usePdfDelivery();

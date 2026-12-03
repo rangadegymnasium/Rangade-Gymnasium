@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PauseCircle, PlayCircle } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
@@ -24,24 +25,13 @@ import {
   Textarea,
   toast,
 } from '@/components/ui';
-import type { MemberListItem } from '@/types/domain';
+import type { MemberListItem, PausedMember } from '@/types/domain';
 import { outboxQueryKey } from './outbox-panel';
 
-const pausesAuditKey = ['notification-pauses-audit'] as const;
+export const pausedMembersKey = ['notifications', 'paused-members'] as const;
 const prefsKey = (id: string) => ['notification-preferences', id] as const;
 
-interface PausedEntry {
-  member_id: string;
-  name: string;
-  code: string;
-  until: string;
-  reason: string | null;
-}
-
-/**
- * Per-member reminder pauses. There is no "list paused members" API yet (requested in REQUESTS.md), so the list is
- * built from recent `notification.member_paused` audit entries and confirmed against each member's current preferences.
- */
+/** Per-member reminder pauses (notifications.pausedMembers: pauses ending today or later). */
 export function PausesPanel() {
   const qc = useQueryClient();
   const online = useOnlineStatus();
@@ -49,30 +39,10 @@ export function PausesPanel() {
   const [search, setSearch] = useState('');
   const debounced = useDebouncedValue(search.trim(), 300);
   const [pausing, setPausing] = useState<MemberListItem | null>(null);
-  const [resuming, setResuming] = useState<PausedEntry | null>(null);
+  const [resuming, setResuming] = useState<PausedMember | null>(null);
 
-  const audit = useQuery({
-    queryKey: pausesAuditKey,
-    queryFn: () => api.settings.audit({ action: 'notification.member_paused', page_size: 100 }),
-  });
-  const directory = useQuery({
-    queryKey: ['members', 'directory-for-pauses'],
-    queryFn: () => api.members.list({ status: 'all', page_size: 500 }),
-    staleTime: 5 * 60_000,
-  });
-  const memberIds = useMemo(() => [...new Set((audit.data?.rows ?? []).map((r) => r.entity_id).filter((id): id is string => Boolean(id)))].slice(0, 40), [audit.data]);
-  const prefs = useQueries({
-    queries: memberIds.map((id) => ({ queryKey: prefsKey(id), queryFn: () => api.notifications.preferences(id) })),
-  });
-
-  const prefsLoading = prefs.some((p) => p.isPending);
-  const paused: PausedEntry[] = prefs
-    .map((p) => p.data)
-    .filter((p): p is NonNullable<typeof p> => Boolean(p?.paused_until && p.paused_until >= today))
-    .map((p) => {
-      const m = directory.data?.rows.find((r) => r.id === p.member_id);
-      return { member_id: p.member_id, name: m?.full_name ?? 'Member', code: m?.member_code ?? '', until: p.paused_until!, reason: p.pause_reason };
-    });
+  const pausedQ = useQuery({ queryKey: pausedMembersKey, queryFn: () => api.notifications.pausedMembers() });
+  const paused = (pausedQ.data ?? []).filter((p) => p.paused_until >= today).sort((a, b) => a.paused_until.localeCompare(b.paused_until));
 
   const results = useQuery({
     queryKey: ['members', 'pause-search', debounced],
@@ -86,7 +56,7 @@ export function PausesPanel() {
     onSuccess: (_d, memberId) => {
       toast.success('Reminders resumed');
       void qc.invalidateQueries({ queryKey: prefsKey(memberId) });
-      void qc.invalidateQueries({ queryKey: pausesAuditKey });
+      void qc.invalidateQueries({ queryKey: pausedMembersKey });
     },
   });
 
@@ -95,10 +65,10 @@ export function PausesPanel() {
       <Card as="section">
         <h2 className="font-display text-lg font-bold text-fg">Paused members</h2>
         <p className="mb-3 text-sm text-muted">Members whose fee and expiry reminders are paused. Scheduled reminders were cancelled when the pause was set.</p>
-        {audit.isPending || (memberIds.length > 0 && prefsLoading) ? (
+        {pausedQ.isPending ? (
           <LoadingState label="Loading paused members" />
-        ) : audit.isError ? (
-          <ErrorState compact error={audit.error} onRetry={() => void audit.refetch()} retrying={audit.isRefetching} />
+        ) : pausedQ.isError ? (
+          <ErrorState compact error={pausedQ.error} onRetry={() => void pausedQ.refetch()} retrying={pausedQ.isRefetching} />
         ) : paused.length === 0 ? (
           <EmptyState compact icon={<PauseCircle />} title="No members are paused" description="Search for a member to pause their reminders." />
         ) : (
@@ -106,8 +76,9 @@ export function PausesPanel() {
             {paused.map((p) => (
               <li key={p.member_id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <div className="min-w-0">
-                  <p className="font-medium text-fg">{p.name} <span className="tabular text-xs text-muted">{p.code}</span></p>
-                  <p className="text-xs text-muted">Until <span className="tabular">{formatDate(p.until)}</span>{p.reason ? ` · ${p.reason}` : ''}</p>
+                  <p className="font-medium text-fg"><Link to={`/admin/members/${p.member_id}`} className="hover:underline">{p.member_name}</Link> <span className="tabular text-xs text-muted">{p.member_code}</span></p>
+                  <p className="text-xs text-muted">Until <span className="tabular">{formatDate(p.paused_until)}</span>{p.pause_reason ? ` · ${p.pause_reason}` : ''}</p>
+                  <p className="text-xs text-muted">Paused <span className="tabular">{formatDate(p.paused_at)}</span>{p.paused_by_name ? ` by ${p.paused_by_name}` : ''}</p>
                 </div>
                 <Button size="sm" variant="secondary" disabled={!online} onClick={() => setResuming(p)} leftIcon={<PlayCircle aria-hidden className="size-4" />}>Resume</Button>
               </li>
@@ -144,7 +115,7 @@ export function PausesPanel() {
 
       <PauseDialog member={pausing} onClose={() => setPausing(null)} onDone={(id) => {
         void qc.invalidateQueries({ queryKey: prefsKey(id) });
-        void qc.invalidateQueries({ queryKey: pausesAuditKey });
+        void qc.invalidateQueries({ queryKey: pausedMembersKey });
         void qc.invalidateQueries({ queryKey: outboxQueryKey });
       }} />
 
@@ -152,7 +123,7 @@ export function PausesPanel() {
         open={Boolean(resuming)}
         onOpenChange={(open) => { if (!open) setResuming(null); }}
         title="Resume reminders?"
-        description={resuming ? `Reminders for ${resuming.name} will be scheduled again from the next scheduler run.` : undefined}
+        description={resuming ? `Reminders for ${resuming.member_name} will be scheduled again from the next scheduler run.` : undefined}
         confirmLabel="Resume reminders"
         requireReason={false}
         loading={resume.isPending}

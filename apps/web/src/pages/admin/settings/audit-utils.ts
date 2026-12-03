@@ -66,21 +66,29 @@ export function humaniseAction(action: string): string {
 /** Actions known from the backend migrations, for the filter list. */
 export const KNOWN_AUDIT_ACTIONS = [
   'auth.login_failed',
-  'member.created', 'member.updated', 'member.deactivated', 'member.merged',
-  'health_declaration.submitted', 'health_declaration.viewed',
-  'membership.created', 'membership.renewed', 'membership.frozen', 'membership.extended', 'membership.hold_changed',
-  'payment.recorded', 'payment.reversed', 'payment.disputed',
+  'account.status_changed', 'account.permissions_updated', 'account.invite_resent', 'account.sessions_revoked',
+  'member.created', 'member.updated', 'member.deactivated', 'member.merged', 'member.duplicate_override', 'member.login_invited',
+  'member.note_added', 'member.note_archived',
+  'health_declaration.submitted', 'health_declaration.viewed', 'health_declaration.flagged', 'health_declaration.reviewed',
+  'privacy.request_submitted',
+  'plan.created', 'plan.updated', 'plan.deactivated',
+  'membership.created', 'membership.renewed', 'membership.frozen', 'membership.extended', 'membership.held', 'membership.hold_released',
+  'membership.status_refresh',
+  'payment.recorded', 'payment.reversed', 'payment.dispute_flagged', 'payment.dispute_resolved',
   'invoice.finalised', 'invoice.cancelled', 'invoice.adjusted',
-  'attendance.corrected',
-  'staff.created', 'staff.updated', 'staff.deactivated', 'role.changed',
-  'settings.gym_updated',
+  'attendance.corrected', 'attendance.manual_entry',
+  'staff.created', 'staff.updated', 'staff.deactivated', 'role.assigned', 'role.changed', 'role.removed',
+  'task.created', 'task.status_changed', 'task.rescheduled', 'task.escalated',
+  'settings.gym_updated', 'settings.attendance_updated',
   'notification.cancelled', 'notification.retry_queued', 'notification.member_paused', 'notification.member_resumed',
+  'notification.preferences_updated', 'notification.scheduler_run',
   'notification.rule_created', 'notification.rule_updated', 'notification.template_created', 'notification.template_updated',
   'notification.template_provider_approved',
   'report.exported',
 ];
 
 export const ENTITY_TYPES = [
-  'member', 'health_declaration', 'membership', 'payment', 'invoice', 'attendance', 'staff', 'profile', 'gym',
-  'notification_outbox', 'notification_template', 'notification_preference', 'reminder_rule', 'report',
+  'member', 'health_declaration', 'membership', 'membership_plan', 'payment', 'invoice', 'attendance_record', 'staff_profile',
+  'profile', 'user_role', 'gym', 'task', 'privacy_request', 'notification_outbox', 'notification_template',
+  'notification_preference', 'reminder_rule', 'report',
 ];

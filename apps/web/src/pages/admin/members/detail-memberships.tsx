@@ -39,6 +39,9 @@ export function useInvalidateMember(memberId: string) {
     void qc.invalidateQueries({ queryKey: ['members'] });
     void qc.invalidateQueries({ queryKey: ['memberships'] });
     void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    void qc.invalidateQueries({ queryKey: ['payments'] });
+    void qc.invalidateQueries({ queryKey: ['invoices'] });
+    void qc.invalidateQueries({ queryKey: ['payment-review'] });
   };
 }
 

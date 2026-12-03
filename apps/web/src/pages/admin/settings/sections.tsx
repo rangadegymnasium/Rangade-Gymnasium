@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useForm, type DefaultValues, type FieldValues, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, CheckCircle2, DatabaseBackup, ImageOff, Minus } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import type { GymUpdateInput } from '@/lib/api/types';
@@ -11,8 +11,8 @@ import { userMessageForError } from '@/lib/api/errors';
 import { financialYearFor, gymToday } from '@/lib/dates';
 import { ADMIN_PERMISSIONS, MEMBER_PERMISSIONS, STAFF_PERMISSIONS, ROLE_LABEL } from '@/lib/permissions';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { Button, Card, Checkbox, Chip, DateInput, Fieldset, Input, Notice, Select, Switch, Textarea, toast } from '@/components/ui';
-import type { Gym, PaymentMode, RolePermissions } from '@/types/domain';
+import { Button, Card, Checkbox, Chip, DateInput, Fieldset, Input, LoadingState, Notice, QueryState, Select, Switch, Textarea, toast } from '@/components/ui';
+import type { AttendanceSettings, Gym, PaymentMode, RolePermissions } from '@/types/domain';
 import { ALL_PAYMENT_MODES, GSTIN_RE, gymQueryKey, gymUpdateInput, readSettings } from './gym-settings';
 
 /* Shared ------------------------------------------------------------- */
@@ -231,51 +231,96 @@ export function InvoiceSection({ gym }: { gym: Gym }) {
 /* Attendance policy -------------------------------------------------- */
 
 const timeRe = /^\d{2}:\d{2}$/;
+const optionalTime = z.string().refine((v) => v === '' || timeRe.test(v), 'Choose a time');
 const attendanceSchema = z
   .object({
-    attendance_shift_start: z.string().regex(timeRe, 'Choose a time'),
-    attendance_shift_end: z.string().regex(timeRe, 'Choose a time'),
-    attendance_late_after: z.string().regex(timeRe, 'Choose a time'),
-    attendance_half_day_hours: z.number({ message: 'Enter hours' }).min(1, 'At least 1 hour').max(12, 'At most 12 hours'),
+    shift_start: z.string().regex(timeRe, 'Choose a time'),
+    late_after: z.string().regex(timeRe, 'Choose a time'),
+    half_day_hours: z.number({ message: 'Enter hours' }).min(1, 'At least 1 hour').max(12, 'At most 12 hours'),
     weekly_off_day: z.number().int().min(-1).max(6),
     split_shifts_enabled: z.boolean(),
+    second_shift_start: optionalTime,
+    second_shift_late_after: optionalTime,
   })
-  .refine((v) => v.attendance_late_after >= v.attendance_shift_start, { message: 'Late mark must be at or after shift start', path: ['attendance_late_after'] })
-  .refine((v) => v.split_shifts_enabled || v.attendance_shift_end > v.attendance_shift_start, { message: 'Shift end must be after shift start', path: ['attendance_shift_end'] });
+  .refine((v) => v.late_after >= v.shift_start, { message: 'Late mark must be at or after shift start', path: ['late_after'] })
+  .refine((v) => !v.split_shifts_enabled || v.second_shift_start !== '', { message: 'Choose when the second shift starts', path: ['second_shift_start'] })
+  .refine((v) => !v.split_shifts_enabled || !v.second_shift_start || v.second_shift_start > v.late_after, { message: 'Second shift must start after the first shift’s late mark', path: ['second_shift_start'] })
+  .refine((v) => !v.split_shifts_enabled || !v.second_shift_late_after || v.second_shift_late_after >= v.second_shift_start, { message: 'Late mark must be at or after the second shift start', path: ['second_shift_late_after'] });
 type AttendanceValues = z.infer<typeof attendanceSchema>;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const attendanceSettingsKey = ['attendance', 'settings'] as const;
 
-export function AttendanceSection({ gym }: { gym: Gym }) {
-  const save = useSaveGym('Attendance policy');
-  const { register, handleSubmit, reset, formState: { errors, isDirty } } = useGymForm(attendanceSchema, gym, (g) => {
-    const s = readSettings(g);
-    return {
-      attendance_shift_start: s.attendance_shift_start ?? '06:00',
-      attendance_shift_end: s.attendance_shift_end ?? '14:00',
-      attendance_late_after: (s.attendance_late_after ?? '09:15').slice(0, 5),
-      attendance_half_day_hours: s.attendance_half_day_hours ?? 4,
-      weekly_off_day: s.weekly_off_day ?? 0,
-      split_shifts_enabled: Boolean(s.split_shifts_enabled),
-    };
-  });
+function toAttendanceValues(st: AttendanceSettings): AttendanceValues {
+  return {
+    shift_start: st.shift_start.slice(0, 5),
+    late_after: st.late_after.slice(0, 5),
+    half_day_hours: Number(st.half_day_hours),
+    weekly_off_day: st.weekly_off_day,
+    split_shifts_enabled: st.split_shifts_enabled,
+    second_shift_start: st.second_shift_start?.slice(0, 5) ?? '',
+    second_shift_late_after: st.second_shift_late_after?.slice(0, 5) ?? '',
+  };
+}
+
+/**
+ * Attendance policy is read and saved through attendance.settings()/saveSettings() — the same source the
+ * check-in, late-mark and monthly-summary logic uses — never through the general gym settings form.
+ */
+export function AttendanceSection() {
+  const qc = useQueryClient();
+  const settings = useQuery({ queryKey: attendanceSettingsKey, queryFn: () => api.attendance.settings() });
   return (
     <SectionCard title="Staff attendance policy" description="Used to mark Late and Half day automatically. Corrections always need a reason and keep the original entry.">
-      <form noValidate onSubmit={handleSubmit((v: AttendanceValues) => save.mutate(gymUpdateInput(gym, {}, v)))}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <DateInput type="time" label="Shift starts (IST)" required {...register('attendance_shift_start')} error={errors.attendance_shift_start?.message} />
-          <DateInput type="time" label="Shift ends (IST)" required {...register('attendance_shift_end')} error={errors.attendance_shift_end?.message} />
-          <DateInput type="time" label="Mark late after (IST)" required {...register('attendance_late_after')} error={errors.attendance_late_after?.message} />
-          <Input label="Half day if fewer than (hours)" type="number" step="0.5" required {...register('attendance_half_day_hours', { valueAsNumber: true })} error={errors.attendance_half_day_hours?.message} />
-          <Select label="Weekly off" required {...register('weekly_off_day', { valueAsNumber: true })} error={errors.weekly_off_day?.message}
-            options={[{ value: '-1', label: 'No fixed weekly off' }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))]} />
-        </div>
-        <div className="mt-4">
-          <Switch label="Allow split shifts" description="Lets staff check in more than once a day (for example morning and evening batches)." {...register('split_shifts_enabled')} />
-        </div>
-        <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
-      </form>
+      <QueryState query={settings} loading={<LoadingState variant="detail" label="Loading attendance policy" />}>
+        {(st) => <AttendanceForm settings={st} onSaved={(next) => {
+          qc.setQueryData(attendanceSettingsKey, next);
+          for (const key of ['attendance', 'gym', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
+        }} />}
+      </QueryState>
     </SectionCard>
+  );
+}
+
+function AttendanceForm({ settings, onSaved }: { settings: AttendanceSettings; onSaved: (next: AttendanceSettings) => void }) {
+  const { register, handleSubmit, reset, watch, formState: { errors, isDirty } } = useForm<AttendanceValues>({
+    resolver: zodResolver(attendanceSchema),
+    defaultValues: toAttendanceValues(settings),
+  });
+  useEffect(() => { reset(toAttendanceValues(settings)); }, [settings, reset]);
+  const split = watch('split_shifts_enabled');
+  const save = useMutation({
+    mutationFn: (v: AttendanceValues) => api.attendance.saveSettings({
+      ...v,
+      second_shift_start: v.split_shifts_enabled ? v.second_shift_start || null : null,
+      second_shift_late_after: v.split_shifts_enabled ? v.second_shift_late_after || null : null,
+    }),
+    meta: { silentError: true },
+    onSuccess: (next) => {
+      onSaved(next);
+      toast.success('Attendance policy saved', { description: 'The change has been recorded in the audit log.' });
+    },
+  });
+  return (
+    <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))}>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <DateInput type="time" label="Shift starts (IST)" required {...register('shift_start')} error={errors.shift_start?.message} />
+        <DateInput type="time" label="Mark late after (IST)" required {...register('late_after')} error={errors.late_after?.message} />
+        <Input label="Half day if fewer than (hours)" type="number" step="0.5" required {...register('half_day_hours', { valueAsNumber: true })} error={errors.half_day_hours?.message} />
+        <Select label="Weekly off" required {...register('weekly_off_day', { valueAsNumber: true })} error={errors.weekly_off_day?.message}
+          options={[{ value: '-1', label: 'No fixed weekly off' }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))]} />
+      </div>
+      <div className="mt-4">
+        <Switch label="Allow split shifts" description="Lets staff check in twice a day (for example morning and evening batches)." {...register('split_shifts_enabled')} />
+      </div>
+      {split && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <DateInput type="time" label="Second shift starts (IST)" required {...register('second_shift_start')} error={errors.second_shift_start?.message} />
+          <DateInput type="time" label="Second shift late after (IST)" optional {...register('second_shift_late_after')} error={errors.second_shift_late_after?.message} />
+        </div>
+      )}
+      <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
+    </form>
   );
 }
 

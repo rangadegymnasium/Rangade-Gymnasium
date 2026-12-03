@@ -11,8 +11,26 @@ import { Button, Checkbox, ConfirmDialog, DateInput, Dialog, Input, Notice, Radi
 import type { AccountStatus, RolePermissions, StaffProfile } from '@/types/domain';
 import { errorText } from '../finance/shared';
 
-/** staff.list may include the role permissions (requested from backend); read them defensively. */
-export type StaffRow = StaffProfile & { permissions?: Partial<RolePermissions> | null };
+export const PERMISSION_LABEL: Record<keyof RolePermissions, string> = {
+  health_access: 'Health declarations',
+  export_reports: 'Export reports',
+  manage_payments: 'Payments',
+  reverse_payments: 'Reverse payments',
+  manage_staff: 'Staff',
+  manage_settings: 'Settings',
+  manage_roles: 'Roles',
+};
+
+/** Effective health access: staff.list returns it resolved (admins default to true). */
+export function hasHealthAccess(staff: StaffProfile): boolean | undefined {
+  return staff.health_access ?? staff.permissions?.health_access;
+}
+
+/** Permissions switched on for this login (health access shown separately). */
+export function grantedPermissions(staff: StaffProfile): Array<keyof RolePermissions> {
+  const perms = staff.permissions ?? {};
+  return (Object.keys(PERMISSION_LABEL) as Array<keyof RolePermissions>).filter((k) => k !== 'health_access' && perms[k] === true);
+}
 
 export function invalidateStaffData(qc: ReturnType<typeof useQueryClient>) {
   for (const key of ['staff', 'attendance', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
@@ -28,7 +46,7 @@ const staffSchema = z.object({
 });
 type StaffForm = z.infer<typeof staffSchema>;
 
-export function StaffFormDialog({ staff, onClose }: { staff: StaffRow | null; onClose: () => void }) {
+export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null; onClose: () => void }) {
   const qc = useQueryClient();
   const { register, handleSubmit, formState: { errors } } = useForm<StaffForm>({
     resolver: zodResolver(staffSchema),
@@ -90,7 +108,7 @@ const STATUS_COPY: Record<Exclude<AccountStatus, 'invited'>, { title: string; la
   deactivated: { title: 'Deactivate staff member?', label: 'Deactivate', description: 'Use when someone has left. Sign-in is blocked and sessions are signed out. Attendance and audit history are kept; the staff ID is never reused.', destructive: true },
 };
 
-export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffRow; status: Exclude<AccountStatus, 'invited'>; onClose: () => void }) {
+export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffProfile; status: Exclude<AccountStatus, 'invited'>; onClose: () => void }) {
   const qc = useQueryClient();
   const copy = STATUS_COPY[status];
   return (
@@ -118,9 +136,9 @@ export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffRo
   );
 }
 
-export function HealthAccessDialog({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
+export function HealthAccessDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
   const qc = useQueryClient();
-  const current = staff.permissions?.health_access;
+  const current = hasHealthAccess(staff);
   const [grant, setGrant] = useState<'grant' | 'revoke'>(current ? 'revoke' : 'grant');
   return (
     <ConfirmDialog
@@ -132,9 +150,10 @@ export function HealthAccessDialog({ staff, onClose }: { staff: StaffRow; onClos
       destructive={grant === 'grant'}
       requireReason
       reasonLabel="Why is this change needed?"
-      onConfirm={async () => {
+      onConfirm={async (reason) => {
         try {
-          await api.staff.updatePermissions(staff.user_id, { health_access: grant === 'grant' });
+          // The reason is stored with the before/after permissions in the audit log.
+          await api.staff.updatePermissions(staff.user_id, { health_access: grant === 'grant' }, reason);
           notify.success(grant === 'grant' ? 'Health access granted' : 'Health access removed', staff.full_name);
           invalidateStaffData(qc);
         } catch (error) {
@@ -157,6 +176,57 @@ export function HealthAccessDialog({ staff, onClose }: { staff: StaffRow; onClos
           { value: 'revoke', label: 'No access to health declarations' },
         ]}
       />
+    </ConfirmDialog>
+  );
+}
+
+export function ResendInviteDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      title="Resend sign-in invite?"
+      description={`A new activation email is sent to ${staff.email}. Earlier invite links stop working.`}
+      confirmLabel="Resend invite"
+      onConfirm={async () => {
+        try {
+          await api.staff.resendInvite(staff.user_id);
+          notify.success('Invite sent again', staff.email);
+          invalidateStaffData(qc);
+        } catch (error) {
+          notify.error('Couldn’t resend the invite', errorText(error));
+          throw error;
+        }
+      }}
+    >
+      <p className="text-sm text-fg">{staff.full_name} <span className="text-muted tabular">· {staff.staff_code}</span></p>
+    </ConfirmDialog>
+  );
+}
+
+export function RevokeSessionsDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+  const qc = useQueryClient();
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      title="Sign out of all devices?"
+      description="Use this if a phone was lost or a password may be known to someone else. The account stays active; they need to sign in again."
+      confirmLabel="Sign out everywhere"
+      destructive
+      onConfirm={async () => {
+        try {
+          await api.staff.revokeSessions(staff.user_id);
+          notify.success('Signed out on all devices', staff.full_name);
+          invalidateStaffData(qc);
+        } catch (error) {
+          notify.error('Couldn’t sign out the sessions', errorText(error));
+          throw error;
+        }
+      }}
+    >
+      <p className="text-sm text-fg">{staff.full_name} <span className="text-muted tabular">· {staff.staff_code}</span></p>
     </ConfirmDialog>
   );
 }

@@ -2,12 +2,12 @@ import type React from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { api } from '@/lib/api/client';
-import { formatDate, gymToday } from '@/lib/dates';
+import { formatDate, formatDateTime, gymToday } from '@/lib/dates';
 import { Button, DateInput, Dialog, Notice, Select, StatusChip, Textarea, notify } from '@/components/ui';
-import type { AttendanceRecord, AttendanceStatus, StaffProfile } from '@/types/domain';
+import type { AttendanceCorrectionEntry, AttendanceRecord, AttendanceStatus, StaffProfile } from '@/types/domain';
 import { errorText } from '../finance/shared';
 
 export const ATTENDANCE_STATUS_OPTIONS: Array<{ value: AttendanceStatus; label: string }> = [
@@ -134,11 +134,48 @@ export function CorrectionDialog({ record, onClose }: { record: AttendanceRecord
           </table>
           <p className="mt-2 text-xs text-muted">The original punch is never overwritten in history: it is saved with your name, the time and your reason.</p>
         </div>
-        {record.is_corrected && record.correction_note && <Notice tone="info" title="Previously corrected">{record.correction_note}</Notice>}
+        {record.is_corrected && <CorrectionHistory attendanceId={record.id} />}
         <Textarea label="Reason for correction" required {...register('reason')} error={errors.reason?.message} placeholder="e.g. Forgot to check out; confirmed shift end with the trainer" />
         {save.isError && <Notice tone="danger" title="Not saved">{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
+  );
+}
+
+function describeValues(values: Partial<AttendanceRecord>): string {
+  const parts: string[] = [];
+  if (values.status) parts.push(STATUS_LABEL[values.status] ?? values.status);
+  if ('check_in_at' in values || 'check_out_at' in values) parts.push(`${toIstHHMM(values.check_in_at) || '—'} – ${toIstHHMM(values.check_out_at) || '—'}`);
+  return parts.join(' · ') || '—';
+}
+
+/** Earlier corrections of this entry: original vs corrected values, who, when and why (FR-21). */
+export function CorrectionHistory({ attendanceId }: { attendanceId: string }) {
+  const history = useQuery({ queryKey: ['attendance', 'corrections', attendanceId], queryFn: () => api.attendance.corrections(attendanceId) });
+  return (
+    <section aria-labelledby={`corr-history-${attendanceId}`} className="rounded-xl border border-line p-3">
+      <h3 id={`corr-history-${attendanceId}`} className="mb-2 text-sm font-semibold text-fg">Correction history</h3>
+      {history.isPending && <p className="text-sm text-muted">Loading…</p>}
+      {history.isError && (
+        <Notice tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button>}>{errorText(history.error)}</Notice>
+      )}
+      {history.data && history.data.length === 0 && <p className="text-sm text-muted">No earlier corrections were found for this entry.</p>}
+      {history.data && history.data.length > 0 && (
+        <ol className="space-y-2">
+          {history.data.map((c: AttendanceCorrectionEntry) => (
+            <li key={c.id} className="text-sm">
+              <div className="flex flex-wrap items-center gap-x-2 tabular">
+                <span className="text-muted">{describeValues(c.old_values)}</span>
+                <ArrowRight aria-label="changed to" className="size-4 text-muted" />
+                <span className="font-semibold text-fg">{describeValues(c.new_values)}</span>
+              </div>
+              <p className="text-muted">{c.reason}</p>
+              <p className="text-xs text-muted"><span className="tabular">{formatDateTime(c.created_at)}</span> · {c.corrected_by_name ?? 'Unknown'}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 

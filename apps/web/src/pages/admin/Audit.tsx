@@ -24,11 +24,11 @@ import {
   toast,
   type DataTableColumn,
 } from '@/components/ui';
-import type { AuditLog } from '@/types/domain';
+import type { AuditFilters, AuditLog } from '@/types/domain';
 import { ENTITY_TYPES, KNOWN_AUDIT_ACTIONS, diffBeforeAfter, displayValue, humaniseAction, otherContext } from './settings/audit-utils';
 
 const PAGE_SIZE = 50;
-const FILTER_KEYS = ['q', 'action', 'entity', 'from', 'to'] as const;
+const FILTER_KEYS = ['q', 'action', 'entity', 'entity_id', 'actor', 'from', 'to'] as const;
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -48,7 +48,10 @@ export default function AdminAudit() {
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
   const action = params.get('action') ?? 'all';
-  const entity = params.get('entity') ?? 'all';
+  const entity = params.get('entity') ?? params.get('entity_type') ?? 'all';
+  // Deep links: ?entity=member&entity_id=<uuid> (one record's history), ?actor=<user id> (one person's actions).
+  const entityId = params.get('entity_id') ?? '';
+  const actor = params.get('actor') ?? params.get('actor_id') ?? 'all';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
@@ -58,16 +61,30 @@ export default function AdminAudit() {
   const canView = can(user?.role, 'audit:view');
   const canExport = can(user?.role, 'reports:export') && user?.permissions.export_reports !== false;
 
-  // The audit RPC has no entity filter yet (requested); when only an entity is chosen we search by it server-side
-  // and narrow exactly on the client.
-  const serverSearch = debounced || (entity !== 'all' ? entity : '');
-  const filters = { search: serverSearch || undefined, action, from: from || undefined, to: to || undefined, page, page_size: PAGE_SIZE };
+  const filters: AuditFilters = {
+    search: debounced || undefined,
+    action: action !== 'all' ? action : undefined,
+    entity_type: entity !== 'all' ? entity : undefined,
+    entity_id: entityId || undefined,
+    actor_id: actor !== 'all' ? actor : undefined,
+    from: from || undefined,
+    to: to || undefined,
+    page,
+    page_size: PAGE_SIZE,
+  };
   const q = useQuery({
     queryKey: ['audit', filters],
     queryFn: () => api.settings.audit(filters),
     enabled: canView,
     placeholderData: keepPreviousData,
   });
+
+  // Actor choices: admin and staff logins (members act only on their own records).
+  const staff = useQuery({ queryKey: ['staff'], queryFn: () => api.staff.list(), enabled: canView, staleTime: 5 * 60_000 });
+  const actorOptions = [
+    ...(user ? [{ value: user.id, label: `${user.display_name} (you)` }] : []),
+    ...(staff.data ?? []).filter((s) => s.user_id && s.user_id !== user?.id).map((s) => ({ value: s.user_id, label: `${s.full_name} (${s.staff_code})` })),
+  ];
 
   const exportMutation = useMutation({
     mutationFn: async (format: 'csv' | 'pdf') => {
@@ -87,15 +104,22 @@ export default function AdminAudit() {
 
   if (!canView) return <PermissionDenied description="Only the gym owner or an admin can view the audit log." backTo="/admin" />;
 
-  function setParam(key: string, value: string) {
+  function setParams2(patch: Record<string, string>) {
     const next = new URLSearchParams(params);
-    if (!value || value === 'all') next.delete(key); else next.set(key, value);
-    if (key !== 'page') next.delete('page');
+    for (const [key, value] of Object.entries(patch)) {
+      if (!value || value === 'all') next.delete(key); else next.set(key, value);
+    }
+    // Normalise the alias spellings used by some deep links.
+    next.delete('entity_type');
+    next.delete('actor_id');
+    if (!('page' in patch)) next.delete('page');
     setParams(next, { replace: true });
   }
-  const activeCount = FILTER_KEYS.filter((k) => { const v = params.get(k); return v && v !== 'all'; }).length;
+  const setParam = (key: string, value: string) => setParams2({ [key]: value });
+  const activeCount = [entity !== 'all', Boolean(entityId), actor !== 'all', Boolean(search), action !== 'all', Boolean(from), Boolean(to)].filter(Boolean).length;
+  const clearAll = () => { const next = new URLSearchParams(params); [...FILTER_KEYS, 'entity_type', 'actor_id'].forEach((k) => next.delete(k)); next.delete('page'); setParams(next, { replace: true }); };
 
-  const rows = (q.data?.rows ?? []).filter((r) => entity === 'all' || r.entity_type === entity);
+  const rows = q.data?.rows;
   const actions = [...new Set([...KNOWN_AUDIT_ACTIONS, ...(q.data?.rows ?? []).map((r) => r.action)])].sort();
 
   const columns: DataTableColumn<AuditLog>[] = [
@@ -121,18 +145,26 @@ export default function AdminAudit() {
       <FilterBar
         search={{ value: search, onChange: (v) => setParam('q', v), placeholder: 'Actor, action, record or reason', label: 'Search audit log' }}
         activeCount={activeCount}
-        onClear={() => { const next = new URLSearchParams(params); FILTER_KEYS.forEach((k) => next.delete(k)); next.delete('page'); setParams(next, { replace: true }); }}
+        onClear={clearAll}
       >
         <Select aria-label="Action" className="sm:w-60" value={action} onChange={(e) => setParam('action', e.target.value)} options={[{ value: 'all', label: 'All actions' }, ...actions.map((a) => ({ value: a, label: humaniseAction(a) }))]} />
-        <Select aria-label="Record type" className="sm:w-48" value={entity} onChange={(e) => setParam('entity', e.target.value)} options={[{ value: 'all', label: 'All record types' }, ...ENTITY_TYPES.map((t) => ({ value: t, label: t.replace(/_/g, ' ') }))]} />
+        <Select aria-label="Done by" className="sm:w-56" value={actor} onChange={(e) => setParam('actor', e.target.value)}
+          options={[{ value: 'all', label: 'Anyone' }, ...actorOptions, ...(actor !== 'all' && !actorOptions.some((o) => o.value === actor) ? [{ value: actor, label: 'Selected person' }] : [])]} />
+        <Select aria-label="Record type" className="sm:w-48" value={entity} onChange={(e) => setParams2({ entity: e.target.value, entity_id: '' })} options={[{ value: 'all', label: 'All record types' }, ...ENTITY_TYPES.map((t) => ({ value: t, label: t.replace(/_/g, ' ') }))]} />
         <DateInput aria-label="From date" className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
         <DateInput aria-label="To date" className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
       </FilterBar>
 
+      {entityId && (
+        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('entity_id', '')}>Show all records</Button>}>
+          Showing the history of one {entity !== 'all' ? entity.replace(/_/g, ' ') : 'record'} <span className="tabular">({entityId.slice(0, 8)})</span>.
+        </Notice>
+      )}
+
       <DataTable
         caption="Audit log entries"
         columns={columns}
-        rows={q.data ? rows : undefined}
+        rows={rows}
         getRowId={(r) => r.id}
         loading={q.isPending}
         error={q.isError ? q.error : undefined}
@@ -144,12 +176,22 @@ export default function AdminAudit() {
         dense
       />
 
-      <AuditDetail entry={selected} onClose={() => setSelected(null)} />
+      <AuditDetail
+        entry={selected}
+        onClose={() => setSelected(null)}
+        onRecordHistory={(e) => { setSelected(null); setParams2({ entity: e.entity_type, entity_id: e.entity_id ?? '', q: '', action: 'all', actor: 'all' }); }}
+        onActorHistory={(e) => { setSelected(null); setParams2({ actor: e.actor_id ?? '', q: '', action: 'all', entity: 'all', entity_id: '' }); }}
+      />
     </div>
   );
 }
 
-function AuditDetail({ entry, onClose }: { entry: AuditLog | null; onClose: () => void }) {
+function AuditDetail({ entry, onClose, onRecordHistory, onActorHistory }: {
+  entry: AuditLog | null;
+  onClose: () => void;
+  onRecordHistory: (entry: AuditLog) => void;
+  onActorHistory: (entry: AuditLog) => void;
+}) {
   const changes = entry ? diffBeforeAfter(entry.context) : null;
   const extra = entry ? otherContext(entry.context) : [];
   return (
@@ -162,6 +204,10 @@ function AuditDetail({ entry, onClose }: { entry: AuditLog | null; onClose: () =
             { label: 'Action', value: <span className="tabular">{entry.action}</span> },
             { label: 'Record', value: <span className="tabular break-all">{entry.entity_type}{entry.entity_id ? ` · ${entry.entity_id}` : ''}</span> },
           ]} />
+          <div className="flex flex-wrap gap-2">
+            {entry.entity_id && <Button size="sm" variant="secondary" onClick={() => onRecordHistory(entry)}>History of this record</Button>}
+            {entry.actor_id && <Button size="sm" variant="secondary" onClick={() => onActorHistory(entry)}>All actions by {entry.actor_name ?? 'this person'}</Button>}
+          </div>
           <section>
             <h3 className="mb-1 font-semibold text-fg">Reason</h3>
             <p className="text-muted">{entry.reason ?? 'No reason recorded.'}</p>

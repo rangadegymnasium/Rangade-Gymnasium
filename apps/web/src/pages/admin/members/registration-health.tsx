@@ -10,7 +10,7 @@ import { HEALTH_NOTICE_VERSION } from './shared';
 const healthStepSchema = healthDeclarationSchema.extend({
   privacy_acknowledged: z.boolean().refine((v) => v, 'The member must acknowledge the health notice before it is saved'),
   escalate: z.boolean(),
-  escalate_reason: z.string().trim().max(300, 'Keep the reason under 300 characters').optional(),
+  escalate_reason: z.string().trim().max(300, 'Keep the reason under 300 characters').refine((v) => v === '' || v.length >= 5, 'Use at least 5 characters, or leave it blank').optional(),
 });
 export type HealthStepValues = z.infer<typeof healthStepSchema>;
 
@@ -108,7 +108,7 @@ export function HealthStep({
       <Card as="section" className="space-y-2">
         {disclosed && (
           <Notice tone="warn" title="Something was disclosed">
-            If anything is unclear or could affect safe training, flag it for the owner to review before the member starts. Do not advise the member yourself.
+            Injuries, limitations and ongoing conditions are flagged for owner review automatically when saved. Add a note below if something needs particular attention. Do not advise the member yourself.
           </Notice>
         )}
         <Checkbox

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Clock, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { Clock, LogOut, MailPlus, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, formatTime } from '@/lib/dates';
 import {
@@ -19,26 +19,38 @@ import {
   StatusChip,
   type DataTableColumn,
 } from '@/components/ui';
-import type { AccountStatus } from '@/types/domain';
+import type { AccountStatus, StaffProfile } from '@/types/domain';
 import { useDebouncedUrlSearch, usePermissions, useUrlFilters } from './finance/shared';
-import { AccountStatusDialog, HealthAccessDialog, StaffFormDialog, type StaffRow } from './ops/StaffDialogs';
+import {
+  AccountStatusDialog,
+  HealthAccessDialog,
+  PERMISSION_LABEL,
+  ResendInviteDialog,
+  RevokeSessionsDialog,
+  StaffFormDialog,
+  grantedPermissions,
+  hasHealthAccess,
+} from './ops/StaffDialogs';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Action =
-  | { kind: 'edit'; staff: StaffRow | null }
-  | { kind: 'status'; staff: StaffRow; status: Exclude<AccountStatus, 'invited'> }
-  | { kind: 'health'; staff: StaffRow }
+  | { kind: 'edit'; staff: StaffProfile | null }
+  | { kind: 'status'; staff: StaffProfile; status: Exclude<AccountStatus, 'invited'> }
+  | { kind: 'health' | 'invite' | 'revoke'; staff: StaffProfile }
   | null;
 
 export default function AdminStaff() {
   const perms = usePermissions();
-  const { values, set } = useUrlFilters({ q: '', status: 'all' });
+  const { values, set } = useUrlFilters({ q: '', status: 'all', action: '' });
   const [search, setSearch] = useDebouncedUrlSearch(values.q, (q) => set({ q }));
   const [action, setAction] = useState<Action>(null);
   const canManage = perms.isAdmin && perms.manage_staff;
 
-  const staff = useQuery({ queryKey: ['staff'], queryFn: () => api.staff.list() as Promise<StaffRow[]>, enabled: canManage });
+  const staff = useQuery({ queryKey: ['staff'], queryFn: () => api.staff.list(), enabled: canManage });
+  // Dashboard quick action: /admin/staff?action=new
+  const creatingFromLink = values.action === 'new';
+  const closeEdit = () => { setAction(null); if (values.action) set({ action: '' }); };
   const settings = useQuery({ queryKey: ['attendance', 'settings'], queryFn: () => api.attendance.settings(), enabled: canManage, staleTime: 5 * 60_000 });
 
   const rows = useMemo(() => {
@@ -57,12 +69,18 @@ export default function AdminStaff() {
     present: (staff.data ?? []).filter((s) => s.today_attendance?.check_in_at).length,
   };
 
-  const actions = (s: StaffRow) => {
+  const actions = (s: StaffProfile) => {
     const status = s.account_status;
     return (
       <div className="flex flex-wrap justify-end gap-1" onClick={(e) => e.stopPropagation()}>
         <Button size="sm" variant="ghost" aria-label={`Edit ${s.full_name}`} onClick={() => setAction({ kind: 'edit', staff: s })}><Pencil aria-hidden className="size-4" /></Button>
         <Button size="sm" variant="ghost" aria-label={`Health access for ${s.full_name}`} onClick={() => setAction({ kind: 'health', staff: s })}><ShieldCheck aria-hidden className="size-4" /></Button>
+        {status === 'invited' && (
+          <Button size="sm" variant="ghost" aria-label={`Resend sign-in invite to ${s.full_name}`} onClick={() => setAction({ kind: 'invite', staff: s })}><MailPlus aria-hidden className="size-4" /></Button>
+        )}
+        {status === 'active' && (
+          <Button size="sm" variant="ghost" aria-label={`Sign ${s.full_name} out of all devices`} onClick={() => setAction({ kind: 'revoke', staff: s })}><LogOut aria-hidden className="size-4" /></Button>
+        )}
         {(status === 'suspended' || status === 'deactivated') && (
           <Button size="sm" variant="outline" leftIcon={<UserCheck aria-hidden className="size-4" />} onClick={() => setAction({ kind: 'status', staff: s, status: 'active' })}>Activate</Button>
         )}
@@ -76,7 +94,7 @@ export default function AdminStaff() {
     );
   };
 
-  const todayCell = (s: StaffRow) => {
+  const todayCell = (s: StaffProfile) => {
     const r = s.today_attendance;
     if (!r?.check_in_at) return <StatusChip status="not_checked_in" kind="attendance" />;
     return (
@@ -87,7 +105,7 @@ export default function AdminStaff() {
     );
   };
 
-  const columns: DataTableColumn<StaffRow>[] = [
+  const columns: DataTableColumn<StaffProfile>[] = [
     { id: 'code', header: 'Staff ID', sortable: true, sortValue: (s) => s.staff_code, cell: (s) => <span className="tabular font-medium">{s.staff_code}</span> },
     { id: 'name', header: 'Name', sortable: true, sortValue: (s) => s.full_name, cell: (s) => <div><div className="font-medium text-fg">{s.full_name}</div><div className="text-xs text-muted">{s.email}</div></div> },
     { id: 'phone', header: 'Mobile', hideBelow: 'md', cell: (s) => <span className="tabular">{s.phone}</span> },
@@ -103,10 +121,19 @@ export default function AdminStaff() {
       ),
     },
     {
-      id: 'health', header: 'Health access', hideBelow: 'xl',
-      cell: (s) => (s.permissions?.health_access === undefined
-        ? <span className="text-muted">—</span>
-        : s.permissions.health_access ? <Chip tone="warn">Allowed</Chip> : <span className="text-muted">No</span>),
+      id: 'access', header: 'Access', hideBelow: 'xl',
+      cell: (s) => {
+        const health = hasHealthAccess(s);
+        const granted = grantedPermissions(s);
+        return (
+          <div className="flex max-w-xs flex-wrap gap-1">
+            {s.role === 'admin' && <Chip tone="accent">Admin</Chip>}
+            {health === undefined ? null : health ? <Chip tone="warn">Health declarations</Chip> : <span className="text-xs text-muted">No health access</span>}
+            {granted.map((k) => <Chip key={k} tone="neutral">{PERMISSION_LABEL[k]}</Chip>)}
+            {health === undefined && granted.length === 0 && s.role !== 'admin' && <span className="text-xs text-muted">No sign-in</span>}
+          </div>
+        );
+      },
     },
     { id: 'today', header: 'Today', hideBelow: 'lg', cell: todayCell },
     { id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right', cell: actions },
@@ -130,7 +157,7 @@ export default function AdminStaff() {
           <Link to="/admin/attendance" className="mt-3 inline-block text-sm font-semibold text-info-fg hover:underline">View attendance</Link>
         </Card>
         <Card className="lg:col-span-2" as="section" aria-label="Shift settings">
-          <SectionHeader as="h2" title="Shift settings" description="Used for late marks, half days and split shifts." to="/admin/settings" toLabel="Change in Settings" />
+          <SectionHeader as="h2" title="Shift settings" description="Used for late marks, half days and split shifts." to="/admin/settings?section=attendance" toLabel="Change in Settings" />
           {settings.isPending && <p className="text-sm text-muted">Loading…</p>}
           {settings.isError && <p className="text-sm text-danger-fg">Couldn’t load shift settings. <button type="button" className="underline" onClick={() => void settings.refetch()}>Retry</button></p>}
           {st && (
@@ -188,7 +215,9 @@ export default function AdminStaff() {
       />
       <p className="text-xs text-muted">Suspending or deactivating an account signs the person out everywhere. All changes are recorded in the audit log with your reason.</p>
 
-      {action?.kind === 'edit' && <StaffFormDialog staff={action.staff} onClose={() => setAction(null)} />}
+      {(action?.kind === 'edit' || (creatingFromLink && !action)) && <StaffFormDialog staff={action?.kind === 'edit' ? action.staff : null} onClose={closeEdit} />}
+      {action?.kind === 'invite' && <ResendInviteDialog staff={action.staff} onClose={() => setAction(null)} />}
+      {action?.kind === 'revoke' && <RevokeSessionsDialog staff={action.staff} onClose={() => setAction(null)} />}
       {action?.kind === 'status' && <AccountStatusDialog staff={action.staff} status={action.status} onClose={() => setAction(null)} />}
       {action?.kind === 'health' && <HealthAccessDialog staff={action.staff} onClose={() => setAction(null)} />}
     </div>

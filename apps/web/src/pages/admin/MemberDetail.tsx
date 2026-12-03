@@ -1,12 +1,13 @@
 import type React from 'react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Ban, GitMerge, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, GitMerge, Mail, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { can } from '@/lib/permissions';
+import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
@@ -14,6 +15,7 @@ import {
   Avatar,
   Button,
   Card,
+  ConfirmDialog,
   DescriptionList,
   ErrorState,
   LoadingState,
@@ -24,6 +26,7 @@ import {
   StatusChip,
   Tabs,
   buttonStyles,
+  toast,
 } from '@/components/ui';
 import type { MemberDetail } from '@/types/domain';
 import { MembershipsTab } from './members/detail-memberships';
@@ -41,9 +44,18 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'invite' | null>(null);
+  const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
+  const invite = useMutation({
+    meta: { silentError: true },
+    mutationFn: () => api.members.inviteLogin(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['member', id] });
+      void qc.invalidateQueries({ queryKey: ['members'] });
+    },
+  });
 
   if (member.isPending) return <LoadingState variant="detail" label="Loading member" />;
   if (member.isError) {
@@ -59,6 +71,7 @@ export default function AdminMemberDetail() {
   const merged = Boolean(m.merged_into_member_id);
   const cancelled = m.status === 'cancelled';
   const canMerge = can(user?.role, 'member:merge');
+  const canInvite = user?.role === 'admin' && !m.auth_user_id && !cancelled;
 
   const setTab = (value: string) =>
     setParams(
@@ -120,6 +133,19 @@ export default function AdminMemberDetail() {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content align="end" sideOffset={6} className="theme-light z-[70] min-w-52 rounded-2xl border border-line bg-surface p-1 text-fg shadow-lift">
+                    {canInvite && (
+                      <DropdownMenu.Item
+                        disabled={!m.email}
+                        onSelect={() => setDialog('invite')}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
+                      >
+                        <Mail aria-hidden className="size-4" />
+                        <span>
+                          Invite to member portal
+                          {!m.email && <span className="block text-xs text-muted">Add an email address first</span>}
+                        </span>
+                      </DropdownMenu.Item>
+                    )}
                     {canMerge && (
                       <DropdownMenu.Item onSelect={() => setDialog('merge')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <GitMerge aria-hidden className="size-4" /> Merge duplicate record
@@ -172,6 +198,25 @@ export default function AdminMemberDetail() {
 
       <EditProfileDialog member={m} open={dialog === 'edit'} onOpenChange={(o) => setDialog(o ? 'edit' : null)} />
       <DeactivateDialog member={m} open={dialog === 'deactivate'} onOpenChange={(o) => setDialog(o ? 'deactivate' : null)} />
+      {canInvite && (
+        <ConfirmDialog
+          open={dialog === 'invite'}
+          onOpenChange={(o) => setDialog(o ? 'invite' : null)}
+          title="Invite to the member portal?"
+          description={`An activation email will be sent to ${m.email ?? 'the member'}. The member sets their own password and can then see their membership, payments and invoices.`}
+          confirmLabel="Send invitation"
+          requireReason={false}
+          onConfirm={async () => {
+            try {
+              await invite.mutateAsync();
+              toast.success('Invitation sent', { description: `Activation email sent to ${m.email ?? 'the member'}.` });
+            } catch (e) {
+              toast.error('Couldn’t send the invitation', { description: userMessageForError(e) });
+              throw e;
+            }
+          }}
+        />
+      )}
       {canMerge && <MergeDialog member={m} open={dialog === 'merge'} onOpenChange={(o) => setDialog(o ? 'merge' : null)} />}
     </div>
   );
