@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rangade Gymnasium</string>
+    <string name="title_activity_main">Rangade Gymnasium</string>
+    <string name="package_name">com.rangadegymnasium.app</string>
+    <string name="custom_url_scheme">com.rangadegymnasium.app</string>
+</resources>

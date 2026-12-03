@@ -1,0 +1,32 @@
+{
+  "name": "rangade-gymnasium",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rangade Gymnasium — role-based gym management application",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @rangade/web",
+    "build": "npm run build --workspace @rangade/web",
+    "preview": "npm run preview --workspace @rangade/web",
+    "typecheck": "npm run typecheck --workspace @rangade/web",
+    "test": "npm run test --workspace @rangade/web",
+    "test:e2e": "playwright test",
+    "cap:sync": "npm run build && cap sync",
+    "cap:android": "npm run build && cap sync android && cap open android",
+    "cap:ios": "npm run build && cap sync ios && cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/cli": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/ios": "^8.6.2",
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

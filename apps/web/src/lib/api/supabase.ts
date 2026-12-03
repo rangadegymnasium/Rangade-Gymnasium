@@ -1,0 +1,385 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { buildInvoicePdf } from '@/lib/pdf/invoice-pdf';
+import { buildReportPdf } from '@/lib/pdf/report-pdf';
+import { buildReceiptPdf } from '@/lib/pdf/receipt-pdf';
+import { formatINRPlain } from '@/lib/money';
+import { ApiError, type ApiErrorCode } from '@/lib/api/errors';
+import type { AppApi, DispatchResult, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
+import type {
+  AttendanceCorrectionInput,
+  AttendanceMonthSummary,
+  AttendanceRecord,
+  AuthSessionState,
+  CreateMemberInput,
+  DashboardData,
+  Gym,
+  HealthDeclaration,
+  HealthDeclarationInput,
+  IntegrationStatus,
+  Invoice,
+  InvoiceFilters,
+  Member,
+  MemberDetail,
+  MemberDuplicate,
+  MemberFilters,
+  MemberListItem,
+  MemberPortalSummary,
+  MemberStatus,
+  Membership,
+  MembershipInput,
+  MembershipPlan,
+  NotificationAttempt,
+  NotificationFilters,
+  NotificationOutboxItem,
+  NotificationPreferences,
+  NotificationTemplate,
+  Paged,
+  Payment,
+  PaymentFilters,
+  PaymentInput,
+  PlanInput,
+  ReminderRule,
+  ReportResult,
+  ReportType,
+  StaffInput,
+  StaffProfile,
+  Task,
+  TaskStatus,
+} from '@/types/domain';
+
+const API_ERROR_CODES: ApiErrorCode[] = [
+  'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION', 'DUPLICATE_MEMBER',
+  'CONFLICT', 'PROVIDER_ERROR', 'NOT_CONFIGURED', 'RATE_LIMITED', 'UNKNOWN',
+];
+
+let client: SupabaseClient | null = null;
+
+function getClient(): SupabaseClient {
+  if (client) return client;
+  const url = import.meta.env.VITE_SUPABASE_URL?.trim();
+  const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!url || !publishableKey) {
+    throw new ApiError('NOT_CONFIGURED', 'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+  }
+  try {
+    client = createClient(url, publishableKey, {
+      auth: { autoRefreshToken: true, detectSessionInUrl: true, persistSession: true },
+      global: { headers: { 'X-Client-Info': 'rangade-gymnasium-web' } },
+    });
+    return client;
+  } catch (error) {
+    throw new ApiError('NOT_CONFIGURED', 'The Supabase URL or publishable key is invalid.', { details: error });
+  }
+}
+
+function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  const candidate = error as { code?: string; message?: string; hint?: string; details?: unknown; context?: unknown } | null;
+  const rawCode = candidate?.message ?? candidate?.code ?? 'UNKNOWN';
+  const code = API_ERROR_CODES.includes(rawCode as ApiErrorCode) ? rawCode as ApiErrorCode : 'UNKNOWN';
+  const message = candidate?.hint || candidate?.message || 'The request could not be completed.';
+  return new ApiError(code, message, { details: candidate?.details ?? candidate?.context });
+}
+
+async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await getClient().rpc(name, args);
+  if (error) throw toApiError(error);
+  return data as T;
+}
+
+async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await getClient().functions.invoke(name, { body });
+  if (error) throw toApiError(error);
+  return data as T;
+}
+
+function asPaged<T>(value: unknown): Paged<T> {
+  const page = value as Paged<T>;
+  return { rows: page.rows ?? [], total: page.total ?? 0, page: page.page ?? 1, page_size: page.page_size ?? 20 };
+}
+
+function csvCell(value: unknown): string {
+  let text = value == null ? '' : String(value);
+  // Prevent spreadsheet formula execution for user-controlled values.
+  if (/^[\s\u0000-\u001f]*[=+@\-]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+async function bootstrapSession(): Promise<AuthSessionState> {
+  const { data: sessionData, error: sessionError } = await getClient().auth.getSession();
+  if (sessionError) throw toApiError(sessionError);
+  if (!sessionData.session) return { user: null, gym: null, member: null, staff: null };
+  const state = await rpc<AuthSessionState>('app_bootstrap');
+  return state ?? { user: null, gym: null, member: null, staff: null };
+}
+
+async function membershipById(id: string): Promise<Membership> {
+  return rpc<Membership>('membership_get', { p_membership_id: id });
+}
+
+export const supabaseApi: AppApi = {
+  mode: 'supabase',
+
+  auth: {
+    async signIn(email, password) {
+      const { error } = await getClient().auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw toApiError(error);
+      try {
+        const state = await bootstrapSession();
+        if (!state.user) throw new ApiError('FORBIDDEN', 'This account is not linked to an active Rangade Gymnasium profile.');
+        return state.user;
+      } catch (error) {
+        await getClient().auth.signOut();
+        throw toApiError(error);
+      }
+    },
+    async signOut() {
+      const { error } = await getClient().auth.signOut();
+      if (error) throw toApiError(error);
+    },
+    async getCurrentUser() {
+      return (await bootstrapSession()).user;
+    },
+    async requestPasswordReset(email) {
+      const redirectTo = `${window.location.origin}/reset-password`;
+      const { error } = await getClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
+      if (error) throw toApiError(error);
+    },
+    async updatePassword(password) {
+      const { error } = await getClient().auth.updateUser({ password });
+      if (error) throw toApiError(error);
+    },
+    async refreshSession() {
+      const { error } = await getClient().auth.refreshSession();
+      if (error) throw toApiError(error);
+    },
+    onAuthStateChange(callback) {
+      try {
+        const { data } = getClient().auth.onAuthStateChange(() => {
+          // Defer network work until after Supabase releases its auth lock.
+          window.setTimeout(callback, 0);
+        });
+        return () => data.subscription.unsubscribe();
+      } catch {
+        return () => undefined;
+      }
+    },
+  },
+
+  bootstrap: bootstrapSession,
+  dashboard: () => rpc<DashboardData>('dashboard_data'),
+
+  members: {
+    async list(filters: MemberFilters) { return asPaged<MemberListItem>(await rpc('members_list', { p_filters: filters })); },
+    get(id: string) { return rpc<MemberDetail>('member_get', { p_member_id: id }); },
+    async create(input: CreateMemberInput) {
+      let authUserId: string | undefined;
+      if (input.create_login) {
+        if (!input.email?.trim()) throw new ApiError('VALIDATION', 'A member login needs an email address.');
+        const account = await invoke<{ user_id: string }>('admin-user', {
+          action: 'invite', role: 'member', email: input.email.trim(), display_name: input.full_name, phone: input.phone,
+        });
+        authUserId = account.user_id;
+      }
+      try {
+        const payload = await rpc<{ member: Member; duplicates: MemberDuplicate[] }>('member_create', {
+          p_payload: { ...input, ...(authUserId ? { auth_user_id: authUserId } : {}) },
+        });
+        if (authUserId) await invoke('admin-user', { action: 'activate', user_id: authUserId, role: 'member' });
+        return payload;
+      } catch (error) {
+        if (authUserId) await invoke('admin-user', { action: 'delete_unlinked', user_id: authUserId }).catch(() => undefined);
+        throw error;
+      }
+    },
+    update(id: string, input: Partial<CreateMemberInput> & { status?: MemberStatus }) {
+      return rpc<Member>('member_update', { p_member_id: id, p_payload: input });
+    },
+    async deactivate(id: string, reason: string) { await rpc('member_deactivate', { p_member_id: id, p_reason: reason }); },
+    duplicates(phone: string, excludeId?: string) { return rpc<MemberDuplicate[]>('members_duplicates', { p_phone: phone, p_exclude: excludeId ?? null }); },
+    async merge(sourceId: string, targetId: string, reason: string) { await rpc('member_merge', { p_source_id: sourceId, p_target_id: targetId, p_reason: reason }); },
+  },
+
+  health: {
+    list(memberId: string) { return rpc<HealthDeclaration[]>('health_list', { p_member_id: memberId }); },
+    submit(memberId: string, input: HealthDeclarationInput) { return rpc<HealthDeclaration>('health_declaration_submit', { p_member_id: memberId, p_payload: input }); },
+  },
+
+  plans: {
+    async list(includeInactive = false) {
+      let query = getClient().from('membership_plans').select('*').order('price_minor', { ascending: true });
+      if (!includeInactive) query = query.eq('is_active', true);
+      const { data, error } = await query;
+      if (error) throw toApiError(error);
+      return (data ?? []) as MembershipPlan[];
+    },
+    save(input: PlanInput, id?: string) { return rpc<MembershipPlan>('plan_save', { p_payload: { ...input, ...(id ? { id } : {}) } }); },
+    async deactivate(id: string) { await rpc('plan_deactivate', { p_plan_id: id, p_reason: 'Plan deactivated from membership settings.' }); },
+  },
+
+  memberships: {
+    async list(filters) { return asPaged<Membership>(await rpc('membership_list', { p_filters: filters })); },
+    forMember(memberId: string) { return rpc<Membership[]>('memberships_for_member', { p_member_id: memberId }); },
+    async create(input: MembershipInput) {
+      const created = await rpc<{ id: string }>('membership_create', { p_payload: input });
+      return membershipById(created.id);
+    },
+    async renew(id: string, input: Omit<MembershipInput, 'member_id'>) {
+      const created = await rpc<{ id: string }>('membership_renew', { p_membership_id: id, p_payload: input });
+      return membershipById(created.id);
+    },
+    async freeze(id: string, freezeStart: string, freezeEnd: string, reason: string) {
+      await rpc('membership_freeze', { p_membership_id: id, p_start: freezeStart, p_end: freezeEnd, p_reason: reason });
+      return membershipById(id);
+    },
+    async extend(id: string, days: number, reason: string) {
+      await rpc('membership_extend', { p_membership_id: id, p_days: days, p_reason: reason });
+      return membershipById(id);
+    },
+    async setHold(id: string, onHold: boolean, reason: string) {
+      await rpc('membership_set_hold', { p_membership_id: id, p_on_hold: onHold, p_reason: reason });
+      return membershipById(id);
+    },
+  },
+
+  payments: {
+    async list(filters: PaymentFilters) { return asPaged<Payment>(await rpc('payments_list', { p_filters: filters })); },
+    record(input: PaymentInput) { return rpc<Payment>('payment_record', { p_payload: input }); },
+    reverse(id: string, reason: string) { return rpc<Payment>('payment_reverse', { p_payment_id: id, p_reason: reason }); },
+    async receiptPdf(id: string): Promise<PdfResult> {
+      const receipt = await rpc<{
+        gym: Gym;
+        payment: Payment;
+        invoice: Invoice | null;
+        member: Pick<Member, 'full_name' | 'member_code' | 'phone' | 'email' | 'address'>;
+      }>('receipt_get', { p_payment_id: id });
+      const bytes = await buildReceiptPdf(receipt);
+      const receiptNumber = receipt.payment.receipt_no?.replaceAll('/', '-') ?? id;
+      return { blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), filename: `${receiptNumber}.pdf` };
+    },
+  },
+
+  invoices: {
+    async list(filters: InvoiceFilters) { return asPaged<Invoice>(await rpc('invoices_list', { p_filters: filters })); },
+    get(id: string) { return rpc<Invoice>('invoice_get', { p_invoice_id: id }); },
+    async pdf(id: string): Promise<PdfResult> {
+      const [invoice, payments, session] = await Promise.all([
+        rpc<Invoice>('invoice_get', { p_invoice_id: id }),
+        rpc<Payment[]>('invoice_payments', { p_invoice_id: id }),
+        bootstrapSession(),
+      ]);
+      if (!session.gym) throw new ApiError('NOT_FOUND', 'Gym details are unavailable for this invoice.');
+      const bytes = await buildInvoicePdf({ gym: session.gym, invoice, payments });
+      return { blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), filename: `${invoice.invoice_no.replaceAll('/', '-')}.pdf` };
+    },
+    cancel(id: string, reason: string) { return rpc<Invoice>('invoice_cancel', { p_invoice_id: id, p_reason: reason }); },
+  },
+
+  staff: {
+    list: () => rpc<StaffProfile[]>('staff_list'),
+    async create(input: StaffInput) {
+      const account = await invoke<{ user_id: string }>('admin-user', {
+        action: 'invite', role: 'staff', email: input.email.trim(), display_name: input.full_name, phone: input.phone,
+      });
+      try {
+        const staff = await rpc<StaffProfile>('staff_create', { p_payload: { ...input, user_id: account.user_id } });
+        await invoke('admin-user', { action: 'activate', user_id: account.user_id, role: 'staff' });
+        return staff;
+      } catch (error) {
+        await invoke('admin-user', { action: 'delete_unlinked', user_id: account.user_id }).catch(() => undefined);
+        throw error;
+      }
+    },
+    update(id: string, input: Omit<StaffInput, 'create_login'>) { return rpc<StaffProfile>('staff_update', { p_staff_id: id, p_payload: input }); },
+    async deactivate(id: string, reason: string) { await rpc('staff_deactivate', { p_staff_id: id, p_reason: reason }); },
+  },
+
+  attendance: {
+    today: () => rpc<{ record: AttendanceRecord | null; staff: StaffProfile | null }>('attendance_today'),
+    checkIn: () => rpc<AttendanceRecord>('attendance_check_in'),
+    checkOut: () => rpc<AttendanceRecord>('attendance_check_out'),
+    history: (staffId?: string, from?: string, to?: string) => rpc<AttendanceRecord[]>('attendance_history', { p_staff_id: staffId ?? null, p_from: from ?? null, p_to: to ?? null }),
+    daily: (date: string) => rpc<AttendanceRecord[]>('attendance_daily', { p_date: date }),
+    monthly: (month: string, staffId?: string) => rpc<AttendanceMonthSummary[]>('attendance_monthly', { p_month: month, p_staff_id: staffId ?? null }),
+    correct(input: AttendanceCorrectionInput) {
+      return rpc<AttendanceRecord>('attendance_correct', {
+        p_attendance_id: input.attendance_id,
+        p_check_in: input.check_in_at ?? null,
+        p_check_out: input.check_out_at ?? null,
+        p_status: input.status,
+        p_reason: input.reason,
+      });
+    },
+    exceptions: (date?: string) => rpc<AttendanceRecord[]>('attendance_exceptions', date ? { p_date: date } : {}),
+  },
+
+  tasks: {
+    list: (filters = {}) => rpc<Task[]>('task_list', { p_filters: filters }),
+    create: (input: TaskInput) => rpc<Task>('task_create', { p_payload: input }),
+    updateStatus: (id: string, status: TaskStatus) => rpc<Task>('task_update_status', { p_task_id: id, p_status: status }),
+  },
+
+  notifications: {
+    async list(filters: NotificationFilters) { return asPaged<NotificationOutboxItem>(await rpc('notifications_list', { p_filters: filters })); },
+    attempts: (outboxId: string) => rpc<NotificationAttempt[]>('notification_attempts', { p_outbox_id: outboxId }),
+    templates: () => rpc<NotificationTemplate[]>('notification_templates_list'),
+    saveTemplate: (template: NotificationTemplate) => rpc<NotificationTemplate>('notification_template_save', { p_payload: template }),
+    async verifyWhatsappTemplate(id: string) { await invoke('verify-whatsapp-template', { template_id: id }); },
+    preferences: (memberId: string) => rpc<NotificationPreferences>('notification_preferences_get', { p_member_id: memberId }),
+    savePreferences: (memberId: string, input: NotificationPreferenceInput) => rpc<NotificationPreferences>('notification_preferences_save', { p_member_id: memberId, p_payload: input }),
+    async pauseMember(memberId: string, until: string, reason: string) { await rpc('notification_pause', { p_member_id: memberId, p_until: until, p_reason: reason }); },
+    async resumeMember(memberId: string) { await rpc('notification_resume', { p_member_id: memberId }); },
+    rules: () => rpc<ReminderRule[]>('reminder_rules_list'),
+    saveRule: (rule: ReminderRule) => rpc<ReminderRule>('reminder_rule_save', { p_payload: rule }),
+    async runScheduler() { return rpc<SchedulerResult>('reminder_schedule'); },
+    async dispatchDue() { return invoke<DispatchResult>('dispatch-notifications', { action: 'dispatch' }); },
+    async retry(id: string) { await rpc('notification_retry', { p_outbox_id: id }); },
+    async cancel(id: string, reason: string) { await rpc('notification_cancel', { p_outbox_id: id, p_reason: reason }); },
+  },
+
+  reports: {
+    run: (type: ReportType, filters: ReportFilters) => rpc<ReportResult>('report_run', { p_type: type, p_filters: filters }),
+    async exportCsv(type: ReportType, filters: ReportFilters) {
+      const result = await rpc<ReportResult>('report_run', { p_type: type, p_filters: filters });
+      await rpc('report_export_log', { p_type: type, p_filters: filters, p_rows: result.rows.length, p_format: 'csv' });
+      const headers = result.columns.map((column) => column.label);
+      const rows = result.rows.map((row) => result.columns.map((column) => {
+        const value = row[column.key];
+        return csvCell(value !== null && column.format === 'money' ? formatINRPlain(Number(value)) : value);
+      }));
+      return {
+        filename: `${type.replaceAll('_', '-')}-${new Date().toISOString().slice(0, 10)}.csv`,
+        content: `\ufeff${[headers.map(csvCell), ...rows].map((row) => row.join(',')).join('\r\n')}`,
+      };
+    },
+    async exportPdf(type: ReportType, filters: ReportFilters) {
+      const result = await rpc<ReportResult>('report_run', { p_type: type, p_filters: filters });
+      if (result.columns.length === 0) throw new ApiError('VALIDATION', 'This report has no columns to export.');
+      await rpc('report_export_log', { p_type: type, p_filters: filters, p_rows: result.rows.length, p_format: 'pdf' });
+      const bytes = await buildReportPdf(result);
+      return {
+        filename: `${type.replaceAll('_', '-')}-${new Date().toISOString().slice(0, 10)}.pdf`,
+        blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }),
+      };
+    },
+  },
+
+  settings: {
+    gym: () => rpc<Gym>('settings_gym'),
+    updateGym: (input: GymUpdateInput) => rpc<Gym>('settings_update', { p_payload: input }),
+    integrations: () => invoke<IntegrationStatus>('integration-status', {}),
+    async audit(filters) { return asPaged<import('@/types/domain').AuditLog>(await rpc('settings_audit', { p_filters: filters })); },
+  },
+
+  memberPortal: {
+    summary: () => rpc<MemberPortalSummary>('member_portal_summary'),
+    membershipHistory: () => rpc<Membership[]>('member_portal_history'),
+    payments: () => rpc<Payment[]>('member_portal_payments'),
+    invoices: () => rpc<Invoice[]>('member_portal_invoices'),
+    notifications: () => rpc<NotificationOutboxItem[]>('member_portal_notifications'),
+    async updateProfile(input: MemberProfileUpdate) { await rpc('member_portal_update_profile', { p_payload: input }); },
+    async updatePreferences(input: NotificationPreferenceInput) { await rpc('member_portal_update_preferences', { p_payload: input }); },
+    requestRenewal: (message: string) => rpc<Task>('member_portal_request_renewal', { p_message: message }),
+    supportRequest: (subject: string, message: string) => rpc<Task>('member_portal_support_request', { p_subject: subject, p_message: message }),
+  },
+};

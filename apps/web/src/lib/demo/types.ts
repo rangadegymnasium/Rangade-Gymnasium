@@ -1,0 +1,78 @@
+import type {
+  AttendanceRecord,
+  AuditLog,
+  ConsentRecord,
+  Gym,
+  HealthDeclaration,
+  Invoice,
+  Member,
+  Membership,
+  MembershipPlan,
+  NotificationAttempt,
+  NotificationOutboxItem,
+  NotificationPreferences,
+  NotificationTemplate,
+  Payment,
+  Receipt,
+  ReminderRule,
+  StaffProfile,
+  Task,
+  UserRole,
+} from '@/types/domain';
+
+export interface DemoProfile {
+  id: string;
+  gym_id: string;
+  email: string;
+  password: string;
+  display_name: string;
+  phone: string;
+  role: UserRole;
+  account_status: 'invited' | 'active' | 'suspended' | 'deactivated';
+  member_id: string | null;
+  staff_id: string | null;
+}
+
+export interface AttendanceCorrection {
+  id: string;
+  attendance_id: string;
+  old_values: Record<string, unknown>;
+  new_values: Record<string, unknown>;
+  reason: string;
+  corrected_by: string;
+  created_at: string;
+}
+
+export interface DemoCounters {
+  member_year: number;
+  member_sequence: number;
+  invoice: Record<string, number>;
+  receipt: Record<string, number>;
+}
+
+export interface DemoDb {
+  version: 1;
+  seeded_on: string;
+  gym: Gym;
+  profiles: DemoProfile[];
+  members: Member[];
+  staff: StaffProfile[];
+  plans: MembershipPlan[];
+  memberships: Membership[];
+  payments: Payment[];
+  invoices: Invoice[];
+  receipts: Receipt[];
+  health: HealthDeclaration[];
+  preferences: NotificationPreferences[];
+  consent_records: ConsentRecord[];
+  templates: NotificationTemplate[];
+  rules: ReminderRule[];
+  outbox: NotificationOutboxItem[];
+  attempts: NotificationAttempt[];
+  attendance: AttendanceRecord[];
+  corrections: AttendanceCorrection[];
+  tasks: Task[];
+  audit: AuditLog[];
+  counters: DemoCounters;
+  session_email: string | null;
+}

@@ -1,0 +1,16 @@
+node_modules/
+apps/web/dist/
+apps/web/.env.local
+.env
+.env.*.local
+!.env.example
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+.supabase/
+android/.gradle/
+android/local.properties
+android/**/build/
+ios/Pods/
+ios/App/DerivedData/

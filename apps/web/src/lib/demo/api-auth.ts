@@ -1,0 +1,82 @@
+import { ApiError } from '@/lib/api/errors';
+import type { AppApi } from '@/lib/api/types';
+import type { AuthSessionState } from '@/types/domain';
+import { commit, currentProfile, db, newId, normalizeEmail, nowIso, toAuthUser } from './helpers';
+import { setDemoSession } from './store';
+
+export const demoAuthApi: AppApi['auth'] = {
+  async signIn(email, password) {
+    const database = db();
+    const profile = database.profiles.find((candidate) => normalizeEmail(candidate.email) === normalizeEmail(email));
+    if (!profile || profile.password !== password) {
+      throw new ApiError('UNAUTHENTICATED', 'Email or password is incorrect.');
+    }
+    if (profile.account_status !== 'active') {
+      throw new ApiError('FORBIDDEN', 'This account is suspended or deactivated. Contact the gym owner.');
+    }
+    database.session_email = profile.email;
+    commit(database);
+    setDemoSession(profile.email);
+    return toAuthUser(profile);
+  },
+
+  async signOut() {
+    const database = db();
+    database.session_email = null;
+    commit(database);
+    setDemoSession(null);
+  },
+
+  async getCurrentUser() {
+    try {
+      const database = db();
+      if (!database.session_email) return null;
+      return toAuthUser(currentProfile(database));
+    } catch {
+      return null;
+    }
+  },
+
+  async requestPasswordReset(email) {
+    // Never reveal whether an account exists.
+    const database = db();
+    const profile = database.profiles.find((candidate) => normalizeEmail(candidate.email) === normalizeEmail(email));
+    if (profile) commit(database);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  },
+
+  async updatePassword(password) {
+    if (password.length < 8) throw new ApiError('VALIDATION', 'Password must be at least 8 characters.');
+    const database = db();
+    const profile = currentProfile(database);
+    profile.password = password;
+    database.audit.unshift({
+      id: newId(),
+      actor_id: profile.id,
+      actor_name: profile.display_name,
+      actor_role: profile.role,
+      action: 'auth.password_changed',
+      entity_type: 'profile',
+      entity_id: profile.id,
+      reason: null,
+      context: null,
+      created_at: nowIso(),
+    });
+    commit(database);
+  },
+
+  async refreshSession() {},
+
+  onAuthStateChange() {
+    return () => undefined;
+  },
+};
+
+export async function demoBootstrap(): Promise<AuthSessionState> {
+  const database = db();
+  const profile = currentProfile(database);
+  const gym = database.gym;
+  const member = database.members.find((candidate) => candidate.id === profile.member_id) ?? null;
+  const staff = database.staff.find((candidate) => candidate.id === profile.staff_id) ?? null;
+  return { user: toAuthUser(profile), gym, member, staff };
+}
