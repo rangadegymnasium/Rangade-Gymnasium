@@ -68,7 +68,8 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
+      # GitHub's ubuntu runners ship the Android SDK ($ANDROID_HOME), as ci.yml relies on.
+      # setup-android@v3 fails there: it tries to install the removed 'tools' package.
 
       - run: npm ci
 
