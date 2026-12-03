@@ -133,7 +133,7 @@ jobs:
           echo "Using $apksigner"
           set -o pipefail
           "$apksigner" verify --verbose --print-certs rangade-gymnasium.apk 2>&1 | tee signer.txt
-          grep -E 'Signer #1 certificate (DN|SHA-256 digest):' signer.txt
+          grep -E 'certificate (DN|SHA-256 digest):' signer.txt
           rm -f signer.txt
           sha256sum rangade-gymnasium.apk > rangade-gymnasium.apk.sha256
           cat rangade-gymnasium.apk.sha256
