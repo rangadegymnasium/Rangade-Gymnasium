@@ -18,3 +18,4 @@ ios/App/DerivedData/
 # Local tool state
 supabase/.temp/
 .vscode/
+apps/web/apps/
