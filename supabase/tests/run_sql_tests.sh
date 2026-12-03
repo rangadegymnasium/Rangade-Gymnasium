@@ -9,6 +9,11 @@
 # skip themselves here. Set RANGADE_KEEP_TEST_DB=true to keep the database.
 set -euo pipefail
 
+# Test fixtures use current_date, while the app uses business_today() (Asia/Kolkata).
+# Run every session in the gym's timezone so results don't depend on the host/CI
+# clock (a UTC runner is a day behind IST between 00:00 and 05:30 IST).
+export PGTZ=Asia/Kolkata
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DB="${RANGADE_TEST_DB:-rangade_test_$$}"
 PSQL=(psql -v ON_ERROR_STOP=1 -X -q -d "$DB")
