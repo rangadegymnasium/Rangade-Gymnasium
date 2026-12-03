@@ -2,10 +2,44 @@
 
 Role-based gym management for the gym owner (Admin), staff and members.
 
-- **Web app**: React 19 + TypeScript (strict) + Vite + Tailwind + TanStack Query, in `apps/web` (npm workspace `@rangade/web`).
+## Download
+
+[![Download for Android (APK)](https://img.shields.io/badge/Download_for_Android-APK-F9C541?style=for-the-badge)](https://github.com/rangadegymnasium/Rangade-Gymnasium/releases/latest/download/rangade-gymnasium.apk)
+[![All releases](https://img.shields.io/badge/All-releases-555555?style=for-the-badge)](https://github.com/rangadegymnasium/Rangade-Gymnasium/releases)
+[![Open web app](https://img.shields.io/badge/Open-web_app-1A1A1A?style=for-the-badge)](https://rangade-gymnasium.vercel.app)
+[![iPhone / iPad: Add to Home Screen](https://img.shields.io/badge/iPhone_%2F_iPad-Add_to_Home_Screen-1A1A1A?style=for-the-badge)](#iphone-and-ipad)
+
+| Platform | How to get it |
+|---|---|
+| **Android** (7.0+) | [Download the APK](https://github.com/rangadegymnasium/Rangade-Gymnasium/releases/latest/download/rangade-gymnasium.apk) from the latest release. Google Play: coming soon. |
+| **iPhone / iPad** | Install the web app: open [rangade-gymnasium.vercel.app](https://rangade-gymnasium.vercel.app) in **Safari → Share → Add to Home Screen**. App Store / TestFlight: coming soon (needs an Apple Developer account). |
+| **Any browser** | [rangade-gymnasium.vercel.app](https://rangade-gymnasium.vercel.app) (installable as a PWA). |
+
+### Installing the Android APK
+
+1. Open the download link on the phone. When asked, allow your browser (or Files app) to **install unknown apps** (Settings → Apps → Special access → Install unknown apps).
+2. If **Google Play Protect** says the app is unrecognised, tap **More details → Install anyway**. This appears because the app is not on Google Play yet.
+3. Updates: download the newest APK and install it over the old one. A release marked **preview (debug-signed)** cannot update, or be updated by, another build: uninstall the old app first (sign in again afterwards; data stays on the server).
+
+**Verify the download (optional).** Each release also has `rangade-gymnasium.apk.sha256`:
+
+```sh
+sha256sum -c rangade-gymnasium.apk.sha256           # Linux
+shasum -a 256 -c rangade-gymnasium.apk.sha256       # macOS
+```
+
+On Windows compare the output of `certutil -hashfile rangade-gymnasium.apk SHA256` with the value in the `.sha256` file (also shown in the release notes).
+
+### iPhone and iPad
+
+Open the web app in **Safari**, tap **Share**, then **Add to Home Screen**. It opens full screen like an app. A native App Store / TestFlight build is coming once the gym's Apple Developer account is set up ([docs/releasing.md](docs/releasing.md)).
+
+## Overview
+
+- **Web app**: React 19 + TypeScript (strict) + Vite + Tailwind + TanStack Query, in `apps/web` (npm workspace `@rangade/web`), hosted on Vercel.
 - **Backend**: Supabase — Auth, Postgres with Row Level Security, RPC functions, Edge Functions, private Storage, pg_cron.
-- **Mobile**: the same web app packaged with Capacitor 8 (`android/` and `ios/` are committed).
-- **PWA**: installable web app for staff/members who do not use the store app.
+- **Mobile**: the same web app packaged with Capacitor 8 (`android/` and `ios/` are committed). Android APKs are built by GitHub Actions on each version tag.
+- **PWA**: installable web app for staff/members who do not use the native app.
 
 The SOP, PRD, DSD and TSD PDFs in the repository root are the business and product references (SOP has priority).
 
@@ -15,10 +49,15 @@ The SOP, PRD, DSD and TSD PDFs in the repository root are the business and produ
 - Membership plans and periods (freeze/extension/hold with reasons), manual payments, invoices/receipts with financial-year numbering, cancellation/adjustment and disputed/reversed payment flags, PDF download.
 - Staff attendance (check-in/out, split-shift setting, late threshold, admin correction with reason and audit), staff tasks and operational member notes (no health/finance).
 - Member self-service: own membership, payments, receipts, profile, communication preferences, health declaration, support and privacy requests.
-- Reminder schedule (4/3-day, due, overdue, expiry, rejoining), idempotent outbox, WhatsApp/Resend dispatch, delivery webhooks, opt-out enforcement, logs and retries.
+- **UPI payments without a gateway**: a member (or the front desk) creates an order, the app shows a dynamic UPI QR for the exact amount, the payer enters the 12-digit UTR, and an admin with the verify permission checks it against the gym's UPI app/bank statement before the membership, invoice and receipt are created. Nothing counts as paid before verification.
+- **Coupons**: percent or flat discounts with validity dates, minimum amount, maximum discount, total and per-member limits, plan restrictions and new/renewal scope. A coupon is redeemed only when a payment is verified; reversals free it.
+- Reminder schedule (4/3-day, due, overdue, expiry, rejoining), idempotent outbox, opt-out enforcement, logs and retries. WhatsApp mode is a setting: **own WhatsApp** (default: staff open each queued message in the gym's own WhatsApp via `wa.me`, press Send, then mark it sent or skipped; eligibility is re-checked each time), WhatsApp Cloud API, or disabled. Email via Resend. Delivery webhooks for providers.
+- **Invoice links**: share an invoice/receipt as a public link (`/i/:token`) that opens without signing in and shows only invoice fields, the member's name and ID. Tokens are random, stored hashed, expire after a configurable number of days and are rate limited.
+- **Legacy data import**: CSV import of existing members, memberships, invoices and payments (templates, validation preview, duplicate checks, error report, batch undo), plus single-row "add existing" entry on the member page. Imported history uses no new FY invoice numbers, sends nothing to members, and past dates never trigger reminders.
+- **Public landing page** at `/` with gym details, optional plan prices and app download buttons (store/APK links set in Admin → Settings → Website & apps). The native app and installed PWA go straight to sign-in.
 - Reports and CSV/PDF exports, audit log, health-access log, login-failure audit, privacy request register.
 
-No credentials are in this repository. Messaging is **disabled** by default. Policy values (prices, grace, reminder days, GST) are owner-configurable settings, not decisions made by the app.
+No credentials are in this repository. Automatic provider messaging (Resend email, WhatsApp Cloud API) is **disabled** by default (`MESSAGING_MODE=disabled`); in the default own-WhatsApp mode a person sends every message. Policy values (prices, grace, reminder days, GST) are owner-configurable settings, not decisions made by the app.
 
 ## Quick start (demo mode — no backend needed)
 
@@ -112,9 +151,18 @@ npm run cap:android                     # build, sync android, open Android Stud
 npm run cap:ios                         # build, sync ios, open Xcode (macOS)
 npx cap run android                     # run on a connected device/emulator
 npx cap run ios                         # run on a simulator/device
+npm run version:native                  # copy package.json version into Android/iOS version numbers
+npm run android:debug                   # debug APK (JDK 21)
+npm run android:release                 # signed release .aab for Google Play
 ```
 
-Set signing (Android keystore, Apple certificate/profile) in Android Studio/Xcode; never commit keystores. On native, the session is stored in secure storage, the hardware back button and safe areas are handled, and inactivity auto-logout applies. The app requests no location, camera, contacts or push permission. iOS release timing is an open owner decision (D-01).
+**Releases.** Pushing a tag `vX.Y.Z` (matching `package.json`) runs `.github/workflows/release.yml`, which builds the APK and publishes it to GitHub Releases as `rangade-gymnasium.apk` with a SHA-256 checksum. It is release-signed when the `RG_KEYSTORE_BASE64`, `RG_KEYSTORE_PASSWORD`, `RG_KEY_ALIAS` and `RG_KEY_PASSWORD` repository secrets exist, otherwise published as a preview (debug-signed) build. There is no iOS CI build (needs an Apple Developer account and macOS signing). Steps, keystore creation/backup, Play Console and App Store: [docs/releasing.md](docs/releasing.md).
+
+Never commit keystores or `android/keystore.properties`; Apple signing is set in Xcode. On native, the session is stored in secure storage, the hardware back button and safe areas are handled, and inactivity auto-logout applies. The app requests no location, camera, contacts or push permission. iOS release timing is an open owner decision (D-01).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, unit tests, production build with a bundle budget check, SQL/RLS tests on Postgres 17, Playwright e2e in demo mode, and (on `main`) an Android debug build uploaded as a workflow artifact. CI uses placeholder Supabase values and never touches the live project. `.github/workflows/release.yml` publishes APKs for version tags (see above).
 
 ## Documentation
 
@@ -127,6 +175,8 @@ Set signing (Android keystore, Apple certificate/profile) in Android Studio/Xcod
 | [Privacy and compliance](docs/privacy-and-compliance.md) | DPDP requests, retention, breach (not legal advice) |
 | [Monitoring and incidents](docs/monitoring-and-incidents.md) | Signals, alerts, incident response |
 | [Deployment](docs/deployment.md) | Supabase, functions, secrets, hosting |
+| [Releasing](docs/releasing.md) | Version bump, tagging, APK signing, Play Store, App Store |
+| [Production readiness](docs/production-readiness.md) | Launch checklist |
 | [Backup and recovery](docs/backup-recovery.md) | Backups and restore drill |
 | [API](docs/api.md), [ERD](docs/erd.md) | Developers |
 
@@ -136,12 +186,12 @@ Nothing below is decided by the app; each is a configurable setting or a launch 
 
 | ID | Decision | Current default in the app |
 |---|---|---|
-| D-01 | iOS in first release or later phase | iOS project committed; store release not scheduled |
+| D-01 | iOS in first release or later phase | iOS project committed; store release not scheduled (iPhone users use the web app) |
 | D-02 | Plan names, prices, durations, discounts | Sample plans only in demo; production starts empty |
 | D-03 | Freeze / extension / grace rules | Per-plan settings; must be approved |
 | D-04 | Reminder days, overdue cadence, stop condition | 4-day, 3-day, due date, +3 overdue, expiry, +7 rejoining (+21 off) |
 | D-05 | Channels per reminder; automatic receipt email | WhatsApp + email allowed per rule; member consent decides |
-| D-06 | WhatsApp provider, business account, templates, opt-in/out wording, charges | Disabled |
+| D-06 | WhatsApp provider, business account, templates, opt-in/out wording, charges | Own-WhatsApp queue (manual send); Cloud API disabled |
 | D-07 | Resend sender domain, from-name, reply-to | Disabled |
 | D-08 | Partial payments, refunds, reversals, disputes | Partial payments allowed; reversal/cancellation need reason |
 | D-09 | GST applicability, rate, invoice format, retention (CA) | **GST off**, no GSTIN shown |
