@@ -43,7 +43,7 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'any',
         // Installed app opens the sign-in flow (signed-in users are sent on to their role home), not the marketing page.
-        start_url: '/login',
+        start_url: '/',
         scope: '/',
         categories: ['health', 'fitness', 'business'],
         icons: [

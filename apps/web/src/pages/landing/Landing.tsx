@@ -128,10 +128,10 @@ function Hero({ phone }: { phone: string }) {
       <div className="relative mx-auto grid w-full max-w-6xl items-center gap-12 lg:grid-cols-[1.15fr_0.85fr]">
         <div className="motion-safe:animate-fade-up">
           <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted">
-            <MapPin aria-hidden className="size-3.5 text-brand" /> Damodar Nagar · Nalasopara West
+            <MapPin aria-hidden className="size-3.5 text-brand" /> Damodar Nagar · Nalasopara East
           </p>
           <h1 id="hero-title" className="font-display text-[2.6rem] font-bold leading-[1.02] tracking-tight text-fg sm:text-6xl lg:text-[4.25rem]">
-            Train stronger, <span className="text-brand">right here</span> in Nalasopara West.
+            Train stronger, <span className="text-brand">right here</span> in Nalasopara East.
           </h1>
           <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
             Rangade Gymnasium is your neighbourhood gym in Vasai-Virar. Walk in, call us to join, and keep your membership,

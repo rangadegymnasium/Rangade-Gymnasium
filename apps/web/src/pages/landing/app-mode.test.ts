@@ -15,9 +15,9 @@ describe('landing vs app mode', () => {
     expect(shouldSkipLanding()).toBe(false);
   });
 
-  it('skips the landing page in an installed PWA', () => {
+  it('still shows the landing page in an installed web app (owner request)', () => {
     mockDisplayMode('standalone');
     expect(isStandaloneDisplay()).toBe(true);
-    expect(shouldSkipLanding()).toBe(true);
+    expect(shouldSkipLanding()).toBe(false);
   });
 });

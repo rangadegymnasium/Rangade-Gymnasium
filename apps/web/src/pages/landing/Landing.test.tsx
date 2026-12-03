@@ -50,7 +50,7 @@ afterEach(() => { calls.length = 0; });
 describe('Landing page', () => {
   it('renders without a session, with login, call, plans and contact', async () => {
     renderLanding();
-    expect(await screen.findByRole('heading', { level: 1, name: /Nalasopara West/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Nalasopara East/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /login/i })[0]).toHaveAttribute('href', '/login');
     expect(screen.getByRole('link', { name: /join — call us/i })).toHaveAttribute('href', 'tel:+917385541771');
     // Plans come from api.publicSite.profile (demo store plans)

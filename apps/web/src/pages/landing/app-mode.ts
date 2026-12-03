@@ -14,9 +14,12 @@ export function isStandaloneDisplay(): boolean {
   return ['standalone', 'fullscreen', 'minimal-ui'].some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches);
 }
 
-/** Native app (Capacitor) or installed PWA: no marketing, go straight to sign-in / role home. */
+/**
+ * Only the native Android/iOS app skips the landing page. The website (including an installed
+ * web app / Add to Home Screen) always opens on the landing page at "/", per the owner's request.
+ */
 export function shouldSkipLanding(): boolean {
-  return Capacitor.isNativePlatform() || isStandaloneDisplay();
+  return Capacitor.isNativePlatform();
 }
 
 export interface BeforeInstallPromptEvent extends Event {

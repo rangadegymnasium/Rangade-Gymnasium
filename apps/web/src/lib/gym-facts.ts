@@ -6,7 +6,7 @@ export const GYM_FACTS = {
   name: 'Rangade Gymnasium',
   legalName: 'Rangade Gym',
   addressLine1: 'Damodar Nagar',
-  addressLine2: 'Nalasopara West',
+  addressLine2: 'Nalasopara East',
   locality: 'Nallasopara',
   city: 'Vasai-Virar',
   state: 'Maharashtra',

@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import { GYM_FACTS } from '@/lib/gym-facts';
 
-export const LANDING_TITLE = 'Rangade Gymnasium — Gym in Nalasopara West, Vasai-Virar';
+export const LANDING_TITLE = 'Rangade Gymnasium — Gym in Nalasopara East, Vasai-Virar';
 export const LANDING_DESCRIPTION =
-  'Rangade Gymnasium, Damodar Nagar, Nalasopara West (Vasai-Virar). Call +91 73855 41771 to join. Members get the Rangade app for membership, UPI payments, reminders and receipts.';
+  'Rangade Gymnasium, Damodar Nagar, Nalasopara East (Vasai-Virar). Call +91 73855 41771 to join. Members get the Rangade app for membership, UPI payments, reminders and receipts.';
 
 /** JSON-LD with ONLY verified facts (no ratings, reviews, prices or timings). */
 export function gymJsonLd(): Record<string, unknown> {

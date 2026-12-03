@@ -3382,7 +3382,7 @@ insert into auth.users (id, email) values
   ('e6100000-0000-0000-0000-000000000004', 'ps.other@example.test'),
   ('e6100000-0000-0000-0000-000000000005', 'ps.limited@example.test');
 insert into gyms (id, legal_name, display_name, address_line1, address_line2, city, state, postal_code, phone, email, settings) values
-  ('e6200000-0000-0000-0000-000000000001', 'Rangade Gym', 'Rangade Gymnasium', 'Damodar Nagar', 'Nalasopara West', 'Vasai-Virar', 'Maharashtra', '401209', '+917385541771', 'rangadegymnasium@gmail.com', '{}'),
+  ('e6200000-0000-0000-0000-000000000001', 'Rangade Gym', 'Rangade Gymnasium', 'Damodar Nagar', 'Nalasopara East', 'Vasai-Virar', 'Maharashtra', '401209', '+917385541771', 'rangadegymnasium@gmail.com', '{}'),
   ('e6200000-0000-0000-0000-000000000002', 'Other Gym LLC', 'Other Gym', 'Two Street', null, 'Pune', 'MH', '411002', '+919876543211', 'og@example.test', '{}');
 insert into profiles (id, gym_id, email, display_name, account_status) values
   ('e6100000-0000-0000-0000-000000000001', 'e6200000-0000-0000-0000-000000000001', 'ps.owner@example.test', 'Owner', 'active'),
