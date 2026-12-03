@@ -153,6 +153,11 @@ export interface RolePermissions {
   send_whatsapp: boolean;
   /** Import legacy members/memberships/invoices/payments (admins default true, grantable to staff). */
   import_data?: boolean;
+  /**
+   * Verify / reject member UPI payments (upi_can_verify(): admins only, default true; the server
+   * ignores it for staff, so it is never offered as a staff toggle).
+   */
+  verify_upi_payments?: boolean;
 }
 
 export interface Member {

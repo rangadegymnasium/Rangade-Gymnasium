@@ -1,6 +1,6 @@
 import { lazy as reactLazy, Suspense, useCallback, useLayoutEffect, useRef } from 'react';
 import type React from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/app/auth-context';
 // Route screens/layouts: React.lazy + per-route error boundary + stale-deploy chunk reload (app/lazy-route.tsx).
 import { lazyRoute as lazy } from '@/app/lazy-route';
@@ -64,7 +64,9 @@ const MemberNotifications = lazy(() => import('@/pages/member/Notifications'));
 const MemberSupport = lazy(() => import('@/pages/member/Support'));
 
 // Service worker + update prompt: web/PWA production builds only, never in the Capacitor shell.
-const PwaUpdatePrompt = reactLazy(() => import('@/app/pwa'));
+// Optional: if its chunk cannot be downloaded (flaky mobile network) the app must keep working, so a failed
+// import renders nothing instead of reaching the app-level error boundary and blanking every page.
+const PwaUpdatePrompt = reactLazy(() => import('@/app/pwa').catch(() => ({ default: () => null })));
 const enablePwa = !isNative && import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
 
 export function homeFor(role: UserRole | undefined): string {
@@ -126,13 +128,18 @@ function Protected({ role, children }: { role: UserRole; children: React.ReactNo
 export default function App() {
   const { user, loading, refresh } = useAuth();
   const online = useOnlineStatus();
+  const { pathname } = useLocation();
+  // The public landing page needs no session, so it is never hidden behind the auth bootstrap: a returning
+  // visitor with a stored (possibly expired) session would otherwise see only the boot logo until Supabase
+  // answers — indefinitely on a slow, blocked or paused backend. Native / installed PWA still wait (they redirect).
+  const landingWithoutAuth = pathname === '/' && !shouldSkipLanding();
 
   const onResume = useCallback(() => {
     void api.auth.refreshSession().then(refresh).catch(() => undefined);
   }, [refresh]);
   useNativeShell({ ready: !loading, onResume });
 
-  if (loading) return <BootScreen />;
+  if (loading && !landingWithoutAuth) return <BootScreen />;
 
   return (
     <>

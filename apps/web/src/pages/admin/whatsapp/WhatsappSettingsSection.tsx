@@ -68,6 +68,8 @@ export function WhatsappSettingsSection({ gym }: { gym: Gym }) {
       portal_url: v.portal_url.replace(/\/+$/, '') || undefined,
     } as Partial<GymSettings>)),
     onSuccess: (saved) => {
+      // Mark the form clean with the saved values right away (the gym effect alone can miss it).
+      reset(toValues(saved));
       qc.setQueryData(gymQueryKey, saved);
       void qc.invalidateQueries({ queryKey: gymQueryKey });
       void qc.invalidateQueries({ queryKey: ['whatsapp-queue'] });

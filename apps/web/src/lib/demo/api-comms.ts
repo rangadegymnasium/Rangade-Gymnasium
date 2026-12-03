@@ -22,6 +22,8 @@ import {
   requireStaffOrAdmin,
 } from './helpers';
 import { queueNotification, recordCommunicationConsent } from './notifications';
+import { sync as whatsappManualSweep } from './api-whatsapp';
+import { whatsappModeOf } from '@/lib/whatsapp';
 import type { DemoDb } from './types';
 
 const FEE_CATEGORIES: NotificationCategory[] = [
@@ -458,8 +460,14 @@ export const demoNotificationsApi: Omit<AppApi['notifications'], 'refreshStatuse
     let failed = 0;
     let suppressed = 0;
 
+    // Like notification_claim_due: own-number (own_click) WhatsApp rows move to the WhatsApp queue
+    // (ready_manual) first, and only cloud_api gyms ever "send" WhatsApp from the dispatcher. Rows in
+    // ready_manual are sent by a person from the queue and are never touched here.
+    whatsappManualSweep(database);
+    const cloudApi = whatsappModeOf(database.gym.settings) === 'cloud_api';
     const due = database.outbox
       .filter((item) => item.status === 'scheduled' && item.scheduled_at <= now)
+      .filter((item) => item.channel !== 'whatsapp' || cloudApi)
       .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
 
     for (const item of due) {

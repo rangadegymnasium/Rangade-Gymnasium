@@ -22,6 +22,7 @@ export const PERMISSION_LABEL: Record<keyof RolePermissions, string> = {
   manage_coupons: 'Coupons',
   send_whatsapp: 'WhatsApp queue',
   import_data: 'Import existing data',
+  verify_upi_payments: 'Verify UPI payments',
 };
 
 /** Effective health access: staff.list returns it resolved (admins default to true). */
@@ -32,7 +33,9 @@ export function hasHealthAccess(staff: StaffProfile): boolean | undefined {
 /** Permissions switched on for this login (health access shown separately). */
 export function grantedPermissions(staff: StaffProfile): Array<keyof RolePermissions> {
   const perms = staff.permissions ?? {};
-  return (Object.keys(PERMISSION_LABEL) as Array<keyof RolePermissions>).filter((k) => k !== 'health_access' && perms[k] === true);
+  return (Object.keys(PERMISSION_LABEL) as Array<keyof RolePermissions>).filter((k) => k !== 'health_access' && perms[k] === true
+    // UPI verification is admin-only on the server (upi_can_verify), so a staff flag would be meaningless.
+    && !(k === 'verify_upi_payments' && staff.role !== 'admin'));
 }
 
 export function invalidateStaffData(qc: ReturnType<typeof useQueryClient>) {

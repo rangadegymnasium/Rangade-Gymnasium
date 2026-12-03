@@ -244,7 +244,17 @@ export function createDemoUpiApi(deps: { quoteCoupon?: (request: CouponQuoteRequ
       if (order.status !== 'submitted' || !order.utr) throw new ApiError('CONFLICT', 'Only orders with a submitted UTR can be verified.');
       assertUtrUnused(database, order.utr, order.id);
       const notes = `UPI order ${order.order_ref}${order.coupon_code ? ` (coupon ${order.coupon_code})` : ''}`;
-      const input = { plan_id: order.plan_id, start_date: order.start_date, discount_minor: order.discount_minor, notes, create_invoice: true };
+      // Like upi_order_verify: the member paid when they entered the UTR, so the period never starts earlier.
+      const submittedDay = order.submitted_at ? gymToday(new Date(order.submitted_at)) : order.start_date;
+      const startDate = submittedDay > order.start_date ? submittedDay : order.start_date;
+      // Coupon orders redeem the coupon inside the same step (coupon_redeem_internal), like the server.
+      const input = {
+        plan_id: order.plan_id,
+        start_date: startDate,
+        ...(order.coupon_code ? { coupon_code: order.coupon_code } : { discount_minor: order.discount_minor }),
+        notes,
+        create_invoice: true,
+      };
       const membership = order.kind === 'renewal' && order.renew_from_membership_id
         ? await demoMembershipsApi.renew(order.renew_from_membership_id, input)
         : await demoMembershipsApi.create({ ...input, member_id: order.member_id });

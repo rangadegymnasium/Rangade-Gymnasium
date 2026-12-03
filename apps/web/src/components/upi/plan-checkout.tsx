@@ -136,7 +136,7 @@ export function renewalStartHint(endDate: string | null | undefined, today: stri
   if (!endDate) return null;
   return endDate >= today
     ? `Your new period starts on ${formatDate(addOneDay(endDate))}, the day after your current plan ends.`
-    : 'Your new period starts on the day your payment is entered.';
+    : 'Your new period starts on the day you enter the payment’s UTR, once the gym verifies it.';
 }
 
 function addOneDay(date: string): string {

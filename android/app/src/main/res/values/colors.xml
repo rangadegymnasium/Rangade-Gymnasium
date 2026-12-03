@@ -3,4 +3,6 @@
     <color name="colorPrimary">#F9C541</color>
     <color name="colorPrimaryDark">#1A1A1A</color>
     <color name="colorAccent">#F9C541</color>
+    <!-- DSD dark canvas: splash background and the window behind the WebView. -->
+    <color name="splashBackground">#1A1A1A</color>
 </resources>

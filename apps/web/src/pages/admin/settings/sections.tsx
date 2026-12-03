@@ -424,6 +424,7 @@ const PERMISSION_LABELS: Array<{ key: keyof RolePermissions; label: string }> = 
   { key: 'manage_coupons', label: 'Manage discount coupons' },
   { key: 'send_whatsapp', label: 'Send WhatsApp messages from the gym’s number' },
   { key: 'import_data', label: 'Import existing data (CSV / manual entry)' },
+  { key: 'verify_upi_payments', label: 'Verify UPI payments (administrators only; checked against the gym’s UPI account)' },
 ];
 
 const ROLES: Array<{ role: 'admin' | 'staff' | 'member'; perms: RolePermissions; summary: string }> = [

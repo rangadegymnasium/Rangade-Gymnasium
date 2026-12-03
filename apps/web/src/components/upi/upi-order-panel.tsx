@@ -344,7 +344,7 @@ export function UpiOrderPanel({ order, audience, onChanged, onExpired, invoiceHr
       )}
       {order.status === 'verified' && (
         <Notice tone="positive" icon={<CheckCircle2 />} title="Payment verified">
-          {amount} received. Your membership{order.end_date ? <> runs <span className="tabular">{formatDate(order.start_date)} – {formatDate(order.end_date)}</span></> : ' is updated'}.
+          {amount} received. {audience === 'member' ? 'Your' : 'The'} membership{order.end_date ? <> runs <span className="tabular">{formatDate(order.start_date)} – {formatDate(order.end_date)}</span></> : ' is updated'}.
           {invoiceHref && (
             <Link to={invoiceHref} className="ml-1 inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline">
               View invoice <ExternalLink aria-hidden className="size-3.5" />

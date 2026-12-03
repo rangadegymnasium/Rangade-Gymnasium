@@ -31,7 +31,18 @@ export function useNativeShell({ ready, onResume }: NativeShellOptions) {
 
   useEffect(() => {
     if (!isNative || !ready) return;
-    void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
+    // Hide only after the WebView has painted the first real frame (two rAFs), so the splash never gives way
+    // to an empty WebView. If auth never settles, launchAutoHide (capacitor.config.ts) hides it anyway.
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => undefined);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, [ready]);
 
   useEffect(() => {

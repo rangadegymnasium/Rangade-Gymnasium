@@ -136,3 +136,14 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Placeholder text (WCAG 1.4.3, 4.5:1). --c-subtle is only ~3.3:1 on white (light) and ~3.8:1 on
+ * the dark surface, so form placeholders use --c-muted of the nearest theme scope (light #5E6C6A:
+ * 5.5:1 on white, 4.8:1 on surface-sunken; dark #AAB1B0: ~7:1). Unlayered and more specific than
+ * the `placeholder:text-subtle` utility, so it wins.
+ */
+:root :is(input, textarea)::placeholder {
+  color: rgb(var(--c-muted));
+  opacity: 1;
+}

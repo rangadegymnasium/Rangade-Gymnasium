@@ -335,6 +335,8 @@ export default function ImportData() {
           ref={fileInput}
           id="import-file"
           type="file"
+          aria-label={`${IMPORT_KIND_LABEL[kind]} CSV file`}
+          tabIndex={-1}
           accept=".csv,text/csv"
           className="sr-only"
           onChange={(event) => void handleFile(event.target.files?.[0])}

@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   android: {
+    // Window/WebView colour behind the first paint (no white flash after the splash).
+    backgroundColor: '#1A1A1A',
     allowMixedContent: false,
     captureInput: false,
   },
@@ -28,10 +30,11 @@ const config: CapacitorConfig = {
     Keyboard: {
       resize: 'native',
       style: 'DARK',
-      resizeOnFullScreen: true,
     },
     SplashScreen: {
-      // Hidden by the app once auth bootstrap finishes (see app/native-shell.ts); auto-hide is a safety net.
+      // Hidden by the app once auth bootstrap finishes and the WebView has painted (app/native-shell.ts).
+      // launchAutoHide is the safety net so the splash can never hang if the JS bundle fails to boot.
+      // Android 12+ splash look (background + icon) lives in android/.../values/styles.xml (Theme.SplashScreen).
       launchAutoHide: true,
       launchShowDuration: 3000,
       launchFadeOutDuration: 200,

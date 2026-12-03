@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Download, FileWarning, Share2 } from 'lucide-react';
@@ -49,6 +49,14 @@ export function publicInvoiceToPdfInput(data: PublicInvoice): { gym: Gym; invoic
 export default function InvoicePublicPage() {
   useDocumentTheme('light');
   const { token = '' } = useParams();
+  // Invoice links are private: never index them (robots.txt also disallows /i/).
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const query = useQuery({
     queryKey: ['public-invoice', token],

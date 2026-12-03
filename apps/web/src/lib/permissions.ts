@@ -11,6 +11,7 @@ export const ADMIN_PERMISSIONS: RolePermissions = {
   manage_coupons: true,
   send_whatsapp: true,
   import_data: true,
+  verify_upi_payments: true,
 };
 
 export const STAFF_PERMISSIONS: RolePermissions = {
@@ -24,6 +25,7 @@ export const STAFF_PERMISSIONS: RolePermissions = {
   manage_coupons: false,
   send_whatsapp: false,
   import_data: false,
+  verify_upi_payments: false,
 };
 
 export const MEMBER_PERMISSIONS: RolePermissions = {
@@ -37,6 +39,7 @@ export const MEMBER_PERMISSIONS: RolePermissions = {
   manage_coupons: false,
   send_whatsapp: false,
   import_data: false,
+  verify_upi_payments: false,
 };
 
 export function defaultPermissionsForRole(role: UserRole): RolePermissions {

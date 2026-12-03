@@ -53,6 +53,8 @@ export function UpiSettingsSection({ gym }: { gym: Gym }) {
     } as never)),
     meta: { silentError: true },
     onSuccess: (next) => {
+      // Mark the form clean with the saved values right away (the effect below can miss it).
+      reset(toValues(next));
       qc.setQueryData(gymQueryKey, next);
       void qc.invalidateQueries({ queryKey: gymQueryKey });
       void qc.invalidateQueries({ queryKey: ['upi'] });

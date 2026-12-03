@@ -72,7 +72,7 @@ export default function MemberBuyMembership() {
           )}
           <PlanCheckout
             kind={kind}
-            startHint={kind === 'renewal' ? renewalStartHint(current?.end_date, gymToday()) : 'Your membership starts on the day your payment is entered.'}
+            startHint={kind === 'renewal' ? renewalStartHint(current?.end_date, gymToday()) : 'Your membership starts on the day you enter the payment’s UTR, once the gym verifies it.'}
             onCreated={(order) => navigate(`/member/upi/${order.id}`)}
           />
         </Card>

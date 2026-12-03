@@ -60,6 +60,7 @@ function WebsiteForm({ settings }: { settings: PublicSiteSettings }) {
     mutationFn: (v: Values) => api.publicSite.saveSettings(v satisfies PublicSiteSettingsInput),
     meta: { silentError: true },
     onSuccess: (next) => {
+      reset(toValues(next)); // clean immediately; the settings effect alone can miss it
       qc.setQueryData(publicSiteSettingsKey, next);
       void qc.invalidateQueries({ queryKey: ['public-site'] });
       toast.success('Website settings saved', { description: 'The change has been recorded in the audit log.' });

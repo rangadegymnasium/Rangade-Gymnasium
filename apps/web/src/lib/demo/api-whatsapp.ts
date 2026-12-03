@@ -120,8 +120,11 @@ function cancelRow(item: NotificationOutboxItem, reason: string): void {
   item.failure_kind = 'suppressed';
 }
 
-/** Routes scheduled WhatsApp rows by the gym's mode and re-checks queued rows. */
-function sync(database: DemoDb): void {
+/**
+ * Routes scheduled WhatsApp rows by the gym's mode and re-checks queued rows (mirrors
+ * whatsapp_manual_sweep). Exported so the demo dispatcher runs it first, like notification_claim_due.
+ */
+export function sync(database: DemoDb): void {
   const mode = whatsappModeOf(database.gym.settings);
   for (const item of database.outbox) {
     if (item.channel !== 'whatsapp') continue;

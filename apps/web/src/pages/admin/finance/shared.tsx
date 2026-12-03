@@ -78,6 +78,9 @@ export function usePermissions(): RolePermissions & { isAdmin: boolean } {
     manage_roles: isAdmin ? p?.manage_roles !== false : Boolean(p?.manage_roles),
     manage_coupons: isAdmin ? p?.manage_coupons !== false : Boolean(p?.manage_coupons),
     send_whatsapp: isAdmin ? p?.send_whatsapp !== false : Boolean(p?.send_whatsapp),
+    import_data: isAdmin ? p?.import_data !== false : Boolean(p?.import_data),
+    // Server: upi_can_verify() = is_admin() and has_app_permission('verify_upi_payments'); staff never verify.
+    verify_upi_payments: isAdmin && p?.verify_upi_payments !== false,
   };
 }
 
