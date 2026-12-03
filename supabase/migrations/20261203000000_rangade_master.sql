@@ -947,7 +947,7 @@ begin
   if p_days is not null and p_days > 0 then
     return p_start + (p_days - 1);
   end if;
-  return (p_start + make_interval(months => greatest(1, p_months))) - 1;
+  return (p_start + make_interval(months => greatest(1, p_months)))::date - 1;
 end;
 $$;
 
