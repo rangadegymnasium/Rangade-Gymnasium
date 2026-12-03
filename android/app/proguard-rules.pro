@@ -19,3 +19,25 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# --- Rangade Gymnasium: R8 rules for Capacitor (release minify) ---
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-renamesourcefileattribute SourceFile
+
+# Capacitor bridge and plugins are discovered by reflection/annotations.
+-keep class com.getcapacitor.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keep class * extends com.getcapacitor.Plugin { *; }
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod public *;
+    @com.getcapacitor.annotation.PermissionCallback *;
+    @com.getcapacitor.annotation.ActivityCallback *;
+    @android.webkit.JavascriptInterface <methods>;
+}
+# Cordova compatibility layer (capacitor-cordova-android-plugins).
+-keep class org.apache.cordova.** { *; }
+-keep class * extends org.apache.cordova.CordovaPlugin { *; }
+# Community/third-party plugins used by this app.
+-keep class com.capacitorjs.plugins.** { *; }
+-keep class com.aparajita.capacitor.** { *; }
+-dontwarn com.getcapacitor.**

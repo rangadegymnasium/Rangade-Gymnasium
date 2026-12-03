@@ -152,7 +152,7 @@ export function DataTable<T>({
   return (
     <div className={cn('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {renderMobileRow && (
-        <ul className="divide-y divide-line md:hidden" aria-label={caption}>
+        <ul className="divide-y divide-line md:hidden" aria-label={caption} aria-busy={loading || undefined}>
           {loading
             ? Array.from({ length: Math.min(loadingRows, 4) }, (_, i) => (
                 <li key={i} className="p-4">
@@ -164,7 +164,7 @@ export function DataTable<T>({
         </ul>
       )}
       <div className={cn('overflow-auto', renderMobileRow && 'hidden md:block')} style={maxHeight ? { maxHeight } : undefined} tabIndex={maxHeight ? 0 : undefined} role={maxHeight ? 'region' : undefined} aria-label={maxHeight ? caption : undefined}>
-        <table className="w-full min-w-full border-separate border-spacing-0 text-left text-sm">
+        <table aria-busy={loading || undefined} className="w-full min-w-full border-separate border-spacing-0 text-left text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
@@ -224,7 +224,7 @@ export function DataTable<T>({
                 <tr
                   key={getRowId(row)}
                   onClick={interactive ? () => activate(row) : undefined}
-                  onKeyDown={interactive ? (e) => { if (e.key === 'Enter') activate(row); } : undefined}
+                  onKeyDown={interactive ? (e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(row); } } : undefined}
                   tabIndex={interactive ? 0 : undefined}
                   className={cn('group', interactive && 'cursor-pointer outline-none hover:bg-surface-raised focus-visible:bg-surface-raised focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus')}
                 >

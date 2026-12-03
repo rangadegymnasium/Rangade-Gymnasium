@@ -27,6 +27,8 @@ import {
 import type { MemberListItem, Membership, MembershipPlan } from '@/types/domain';
 import { MemberPicker, errorText, formatBps, usePermissions } from './shared';
 import { durationLabel } from './PlanCatalogue';
+import { CouponField } from '@/components/coupon-field';
+import type { CouponQuote } from '@/types/coupons';
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date');
 const reason = (what: string) => z.string().trim().min(5, `Enter a reason for the ${what} (at least 5 characters)`).max(500);
@@ -64,6 +66,8 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
   const isRenewal = Boolean(renewFrom);
   const [member, setMember] = useState<MemberListItem | null>(initialMember ?? null);
   const [memberError, setMemberError] = useState<string | undefined>();
+  const [coupon, setCoupon] = useState<CouponQuote | null>(null);
+  const appliedCoupon = coupon?.valid ? coupon : null;
   const plans = useQuery({ queryKey: ['plans', 'active'], queryFn: () => api.plans.list(false) });
   const gym = useQuery({ queryKey: ['gym'], queryFn: () => api.settings.gym(), staleTime: 5 * 60_000 });
   const activePlans = (plans.data ?? []).filter((p) => p.is_active);
@@ -90,11 +94,11 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
 
   const preview = useMemo(() => {
     if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(startDate ?? '')) return null;
-    const discount = parseRupeesToMinor(discountText ?? '') ?? 0;
+    const discount = appliedCoupon ? appliedCoupon.discount_minor : parseRupeesToMinor(discountText ?? '') ?? 0;
     const taxBps = gym.data?.gst_enabled ? plan.tax_rate_bps : 0;
     const totals = computeInvoiceTotals({ priceMinor: plan.price_minor, discountMinor: discount, taxRateBps: taxBps, taxInclusive: plan.tax_inclusive });
     return { end: computeMembershipEndDate(startDate, plan), totals, discountTooBig: discount > plan.price_minor, taxBps };
-  }, [plan, startDate, discountText, gym.data?.gst_enabled]);
+  }, [plan, startDate, discountText, gym.data?.gst_enabled, appliedCoupon]);
 
   const overlap = renewFrom && startDate && startDate <= renewFrom.end_date;
 
@@ -104,7 +108,8 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
         plan_id: v.plan_id,
         start_date: v.start_date,
         due_date: v.due_date || undefined,
-        discount_minor: v.discount ? parseRupeesToMinor(v.discount) ?? 0 : 0,
+        discount_minor: appliedCoupon ? 0 : v.discount ? parseRupeesToMinor(v.discount) ?? 0 : 0,
+        ...(appliedCoupon ? { coupon_code: appliedCoupon.code } : {}),
         notes: [v.notes.trim(), isRenewal && v.reason.trim() ? `Renewal note: ${v.reason.trim()}` : ''].filter(Boolean).join('\n') || undefined,
         create_invoice: v.create_invoice,
       };
@@ -170,8 +175,15 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
           />
           <DateInput label="Start date" required {...register('start_date')} error={errors.start_date?.message} />
           <DateInput label="Fee due date" optional {...register('due_date')} error={errors.due_date?.message} hint="Defaults to the start date" />
-          <Input label="Discount (₹)" optional inputMode="decimal" {...register('discount')} error={errors.discount?.message ?? (preview?.discountTooBig ? 'Discount can’t be more than the plan price' : undefined)} />
+          <Input label="Discount (₹)" optional inputMode="decimal" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? 'Coupon applied instead' : undefined} {...register('discount')} error={errors.discount?.message ?? (preview?.discountTooBig ? 'Discount can’t be more than the plan price' : undefined)} />
         </div>
+        <CouponField
+          planId={planId}
+          memberId={renewFrom?.member_id ?? member?.id ?? null}
+          kind={isRenewal ? 'renewal' : 'new'}
+          onQuote={setCoupon}
+          disabled={!renewFrom && !member}
+        />
         {overlap && <Notice tone="warn">The new period starts before the current one ends ({formatDate(renewFrom!.end_date)}). Check the dates if this is not intended.</Notice>}
         {preview && (
           <div className="rounded-xl border border-line p-3">
@@ -181,7 +193,7 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
                 { label: 'Period', value: <span className="tabular">{formatDate(startDate)} – {formatDate(preview.end)}</span> },
                 { label: 'Grace after expiry', value: <span className="tabular">{plan!.grace_days} days</span> },
                 { label: 'Plan price', value: <span className="tabular">{formatINR(plan!.price_minor)}</span> },
-                ...(preview.totals.discountMinor > 0 ? [{ label: 'Discount', value: <span className="tabular">−{formatINR(preview.totals.discountMinor)}</span> }] : []),
+                ...(preview.totals.discountMinor > 0 ? [{ label: appliedCoupon ? `Discount (${appliedCoupon.code})` : 'Discount', value: <span className="tabular">−{formatINR(preview.totals.discountMinor)}</span> }] : []),
                 ...(preview.taxBps > 0 ? [{ label: `Tax (${formatBps(preview.taxBps)})`, value: <span className="tabular">{formatINR(preview.totals.taxMinor)}</span> }] : []),
                 { label: 'Total payable', value: <span className="font-semibold tabular">{formatINR(preview.totals.totalMinor)}</span> },
               ]}

@@ -446,7 +446,7 @@ export function demoInvoiceExtras(cancel: AppApi['invoices']['cancel']): Pick<Ap
 // ---------------------------------------------------------------------------
 // Staff accounts
 // ---------------------------------------------------------------------------
-const PERMISSION_KEYS: Array<keyof RolePermissions> = ['health_access', 'export_reports', 'manage_payments', 'reverse_payments', 'manage_staff', 'manage_settings', 'manage_roles'];
+const PERMISSION_KEYS: Array<keyof RolePermissions> = ['health_access', 'export_reports', 'manage_payments', 'reverse_payments', 'manage_staff', 'manage_settings', 'manage_roles', 'manage_coupons', 'send_whatsapp', 'import_data'];
 
 export const demoStaffExtras: Pick<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'resendInvite'> = {
   async resendInvite(userId) {

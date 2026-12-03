@@ -23,6 +23,8 @@ import {
   Skeleton,
   StatusChip,
 } from '@/components/ui';
+import { StaffUpiLink } from '@/components/upi/staff-upi-link';
+import { WhatsappQueueMetric } from '@/components/whatsapp/queue-summary';
 import { AttendanceHeroCard, OPEN_TASK_STATUSES, TASK_TYPE_LABEL, firstName, staffKeys, todayLine, useAttendanceHistory } from './shared';
 
 export default function StaffHome() {
@@ -107,6 +109,8 @@ export default function StaffHome() {
         <QuickAction to="/staff/tasks" icon={<ListChecks />} label="Tasks" tone="positive" />
         <QuickAction to="/staff/attendance" icon={<ClipboardList />} label="History" />
       </div>
+      <StaffUpiLink />
+      <WhatsappQueueMetric to="/staff/whatsapp" />
 
       <section aria-labelledby="tasks-title">
         <SectionHeader

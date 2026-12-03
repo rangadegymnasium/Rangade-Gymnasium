@@ -1,5 +1,24 @@
 apply plugin: 'com.android.application'
 
+// Release signing: copy android/keystore.properties.example to android/keystore.properties (gitignored) or set
+// RG_KEYSTORE_FILE / RG_KEYSTORE_PASSWORD / RG_KEY_ALIAS / RG_KEY_PASSWORD (CI). Without them, release builds are unsigned.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+def signingValue = { String key, String envKey -> keystoreProperties.getProperty(key) ?: System.getenv(envKey) }
+def releaseStoreFile = signingValue('storeFile', 'RG_KEYSTORE_FILE')
+def hasReleaseSigning = releaseStoreFile && signingValue('storePassword', 'RG_KEYSTORE_PASSWORD') && signingValue('keyAlias', 'RG_KEY_ALIAS') && signingValue('keyPassword', 'RG_KEY_PASSWORD')
+
+// versionCode/versionName come from android/version.properties, written by `npm run version:native`
+// from the root package.json version (single source of truth for web, Android and iOS).
+def versionProperties = new Properties()
+def versionPropertiesFile = rootProject.file('version.properties')
+if (versionPropertiesFile.exists()) {
+    versionPropertiesFile.withInputStream { versionProperties.load(it) }
+}
+
 android {
     namespace = "com.rangadegymnasium.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +26,8 @@ android {
         applicationId "com.rangadegymnasium.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode Integer.parseInt(versionProperties.getProperty('versionCode', '1'))
+        versionName versionProperties.getProperty('versionName', '1.0.0')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +35,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile rootProject.file(releaseStoreFile)
+                storePassword signingValue('storePassword', 'RG_KEYSTORE_PASSWORD')
+                keyAlias signingValue('keyAlias', 'RG_KEY_ALIAS')
+                keyPassword signingValue('keyPassword', 'RG_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 shrinking is safe with the keep rules in proguard-rules.pro (Capacitor bridge + plugins use reflection).
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

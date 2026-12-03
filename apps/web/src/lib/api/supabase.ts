@@ -2,6 +2,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabaseSessionStorage } from '@/app/session-storage';
 import { formatINRPlain } from '@/lib/money';
 import { ApiError, type ApiErrorCode } from '@/lib/api/errors';
+import { createSupabaseCouponsApi } from '@/lib/api/modules/coupons';
+import { createSupabaseImportsApi } from '@/lib/api/modules/imports';
+import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
+import { createSupabasePublicSiteApi } from '@/lib/api/modules/public-site';
+import { createSupabaseInvoiceShareApi, createSupabaseWhatsappApi } from '@/lib/api/modules/whatsapp';
 import type { AdjustmentFilters, AppApi, DispatchResult, PrivacyRequestFilters, SecurityEventFilters, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
 import type {
   AccountStatusResult,
@@ -460,4 +465,11 @@ export const supabaseApi: AppApi = {
     privacyRequests: () => rpc<PrivacyRequest[]>('member_portal_privacy_requests'),
     submitPrivacyRequest: (type, details) => rpc<PrivacyRequest>('member_portal_privacy_submit', { p_type: type, p_details: details }),
   },
+
+  coupons: createSupabaseCouponsApi(rpc),
+  upi: createSupabaseUpiApi(rpc),
+  publicSite: createSupabasePublicSiteApi(rpc),
+  whatsapp: createSupabaseWhatsappApi(rpc),
+  invoiceShare: createSupabaseInvoiceShareApi(rpc),
+  imports: createSupabaseImportsApi(rpc),
 };

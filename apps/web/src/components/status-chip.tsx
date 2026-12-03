@@ -85,6 +85,7 @@ const common: Record<string, StatusDef> = {
   suppressed: S('Suppressed', 'neutral', Ban),
   paused: S('Paused', 'neutral', PauseCircle),
   skipped: S('Skipped', 'neutral', Ban),
+  ready_manual: S('In WhatsApp queue', 'info', Clock),
   // tasks
   open: S('Open', 'info', CircleDashed),
   in_progress: S('In progress', 'accent', Loader),

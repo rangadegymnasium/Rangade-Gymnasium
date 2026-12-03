@@ -22,6 +22,7 @@ import {
 } from '@/components/ui';
 import type { MemberListItem, Payment, PaymentDisputeResolution, PaymentMode } from '@/types/domain';
 import { MemberPicker, PAYMENT_MODE_LABEL, PAYMENT_MODE_OPTIONS, errorText, usePdfDelivery } from './shared';
+import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 
 export function invalidatePaymentData(qc: ReturnType<typeof useQueryClient>) {
   for (const key of ['payments', 'payment-review', 'memberships', 'member', 'members', 'invoices', 'dashboard']) {
@@ -178,6 +179,7 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={pdf.pendingKey === 'dl'} onClick={() => void pdf.run('dl', () => api.payments.receiptPdf(done.id), 'download')}>Download receipt</Button>
             <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={pdf.pendingKey === 'share'} onClick={() => void pdf.run('share', () => api.payments.receiptPdf(done.id), 'share', 'Payment receipt')}>Share receipt</Button>
+            {done.invoice_id && <ShareInvoiceWhatsappButton invoiceId={done.invoice_id} invoiceNo={done.invoice_no ?? 'for this payment'} />}
           </div>
         </div>
       </Dialog>

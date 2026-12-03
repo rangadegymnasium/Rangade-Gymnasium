@@ -26,6 +26,7 @@ import {
 import type { TimelineItem } from '@/components/ui';
 import type { MemberPortalSummary, Task } from '@/types/domain';
 import { MembershipHero } from './MembershipHero';
+import { BuyMembershipCta } from './upi/BuyCta';
 import { categoryLabel, channelLabel, firstName, paymentModeLabel, requestStatusLabel, requestTypeLabel, useMemberRequests, usePortalSummary } from './shared';
 
 /** Supportive one-line status copy under the greeting (DSD 5.2 #2). */
@@ -72,6 +73,7 @@ export default function MemberHome() {
       <GreetingHeader name={firstName(name)} subtitle={statusLine(data)} className="mb-0" />
       <MembershipHero membership={data.membership} daysRemaining={data.days_remaining} />
       <PaymentCard summary={data} />
+      <BuyMembershipCta hasMembership={Boolean(data.membership)} />
       <section aria-labelledby="quick-actions">
         <h2 id="quick-actions" className="sr-only">Quick actions</h2>
         <div className="grid grid-cols-2 gap-3">

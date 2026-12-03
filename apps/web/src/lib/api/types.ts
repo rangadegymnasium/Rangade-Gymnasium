@@ -1,3 +1,8 @@
+import type { CouponsApi } from '@/lib/api/modules/coupons';
+import type { ImportsApi } from '@/lib/api/modules/imports';
+import type { UpiApi } from '@/types/upi';
+import type { PublicSiteApi } from '@/types/public-site';
+import type { InvoiceShareApi, WhatsappApi } from '@/types/whatsapp';
 import type {
   AccountStatus,
   AccountStatusResult,
@@ -339,4 +344,16 @@ export interface AppApi {
     privacyRequests(): Promise<PrivacyRequest[]>;
     submitPrivacyRequest(type: PrivacyRequestType, details: string): Promise<PrivacyRequest>;
   };
+  /** Discount coupons (admin management with manage_coupons; quotes for admin/staff/member). */
+  coupons: CouponsApi;
+  /** UPI payment orders: dynamic QR, UTR entry, admin verification (no gateway). */
+  upi: UpiApi;
+  /** Public website profile (anon) + admin website/app-link settings. */
+  publicSite: PublicSiteApi;
+  /** Own-number WhatsApp queue (admin + staff with send_whatsapp) and invoice messages. */
+  whatsapp: WhatsappApi;
+  /** Secure invoice share links (/i/:token); publicGet works without a session. */
+  invoiceShare: InvoiceShareApi;
+  /** Legacy data import: CSV dry-run/commit in 500-row batches, batch history and undo (import_data). */
+  imports: ImportsApi;
 }

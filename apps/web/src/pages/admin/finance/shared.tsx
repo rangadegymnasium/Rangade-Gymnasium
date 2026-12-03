@@ -76,6 +76,8 @@ export function usePermissions(): RolePermissions & { isAdmin: boolean } {
     manage_staff: isAdmin ? p?.manage_staff !== false : Boolean(p?.manage_staff),
     manage_settings: isAdmin ? p?.manage_settings !== false : Boolean(p?.manage_settings),
     manage_roles: isAdmin ? p?.manage_roles !== false : Boolean(p?.manage_roles),
+    manage_coupons: isAdmin ? p?.manage_coupons !== false : Boolean(p?.manage_coupons),
+    send_whatsapp: isAdmin ? p?.send_whatsapp !== false : Boolean(p?.send_whatsapp),
   };
 }
 

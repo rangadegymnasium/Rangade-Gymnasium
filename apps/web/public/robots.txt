@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /staff
+Disallow: /member
+Disallow: /i/
+
+Sitemap: https://rangade-gymnasium.vercel.app/sitemap.xml

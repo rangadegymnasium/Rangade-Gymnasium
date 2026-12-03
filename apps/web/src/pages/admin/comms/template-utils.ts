@@ -193,6 +193,7 @@ export const OUTBOX_STATUSES: Array<{ value: NotificationStatus; label: string }
   { value: 'failed', label: 'Failed' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'suppressed', label: 'Skipped' },
+  { value: 'ready_manual', label: 'In WhatsApp queue' },
 ];
 
 export function outboxStatusLabel(status: NotificationStatus): string {

@@ -2,7 +2,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, GitMerge, Mail, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Ban, FilePlus2, GitMerge, History, Mail, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
@@ -34,6 +34,8 @@ import { InvoicesTab, PaymentsTab } from './members/detail-billing';
 import { HealthTab } from './members/detail-health';
 import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms';
 import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
+import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
+import { canImportData } from '@/lib/imports/csv';
 
 const TABS = ['overview', 'memberships', 'health', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
 type Tab = (typeof TABS)[number];
@@ -44,7 +46,7 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'invite' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'invite' | 'existing-membership' | 'existing-invoice' | null>(null);
   const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
@@ -72,6 +74,7 @@ export default function AdminMemberDetail() {
   const cancelled = m.status === 'cancelled';
   const canMerge = can(user?.role, 'member:merge');
   const canInvite = user?.role === 'admin' && !m.auth_user_id && !cancelled;
+  const canAddExisting = canImportData(user) && !cancelled;
 
   const setTab = (value: string) =>
     setParams(
@@ -146,6 +149,16 @@ export default function AdminMemberDetail() {
                         </span>
                       </DropdownMenu.Item>
                     )}
+                    {canAddExisting && (
+                      <DropdownMenu.Item onSelect={() => setDialog('existing-membership')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                        <History aria-hidden className="size-4" /> Add existing membership
+                      </DropdownMenu.Item>
+                    )}
+                    {canAddExisting && (
+                      <DropdownMenu.Item onSelect={() => setDialog('existing-invoice')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                        <FilePlus2 aria-hidden className="size-4" /> Add existing invoice / payment
+                      </DropdownMenu.Item>
+                    )}
                     {canMerge && (
                       <DropdownMenu.Item onSelect={() => setDialog('merge')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <GitMerge aria-hidden className="size-4" /> Merge duplicate record
@@ -218,6 +231,12 @@ export default function AdminMemberDetail() {
         />
       )}
       {canMerge && <MergeDialog member={m} open={dialog === 'merge'} onOpenChange={(o) => setDialog(o ? 'merge' : null)} />}
+      {canAddExisting && (
+        <>
+          <AddExistingMembershipDialog member={m} open={dialog === 'existing-membership'} onOpenChange={(o) => setDialog(o ? 'existing-membership' : null)} />
+          <AddExistingInvoiceDialog member={m} open={dialog === 'existing-invoice'} onOpenChange={(o) => setDialog(o ? 'existing-invoice' : null)} />
+        </>
+      )}
     </div>
   );
 }

@@ -1,9 +1,12 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef } from 'react';
+import { lazy as reactLazy, Suspense, useCallback, useLayoutEffect, useRef } from 'react';
 import type React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/app/auth-context';
+// Route screens/layouts: React.lazy + per-route error boundary + stale-deploy chunk reload (app/lazy-route.tsx).
+import { lazyRoute as lazy } from '@/app/lazy-route';
 import { InactivityGuard } from '@/app/inactivity';
 import { isNative, useNativeShell } from '@/app/native-shell';
+import { shouldSkipLanding } from '@/pages/landing/app-mode';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { LoadingState, OfflineBanner } from '@/components/ui';
 import { api } from '@/lib/api/client';
@@ -11,6 +14,8 @@ import type { UserRole } from '@/types/domain';
 
 // Route-level code splitting: each screen is its own chunk (layouts load with the first screen of each role).
 const Login = lazy(() => import('@/pages/Login'));
+// Public marketing page at "/" (web only). Native app / installed PWA skip it (pages/landing/app-mode.ts).
+const Landing = lazy(() => import('@/pages/landing/Landing'));
 const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const ActivateAccount = lazy(() => import('@/pages/ActivateAccount'));
 
@@ -32,6 +37,15 @@ const AdminNotifications = lazy(() => import('@/pages/admin/Notifications'));
 const AdminSettings = lazy(() => import('@/pages/admin/Settings'));
 const AdminPrivacyRequests = lazy(() => import('@/pages/admin/PrivacyRequests'));
 const AdminAudit = lazy(() => import('@/pages/admin/Audit'));
+const AdminImportData = lazy(() => import('@/pages/admin/import/ImportData'));
+const AdminCoupons = lazy(() => import('@/pages/admin/coupons/Coupons'));
+// Own-number WhatsApp queue (shared by admin and staff) and the public invoice link page (/i/:token).
+const WhatsappQueue = lazy(() => import('@/pages/admin/whatsapp/WhatsappQueue'));
+const InvoicePublic = lazy(() => import('@/pages/public/InvoicePublic'));
+const AdminUpiVerification = lazy(() => import('@/pages/admin/upi/UpiVerification'));
+const StaffUpiDesk = lazy(() => import('@/pages/staff/UpiDesk'));
+const MemberBuyMembership = lazy(() => import('@/pages/member/upi/BuyMembership'));
+const MemberUpiOrder = lazy(() => import('@/pages/member/upi/UpiOrder'));
 
 const StaffHome = lazy(() => import('@/pages/staff/Home'));
 const StaffAttendance = lazy(() => import('@/pages/staff/Attendance'));
@@ -50,7 +64,7 @@ const MemberNotifications = lazy(() => import('@/pages/member/Notifications'));
 const MemberSupport = lazy(() => import('@/pages/member/Support'));
 
 // Service worker + update prompt: web/PWA production builds only, never in the Capacitor shell.
-const PwaUpdatePrompt = lazy(() => import('@/app/pwa'));
+const PwaUpdatePrompt = reactLazy(() => import('@/app/pwa'));
 const enablePwa = !isNative && import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
 
 export function homeFor(role: UserRole | undefined): string {
@@ -132,7 +146,9 @@ export default function App() {
       <Suspense fallback={<BootScreen />}>
         <Routes>
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/i/:token" element={<InvoicePublic />} />
           <Route path="/activate-account" element={<ActivateAccount />} />
+          <Route path="/" element={shouldSkipLanding() ? <Navigate to={user ? homeFor(user.role) : '/login'} replace /> : <Landing />} />
           <Route path="/login" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Login />} />
           <Route path="/admin/*" element={<Protected role="admin"><AdminLayout /></Protected>}>
             <Route index element={<AdminDashboard />} />
@@ -141,6 +157,7 @@ export default function App() {
             <Route path="members/:id" element={<AdminMemberDetail />} />
             <Route path="memberships" element={<AdminMemberships />} />
             <Route path="payments" element={<AdminPayments />} />
+            <Route path="payments/upi" element={<AdminUpiVerification />} />
             <Route path="invoices" element={<AdminInvoices />} />
             <Route path="staff" element={<AdminStaff />} />
             <Route path="attendance" element={<AdminAttendance />} />
@@ -150,6 +167,9 @@ export default function App() {
             <Route path="settings" element={<AdminSettings />} />
             <Route path="privacy-requests" element={<AdminPrivacyRequests />} />
             <Route path="audit" element={<AdminAudit />} />
+            <Route path="import" element={<AdminImportData />} />
+            <Route path="coupons" element={<AdminCoupons />} />
+            <Route path="whatsapp" element={<WhatsappQueue />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Route>
           <Route path="/staff/*" element={<Protected role="staff"><StaffLayout /></Protected>}>
@@ -159,6 +179,8 @@ export default function App() {
             <Route path="members/:id" element={<StaffMemberSummary />} />
             <Route path="tasks" element={<StaffTasks />} />
             <Route path="profile" element={<StaffProfile />} />
+            <Route path="whatsapp" element={<WhatsappQueue />} />
+            <Route path="upi" element={<StaffUpiDesk />} />
             <Route path="*" element={<Navigate to="/staff" replace />} />
           </Route>
           <Route path="/member/*" element={<Protected role="member"><MemberLayout /></Protected>}>
@@ -170,6 +192,8 @@ export default function App() {
             <Route path="health" element={<MemberHealth />} />
             <Route path="notifications" element={<MemberNotifications />} />
             <Route path="support" element={<MemberSupport />} />
+            <Route path="buy" element={<MemberBuyMembership />} />
+            <Route path="upi/:id" element={<MemberUpiOrder />} />
             <Route path="*" element={<Navigate to="/member" replace />} />
           </Route>
           <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/login'} replace />} />

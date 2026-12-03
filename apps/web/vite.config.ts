@@ -2,6 +2,11 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+
+// One app version for web, Android and iOS: the root package.json "version" (see scripts/sync-native-version.mjs).
+const rootPackage = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8')) as { version: string };
+const buildId = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? '').slice(0, 7) || new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
 
 // Requests that must never be served from or written to a cache (private/API data — TSD 13.3/14).
 const NETWORK_ONLY_PATTERNS = [
@@ -14,6 +19,10 @@ const NETWORK_ONLY_PATTERNS = [
 ];
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(rootPackage.version),
+    __BUILD_ID__: JSON.stringify(buildId),
+  },
   plugins: [
     react(),
     VitePWA({
@@ -33,7 +42,8 @@ export default defineConfig({
         background_color: '#1A1A1A',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
+        // Installed app opens the sign-in flow (signed-in users are sent on to their role home), not the marketing page.
+        start_url: '/login',
         scope: '/',
         categories: ['health', 'fitness', 'business'],
         icons: [
@@ -46,7 +56,8 @@ export default defineConfig({
         // Precache only the static app shell (hashed JS/CSS, fonts, icons). index.html is NOT precached so a
         // deploy is picked up on the next navigation; navigations fall back to offline.html when the network fails.
         globPatterns: ['**/*.{js,css,woff2,svg,png,webmanifest}', 'offline.html'],
-        globIgnores: ['**/index.html'],
+        // charts/pdf (~840 kB) are only needed on a few admin/invoice screens: fetched on demand, not on install.
+        globIgnores: ['**/index.html', '**/assets/charts-*.js', '**/assets/pdf-*.js'],
         navigateFallback: null,
         cleanupOutdatedCaches: true,
         clientsClaim: false,
@@ -80,12 +91,15 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          // Groups capture their dependencies recursively, so shared runtime groups (react, ui-vendor, supabase)
+          // must have the HIGHEST priority. Previously charts outranked react and captured React itself, so the
+          // 440 kB charts chunk was modulepreloaded on every first paint (login, member home).
           groups: [
-            { name: 'pdf', test: /node_modules[\\/](pdf-lib|@pdf-lib|pako)[\\/]/, priority: 30 },
-            { name: 'charts', test: /node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|internmap|decimal\.js-light|es-toolkit|recharts-scale|react-smooth|immer|reselect|@reduxjs|redux|react-redux)[\\/]/, priority: 25 },
-            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 20 },
-            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@tanstack)[\\/]/, priority: 15 },
-            { name: 'ui-vendor', test: /node_modules[\\/](@radix-ui|@floating-ui|sonner|lucide-react|react-remove-scroll[^\\/]*|aria-hidden|react-hook-form|@hookform|zod|date-fns|clsx|tailwind-merge|class-variance-authority)[\\/]/, priority: 10 },
+            { name: 'pdf', test: /node_modules[\\/](pdf-lib|@pdf-lib|pako)[\\/]/, priority: 15 },
+            { name: 'charts', test: /node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|internmap|decimal\.js-light|es-toolkit|recharts-scale|react-smooth|immer|reselect|@reduxjs|redux|react-redux)[\\/]/, priority: 10 },
+            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 30 },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@tanstack)[\\/]/, priority: 40 },
+            { name: 'ui-vendor', test: /node_modules[\\/](@radix-ui|@floating-ui|sonner|lucide-react|react-remove-scroll[^\\/]*|aria-hidden|react-hook-form|@hookform|zod|date-fns|clsx|tailwind-merge|class-variance-authority)[\\/]/, priority: 35 },
           ],
         },
       },

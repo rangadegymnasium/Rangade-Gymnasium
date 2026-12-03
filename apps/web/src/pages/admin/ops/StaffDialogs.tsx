@@ -19,6 +19,9 @@ export const PERMISSION_LABEL: Record<keyof RolePermissions, string> = {
   manage_staff: 'Staff',
   manage_settings: 'Settings',
   manage_roles: 'Roles',
+  manage_coupons: 'Coupons',
+  send_whatsapp: 'WhatsApp queue',
+  import_data: 'Import existing data',
 };
 
 /** Effective health access: staff.list returns it resolved (admins default to true). */

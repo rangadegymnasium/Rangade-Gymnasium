@@ -24,6 +24,7 @@ import type { Invoice, MemberDetail, Payment } from '@/types/domain';
 import { PaymentForm, type PaymentSubmit } from './billing-forms';
 import { useInvalidateMember } from './detail-memberships';
 import { downloadBlob, paymentModeLabel, shareOrDownload } from './shared';
+import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 
 const PAGE_SIZE = 20;
 
@@ -233,6 +234,7 @@ export function InvoicesTab({ member }: { member: MemberDetail }) {
         <span className="inline-flex gap-1">
           <IconButton size="sm" label={`Download invoice ${i.invoice_no}`} icon={<Download aria-hidden className="size-4" />} loading={pdf.isPending && pdf.variables?.invoice.id === i.id && !pdf.variables.share} onClick={() => pdf.mutate({ invoice: i, share: false })} />
           <IconButton size="sm" label={`Share invoice ${i.invoice_no}`} icon={<Share2 aria-hidden className="size-4" />} loading={pdf.isPending && pdf.variables?.invoice.id === i.id && pdf.variables.share} onClick={() => pdf.mutate({ invoice: i, share: true })} />
+          <ShareInvoiceWhatsappButton invoiceId={i.id} invoiceNo={i.invoice_no} status={i.status} compact />
         </span>
       ),
     },

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { formatDate, gymToday } from '@/lib/dates';
 import { Button, DateInput, DescriptionList, Input, RadioGroup, Select, Textarea } from '@/components/ui';
 import type { MembershipPlan, PaymentMode } from '@/types/domain';
 import { PAYMENT_MODE_OPTIONS } from './shared';
+import { CouponField } from '@/components/coupon-field';
+import type { CouponPurchaseKind, CouponQuote } from '@/types/coupons';
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid date');
 
@@ -31,6 +33,8 @@ export interface PlanSubmit {
   due_date: string;
   discount_minor: number;
   notes?: string;
+  /** Server-validated coupon (discount_minor is then 0; the server applies the coupon). */
+  coupon_code?: string;
 }
 
 /** Plan picker with computed end date, due date, fee, discount and tax (tax only shown when the plan has tax configured). */
@@ -42,6 +46,8 @@ export function MembershipPlanForm({
   submitLabel,
   saving,
   footerStart,
+  couponKind,
+  memberId,
 }: {
   formId: string;
   plans: MembershipPlan[];
@@ -51,8 +57,13 @@ export function MembershipPlanForm({
   submitLabel?: string;
   saving?: boolean;
   footerStart?: React.ReactNode;
+  /** Shows the coupon field (new membership or renewal). Omit to hide coupons. */
+  couponKind?: CouponPurchaseKind;
+  /** Member the plan is for (coupon per-member limits). */
+  memberId?: string;
 }) {
   const active = plans.filter((p) => p.is_active);
+  const [coupon, setCoupon] = useState<CouponQuote | null>(null);
   const {
     register,
     handleSubmit,
@@ -70,9 +81,10 @@ export function MembershipPlanForm({
   const due = watch('due_date');
   const discountText = watch('discount_rupees');
   const plan = active.find((p) => p.id === planId);
+  const appliedCoupon = coupon?.valid ? coupon : null;
   const validStart = /^\d{4}-\d{2}-\d{2}$/.test(start);
   const endDate = plan && validStart ? computeMembershipEndDate(start, plan) : null;
-  const discountMinor = parseRupeesToMinor(discountText || '0') ?? 0;
+  const discountMinor = appliedCoupon ? appliedCoupon.discount_minor : parseRupeesToMinor(discountText || '0') ?? 0;
   const totals = useMemo(
     () => (plan ? computeInvoiceTotals({ priceMinor: plan.price_minor, discountMinor, taxRateBps: plan.tax_rate_bps, taxInclusive: plan.tax_inclusive }) : null),
     [plan, discountMinor],
@@ -81,7 +93,7 @@ export function MembershipPlanForm({
   function submit(values: PlanFormValues) {
     const selected = active.find((p) => p.id === values.plan_id);
     if (!selected) return;
-    const discount = parseRupeesToMinor(values.discount_rupees || '0') ?? 0;
+    const discount = appliedCoupon ? 0 : parseRupeesToMinor(values.discount_rupees || '0') ?? 0;
     if (discount > selected.price_minor) {
       setError('discount_rupees', { message: 'Discount cannot be more than the plan fee' });
       return;
@@ -97,6 +109,7 @@ export function MembershipPlanForm({
       due_date: values.due_date,
       discount_minor: discount,
       notes: values.notes || undefined,
+      ...(appliedCoupon ? { coupon_code: appliedCoupon.code } : {}),
     });
   }
 
@@ -128,9 +141,12 @@ export function MembershipPlanForm({
           <p className="flex min-h-11 items-center rounded-xl border border-dashed border-line px-3 text-sm tabular">{endDate ? formatDate(endDate) : '—'}</p>
         </Field>
         <DateInput label="Fee due date" required min={start} max={endDate ?? undefined} hint="Usually the start date" {...register('due_date')} error={errors.due_date?.message} />
-        <Input label="Discount (₹)" optional inputMode="decimal" className="tabular" placeholder="0" {...register('discount_rupees')} error={errors.discount_rupees?.message} />
+        <Input label="Discount (₹)" optional inputMode="decimal" className="tabular" placeholder="0" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? 'Coupon applied instead' : undefined} {...register('discount_rupees')} error={errors.discount_rupees?.message} />
         <Textarea label="Note" optional rows={1} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />
       </div>
+      {couponKind && (
+        <CouponField planId={planId} memberId={memberId} kind={couponKind} onQuote={setCoupon} />
+      )}
 
       {plan && totals && (
         <div className="rounded-2xl bg-surface-sunken p-4">
@@ -139,7 +155,7 @@ export function MembershipPlanForm({
             items={[
               { label: 'Period', value: <span className="tabular">{formatDate(start)} – {endDate ? formatDate(endDate) : '—'}</span> },
               { label: 'Plan fee', value: <span className="tabular">{formatINR(plan.price_minor)}</span> },
-              { label: 'Discount', value: <span className="tabular">{totals.discountMinor ? `− ${formatINR(totals.discountMinor)}` : '—'}</span> },
+              { label: appliedCoupon ? `Discount (${appliedCoupon.code})` : 'Discount', value: <span className="tabular">{totals.discountMinor ? `− ${formatINR(totals.discountMinor)}` : '—'}</span> },
               ...(taxConfigured
                 ? [
                     { label: 'Taxable value', value: <span className="tabular">{formatINR(totals.taxableMinor)}</span> },

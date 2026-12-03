@@ -41,6 +41,8 @@ import {
 } from '@/components/ui';
 import type { DashboardData, MemberListItem, Paged, PaymentReviewItem, PrivacyRequest } from '@/types/domain';
 import { PRIVACY_TYPE_LABEL } from './members/shared';
+import { UpiPendingTile } from './upi/UpiPendingTile';
+import { WhatsappQueueMetric } from '@/components/whatsapp/queue-summary';
 
 type Period = '3' | '6';
 
@@ -116,6 +118,8 @@ export default function AdminDashboard() {
               <MetricCard label="Payments under review" value={t?.payments_under_review ?? reviewQueue.data?.length ?? 0} icon={<ShieldAlert />} tone={(t?.payments_under_review ?? 0) > 0 ? 'danger' : 'default'} hint="Disputed or reversed payments" to="/admin/payments?review=under_review" linkLabel="Review payments" loading={loading} />
               <MetricCard label="Open privacy requests" value={t?.open_privacy_requests ?? privacyQueue.data?.length ?? 0} icon={<ShieldCheck />} tone={(t?.open_privacy_requests ?? 0) > 0 ? 'warn' : 'default'} hint="Respond within 30 days" to="/admin/privacy-requests?status=pending" linkLabel="View requests" loading={loading} />
               <MetricCard label="Failed reminders" value={t?.failed_notifications ?? dashboard.data?.failed_notifications.length ?? 0} icon={<MailWarning />} tone={(t?.failed_notifications ?? 0) > 0 ? 'danger' : 'default'} hint="Could not be delivered" to="/admin/notifications?status=failed" linkLabel="Open message log" loading={loading} />
+              <UpiPendingTile />
+              <WhatsappQueueMetric to="/admin/whatsapp" />
             </div>
           </section>
 

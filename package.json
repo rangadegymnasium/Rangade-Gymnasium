@@ -2,7 +2,7 @@
   "name": "rangade-gymnasium",
   "version": "1.0.0",
   "private": true,
-  "description": "Rangade Gymnasium \u2014 role-based gym management application",
+  "description": "Rangade Gymnasium — role-based gym management application",
   "workspaces": [
     "apps/web"
   ],
@@ -16,7 +16,12 @@
     "cap:sync": "npm run build && cap sync",
     "cap:android": "npm run build && cap sync android && cap open android",
     "cap:ios": "npm run build && cap sync ios && cap open ios",
-    "assets:generate": "node assets/generate-icons.mjs && capacitor-assets generate --android --ios --iconBackgroundColor '#F9C541' --iconBackgroundColorDark '#F9C541' --splashBackgroundColor '#1A1A1A' --splashBackgroundColorDark '#1A1A1A'"
+    "assets:generate": "node assets/generate-icons.mjs && capacitor-assets generate --android --ios --iconBackgroundColor '#F9C541' --iconBackgroundColorDark '#F9C541' --splashBackgroundColor '#1A1A1A' --splashBackgroundColorDark '#1A1A1A'",
+    "test:sql": "bash supabase/tests/run_sql_tests.sh",
+    "version:native": "node scripts/sync-native-version.mjs",
+    "android:debug": "npm run build && npm run version:native && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run build && npm run version:native && cap sync android && cd android && ./gradlew bundleRelease",
+    "ios:sync": "npm run build && npm run version:native && cap sync ios"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

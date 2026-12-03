@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Clock, LogOut, MailPlus, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { Clock, LogOut, MailPlus, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, formatTime } from '@/lib/dates';
 import {
@@ -31,13 +31,14 @@ import {
   grantedPermissions,
   hasHealthAccess,
 } from './ops/StaffDialogs';
+import { WhatsappAccessDialog } from './whatsapp/WhatsappAccessDialog';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Action =
   | { kind: 'edit'; staff: StaffProfile | null }
   | { kind: 'status'; staff: StaffProfile; status: Exclude<AccountStatus, 'invited'> }
-  | { kind: 'health' | 'invite' | 'revoke'; staff: StaffProfile }
+  | { kind: 'health' | 'invite' | 'revoke' | 'whatsapp'; staff: StaffProfile }
   | null;
 
 export default function AdminStaff() {
@@ -75,6 +76,7 @@ export default function AdminStaff() {
       <div className="flex flex-wrap justify-end gap-1" onClick={(e) => e.stopPropagation()}>
         <Button size="sm" variant="ghost" aria-label={`Edit ${s.full_name}`} onClick={() => setAction({ kind: 'edit', staff: s })}><Pencil aria-hidden className="size-4" /></Button>
         <Button size="sm" variant="ghost" aria-label={`Health access for ${s.full_name}`} onClick={() => setAction({ kind: 'health', staff: s })}><ShieldCheck aria-hidden className="size-4" /></Button>
+        {s.role !== 'admin' && <Button size="sm" variant="ghost" aria-label={`WhatsApp queue access for ${s.full_name}`} onClick={() => setAction({ kind: 'whatsapp', staff: s })}><MessageCircle aria-hidden className="size-4" /></Button>}
         {status === 'invited' && (
           <Button size="sm" variant="ghost" aria-label={`Resend sign-in invite to ${s.full_name}`} onClick={() => setAction({ kind: 'invite', staff: s })}><MailPlus aria-hidden className="size-4" /></Button>
         )}
@@ -220,6 +222,7 @@ export default function AdminStaff() {
       {action?.kind === 'revoke' && <RevokeSessionsDialog staff={action.staff} onClose={() => setAction(null)} />}
       {action?.kind === 'status' && <AccountStatusDialog staff={action.staff} status={action.status} onClose={() => setAction(null)} />}
       {action?.kind === 'health' && <HealthAccessDialog staff={action.staff} onClose={() => setAction(null)} />}
+      {action?.kind === 'whatsapp' && <WhatsappAccessDialog staff={action.staff} onClose={() => setAction(null)} />}
     </div>
   );
 }

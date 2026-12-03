@@ -8,6 +8,9 @@ export const ADMIN_PERMISSIONS: RolePermissions = {
   manage_staff: true,
   manage_settings: true,
   manage_roles: true,
+  manage_coupons: true,
+  send_whatsapp: true,
+  import_data: true,
 };
 
 export const STAFF_PERMISSIONS: RolePermissions = {
@@ -18,6 +21,9 @@ export const STAFF_PERMISSIONS: RolePermissions = {
   manage_staff: false,
   manage_settings: false,
   manage_roles: false,
+  manage_coupons: false,
+  send_whatsapp: false,
+  import_data: false,
 };
 
 export const MEMBER_PERMISSIONS: RolePermissions = {
@@ -28,6 +34,9 @@ export const MEMBER_PERMISSIONS: RolePermissions = {
   manage_staff: false,
   manage_settings: false,
   manage_roles: false,
+  manage_coupons: false,
+  send_whatsapp: false,
+  import_data: false,
 };
 
 export function defaultPermissionsForRole(role: UserRole): RolePermissions {

@@ -131,19 +131,53 @@ npm test
 npm run build
 ```
 
-Deploy `apps/web/dist` to an HTTPS static host with SPA fallback to `index.html`. Set the frontend variables in the host build environment: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_APP_NAME`, `VITE_APP_ENV=production`, and `VITE_DATA_MODE=supabase`. The publishable key is expected in the browser; table and function access still depends on RLS and server-side authorization.
+### Vercel (current host)
+
+- **Root Directory = `apps/web`.** Vercel then reads `apps/web/vercel.json` (the effective config: `outputDirectory: "dist"`, SPA rewrite, security headers, cache headers). The repo-root `vercel.json` is kept equivalent for a project whose Root Directory is the repo root; change both together.
+- The build script also copies `dist/index.html` to `dist/404.html` as a config-free SPA fallback for deep links.
+- Public variables come from `apps/web/.env.production` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_APP_ENV=production`). Variables with the same name set in Vercel → Settings → Environment Variables override the file. Optional: `VITE_SENTRY_DSN` (error reporting, see below), `VITE_IDLE_TIMEOUT_ADMIN_MINUTES`, `VITE_IDLE_TIMEOUT_MOBILE_MINUTES`. Never put a secret/service-role key in any `VITE_` variable: the app refuses to start if it detects one.
+- If the Supabase variables are missing or still placeholders, the production app shows a "not set up yet" configuration page instead of a broken sign-in.
+
+### Security headers
+
+Both `vercel.json` files send: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (camera, microphone, geolocation, payment, usb disabled), `Cross-Origin-Opener-Policy: same-origin`.
+
+The CSP allows only same-origin scripts (no `unsafe-eval`, no inline scripts; JSON-LD data blocks are not executed and are unaffected), inline styles (Radix/sonner), images from self/`data:`/`blob:`/Supabase Storage signed URLs, API calls to `https://*.supabase.co` + `wss://*.supabase.co` (Auth, PostgREST RPC, Edge Functions, Realtime) and the Sentry ingest hosts, and `blob:` for generated PDFs. If you add a third-party origin (analytics, maps embed, payment SDK), add it to the matching directive in **both** files and re-run the CSP check:
+
+```sh
+VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_x \
+  npm exec --workspace @rangade/web -- vite build --outDir /tmp/rg-dist --emptyOutDir
+# serve /tmp/rg-dist with the vercel.json headers and open the public routes with the browser console open:
+# any "Refused to ..." message is a CSP violation.
+```
+
+After a deploy, check headers with `curl -sI https://YOUR_DOMAIN/login`.
+
+### Error reporting (optional)
+
+Set `VITE_SENTRY_DSN` (Vercel env var, then redeploy) to send crash reports to Sentry. Without it no SDK is downloaded and nothing leaves the browser. Reports never include the user, request bodies, query strings, console/network breadcrumbs or ids: messages are scrubbed of emails, phone numbers, UTRs, UPI IDs, tokens and numbers before sending. Use an EU/US Sentry project with data scrubbing on and 30-day retention.
+
+### Stale deploys
+
+Hashed JS chunks of an old build disappear on deploy. An open tab that then opens a new screen reloads itself once to pick up the new version; installed PWAs check for a new service worker hourly and whenever they return to the foreground and show "New version available — Reload".
 
 ## 6. Build Capacitor apps
 
-The checked-in `capacitor.config.ts` sets the app name and bundle ID. After the web project is deployed/configured:
+The checked-in `capacitor.config.ts` sets the app name and bundle ID. The root `package.json` `version` (X.Y.Z) is the single app version:
 
 ```sh
-npm run cap:sync
-npm run cap:android
-npm run cap:ios
+npm version patch --no-git-tag-version   # bump the version
+npm run version:native                   # android/version.properties + iOS MARKETING_VERSION/CURRENT_PROJECT_VERSION
+npm run android:debug                    # build web, sync, ./gradlew assembleDebug (JDK 21)
+npm run android:release                  # build web, sync, ./gradlew bundleRelease (signed .aab for Play)
+npm run ios:sync                         # then archive in Xcode
 ```
 
-Use Android Studio/Xcode to set signing identities and build release artifacts. Validate the iOS build on the team’s Apple development environment; the business launch date remains a separate owner decision. The app requests no location, camera, contacts or push permission.
+versionCode/CFBundleVersion = `X*1000000 + Y*1000 + Z`, so every store upload needs a version bump.
+
+**Android signing.** Create an upload key once (`keytool -genkeypair -v -keystore rangade-upload.jks -alias rangade-upload -keyalg RSA -keysize 4096 -validity 10000`), keep the `.jks` and both passwords in the owner's password manager plus an offline backup, copy `android/keystore.properties.example` to `android/keystore.properties` and fill it in. Both files are gitignored. In CI use `RG_KEYSTORE_FILE`, `RG_KEYSTORE_PASSWORD`, `RG_KEY_ALIAS`, `RG_KEY_PASSWORD`. Without them release builds are produced unsigned. Enrol in Play App Signing so Google holds the app signing key. Release builds use R8 (`minifyEnabled`, `shrinkResources`) with Capacitor keep rules in `android/app/proguard-rules.pro`; smoke-test a release build on a real device (sign-in, PDF share, back button, offline banner) before each upload.
+
+**iOS.** Set the team and signing in Xcode. The plugins in use (App, Haptics, Keyboard, Network, Preferences, SplashScreen, StatusBar, Secure Storage) need no privacy usage strings; `ITSAppUsesNonExemptEncryption=false` is set (HTTPS only). If a future screen adds a photo/camera picker, add `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` first. The app requests no location, camera, contacts or push permission.
 
 ## Release checklist
 
@@ -154,3 +188,4 @@ Use Android Studio/Xcode to set signing identities and build release artifacts. 
 - Verify provider test messages, webhook events, duplicate suppression and retries using approved sandbox/test recipients.
 - Enable live providers only after those checks and written business approval.
 - Schedule encrypted backups and complete a restore drill before onboarding production data.
+- Work through [production-readiness.md](production-readiness.md) before launch.

@@ -36,7 +36,9 @@ export type NotificationStatus =
   | 'delivered'
   | 'failed'
   | 'suppressed'
-  | 'cancelled';
+  | 'cancelled'
+  /** Own-number WhatsApp: prepared text waiting in the WhatsApp queue (section 10.3). */
+  | 'ready_manual';
 
 export type NotificationCategory =
   | 'welcome'
@@ -145,6 +147,12 @@ export interface RolePermissions {
   manage_staff: boolean;
   manage_settings: boolean;
   manage_roles: boolean;
+  /** Create/edit discount coupons (admins default true). */
+  manage_coupons: boolean;
+  /** Work the WhatsApp queue / share invoices on WhatsApp (admins default true, grantable to staff). */
+  send_whatsapp: boolean;
+  /** Import legacy members/memberships/invoices/payments (admins default true, grantable to staff). */
+  import_data?: boolean;
 }
 
 export interface Member {
@@ -352,6 +360,8 @@ export interface MembershipInput {
   discount_minor?: number;
   notes?: string;
   create_invoice?: boolean;
+  /** Optional coupon; the server validates and redeems it (cannot be combined with discount_minor). */
+  coupon_code?: string;
 }
 
 export interface Payment {
@@ -918,6 +928,11 @@ export interface IntegrationStatus {
     sender: string | null;
     webhook_verified: boolean;
     mode: 'live' | 'test' | 'disabled';
+    /** gyms.settings.whatsapp_mode (own_click = gym's own WhatsApp via the queue). */
+    app_mode?: 'own_click' | 'cloud_api' | 'disabled';
+    own_number?: string | null;
+    /** Messages waiting in the own-number WhatsApp queue. */
+    manual_queue?: number;
   };
   email: {
     configured: boolean;

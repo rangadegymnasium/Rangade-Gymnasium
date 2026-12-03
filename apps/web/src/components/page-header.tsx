@@ -37,7 +37,7 @@ export function PageHeader({ title, description, actions, backTo, backLabel = 'B
             {breadcrumbs.map((b, i) => (
               <li key={`${b.label}-${i}`} className="flex items-center gap-1">
                 {i > 0 && <span aria-hidden>/</span>}
-                {b.to ? <Link to={b.to} className="hover:text-fg hover:underline">{b.label}</Link> : <span aria-current="page">{b.label}</span>}
+                {b.to ? <Link to={b.to} className="focus-ring rounded hover:text-fg hover:underline">{b.label}</Link> : <span aria-current="page">{b.label}</span>}
               </li>
             ))}
           </ol>

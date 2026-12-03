@@ -155,6 +155,23 @@ class ProviderFailure extends Error {
   constructor(readonly provider: string, readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
+type ClaimedItem = { id: string; gym_id: string; channel: 'whatsapp' | 'email'; provider?: string | null };
+type WhatsappMode = 'own_click' | 'cloud_api' | 'disabled';
+
+/** gyms.settings.whatsapp_mode per gym (missing/unknown = own_click, the default). */
+async function loadWhatsappModes(service: ReturnType<typeof serviceClient>, items: ClaimedItem[]): Promise<Map<string, WhatsappMode>> {
+  const modes = new Map<string, WhatsappMode>();
+  const gymIds = [...new Set(items.filter((item) => item.channel === 'whatsapp').map((item) => item.gym_id))];
+  if (gymIds.length === 0) return modes;
+  const { data, error } = await service.from('gyms').select('id, settings').in('id', gymIds);
+  if (error) throw new Error(`Could not read WhatsApp settings: ${error.message}`);
+  for (const gym of (data ?? []) as Array<{ id: string; settings: Record<string, unknown> | null }>) {
+    const mode = gym.settings?.whatsapp_mode;
+    modes.set(gym.id, mode === 'cloud_api' || mode === 'disabled' ? mode : 'own_click');
+  }
+  return modes;
+}
+
 async function isServiceRoleRequest(request: Request): Promise<boolean> {
   const bearer = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim();
   const apiKey = request.headers.get('apikey')?.trim();
@@ -185,10 +202,20 @@ Deno.serve(async (request) => {
     }
     const { data: claimed, error: claimError } = await service.rpc('notification_claim_due', { p_limit: 50 });
     if (claimError) throw new Error(`Could not claim notification jobs: ${claimError.message}`);
-    const items = (claimed ?? []) as Array<{ id: string; channel: 'whatsapp' | 'email' }>;
-    const result = { sent: 0, failed: 0, suppressed: 0 };
+    const items = (claimed ?? []) as ClaimedItem[];
+    const result = { sent: 0, failed: 0, suppressed: 0, queued_manual: 0 };
+    const whatsappModes = await loadWhatsappModes(service, items);
 
     for (const item of items) {
+      // Owner decision 1: in own_click (or disabled) mode WhatsApp leaves the
+      // gym from its own number via the WhatsApp queue, never through the API.
+      // notification_claim_due already routes such rows; this is a safety net.
+      if (item.channel === 'whatsapp' && (item.provider === 'own_whatsapp' || whatsappModes.get(item.gym_id) !== 'cloud_api')) {
+        const { error: returnError } = await service.rpc('whatsapp_outbox_return_to_queue', { p_outbox_id: item.id });
+        if (returnError) console.error('Could not return a WhatsApp message to the own-number queue', returnError.message);
+        else result.queued_manual += 1;
+        continue;
+      }
       const { data: context, error: contextError } = await service.rpc('notification_dispatch_context', { p_outbox_id: item.id });
       if (contextError) {
         await service.rpc('notification_complete', {

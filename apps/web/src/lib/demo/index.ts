@@ -1,5 +1,10 @@
 import type { AppApi } from '@/lib/api/types';
 import { demoAuthApi, demoBootstrap } from './api-auth';
+import { demoCouponsApi } from './api-coupons';
+import { demoImportsApi } from './api-imports';
+import { createDemoUpiApi } from './api-upi';
+import { demoPublicSiteApi } from './api-public-site';
+import { demoInvoiceShareApi, demoWhatsappApi } from './api-whatsapp';
 import { demoNotificationsApi } from './api-comms';
 import { demoInvoicesApi, demoMembershipsApi, demoPaymentsApi, demoPlansApi } from './api-finance';
 import { demoHealthApi, demoMembersApi } from './api-members';
@@ -46,6 +51,12 @@ export const demoApi: AppApi = {
   reports: demoReportsApi,
   settings: { ...demoSettingsApi, ...demoSettingsExtras },
   memberPortal: { ...demoMemberPortalApi, ...demoPortalPrivacy },
+  coupons: demoCouponsApi,
+  upi: createDemoUpiApi({ quoteCoupon: (request) => demoCouponsApi.quote(request) }),
+  publicSite: demoPublicSiteApi,
+  whatsapp: demoWhatsappApi,
+  invoiceShare: demoInvoiceShareApi,
+  imports: demoImportsApi,
 };
 
 export { DEMO_CREDENTIALS, resetDemoDb } from './store';

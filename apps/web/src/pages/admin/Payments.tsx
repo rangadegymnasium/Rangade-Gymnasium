@@ -18,6 +18,7 @@ import {
   SectionHeader,
   Select,
   StatusChip,
+  buttonStyles,
   type DataTableColumn,
 } from '@/components/ui';
 import type { Payment, PaymentFilters, PaymentMode, PaymentReviewItem, PaymentStatus } from '@/types/domain';
@@ -155,7 +156,7 @@ export default function AdminPayments() {
       <PageHeader
         title="Payments"
         description="Record payments received at the desk, share receipts and review disputes"
-        actions={<Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setRecording(true)}>Record payment</Button>}
+        actions={<div className="flex flex-wrap gap-2"><Link to="/admin/payments/upi" className={buttonStyles({ variant: 'secondary' })}>UPI verification</Link><Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setRecording(true)}>Record payment</Button></div>}
       />
 
       <TotalsStrip

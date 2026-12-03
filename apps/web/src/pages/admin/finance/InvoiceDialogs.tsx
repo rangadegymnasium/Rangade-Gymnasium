@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import type { Invoice, InvoiceAdjustment, InvoiceAdjustmentType } from '@/types/domain';
 import { errorText, formatBps, usePdfDelivery } from './shared';
+import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 
 export const ADJUSTMENT_LABEL: Record<InvoiceAdjustmentType, string> = {
   credit_note: 'Credit note',
@@ -51,6 +52,7 @@ export function InvoicePdfButtons({ invoice, compact }: { invoice: Invoice; comp
         onClick={() => void pdf.run('dl', load, 'download', title)}>{compact ? <Download aria-hidden className="size-4" /> : 'Download'}</Button>
       <Button size="sm" variant={compact ? 'ghost' : 'secondary'} aria-label={`Share ${title}`} loading={pdf.pendingKey === 'sh'} leftIcon={compact ? undefined : <Share2 aria-hidden className="size-4" />}
         onClick={() => void pdf.run('sh', load, 'share', title)}>{compact ? <Share2 aria-hidden className="size-4" /> : 'Share'}</Button>
+      <ShareInvoiceWhatsappButton invoiceId={invoice.id} invoiceNo={invoice.invoice_no} status={invoice.status} compact={compact} />
     </div>
   );
 }

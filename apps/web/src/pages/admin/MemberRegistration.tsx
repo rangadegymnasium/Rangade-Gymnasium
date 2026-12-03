@@ -29,6 +29,7 @@ import { DetailsStep, PrivacyConsentStep, type ConsentValues, type DetailsValues
 import { HealthStep, type HealthStepValues } from './members/registration-health';
 import { MembershipPlanForm, PaymentForm, type PaymentSubmit, type PlanSubmit } from './members/billing-forms';
 import { CONSENT_WORDING_VERSION, DEFAULT_HEALTH_FLAG_REASON, PRIVACY_NOTICE_VERSION, downloadBlob, shareOrDownload } from './members/shared';
+import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 
 const STEPS = ['Duplicate check', 'Details', 'Privacy & consent', 'Health declaration', 'Plan', 'Payment', 'Invoice'] as const;
 
@@ -317,6 +318,8 @@ export default function AdminMemberRegistration() {
                   <MembershipPlanForm
                     formId="reg-plan"
                     plans={plans.data}
+                    couponKind="new"
+                    memberId={state.member.id}
                     defaultStart={state.details?.joined_on && state.details.joined_on >= gymToday() ? state.details.joined_on : gymToday()}
                     onSubmit={(v) => createMembership.mutate(v)}
                     submitLabel="Assign plan and issue invoice"
@@ -533,6 +536,7 @@ function DoneStep({ state }: { state: WizardState }) {
                 <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={invoicePdf.isPending && invoicePdf.variables === true} onClick={() => invoicePdf.mutate(true)}>
                   Share invoice
                 </Button>
+                <ShareInvoiceWhatsappButton invoiceId={invoice.id} invoiceNo={invoice.invoice_no} status={invoice.status} />
               </>
             )}
             {payment && (

@@ -15,6 +15,9 @@ import {
   PrivacySection,
   RolesSection,
 } from './settings/sections';
+import { UpiSettingsSection } from './upi/UpiSettingsSection';
+import { WhatsappSettingsSection } from './whatsapp/WhatsappSettingsSection';
+import { WebsiteAppsSection } from './settings/website-section';
 
 const SECTIONS = [
   { value: 'profile', label: 'Gym profile' },
@@ -22,6 +25,9 @@ const SECTIONS = [
   { value: 'attendance', label: 'Attendance' },
   { value: 'reminders', label: 'Reminders & sessions' },
   { value: 'privacy', label: 'Privacy' },
+  { value: 'upi', label: 'UPI payments' },
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'website', label: 'Website & apps' },
   { value: 'access', label: 'Roles & system' },
 ] as const;
 type Section = (typeof SECTIONS)[number]['value'];
@@ -44,6 +50,8 @@ export default function AdminSettings() {
         items={SECTIONS.map((s) => ({ value: s.value, label: s.label }))} className="mb-4" />
       {section === 'attendance' ? (
         <div className="max-w-4xl"><AttendanceSection /></div>
+      ) : section === 'website' ? (
+        <div className="max-w-4xl"><WebsiteAppsSection /></div>
       ) : section === 'access' ? (
         <>
           <RolesSection />
@@ -58,6 +66,8 @@ export default function AdminSettings() {
               {section === 'invoices' && <InvoiceSection gym={g} />}
               {section === 'reminders' && <OperationsSection gym={g} />}
               {section === 'privacy' && <PrivacySection gym={g} />}
+              {section === 'upi' && <UpiSettingsSection gym={g} />}
+              {section === 'whatsapp' && <WhatsappSettingsSection gym={g} />}
             </div>
           )}
         </QueryState>

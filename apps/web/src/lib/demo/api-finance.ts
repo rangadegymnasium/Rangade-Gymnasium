@@ -29,6 +29,7 @@ import {
   paginate,
   requireAdmin,
 } from './helpers';
+import { demoRedeemCoupon } from './api-coupons';
 import { cancelPendingFeeReminders, queueNotification } from './notifications';
 import type { DemoDb, DemoProfile } from './types';
 
@@ -111,10 +112,11 @@ function createMembershipRecord(
   if (dueDate < startDate || dueDate > endDate) {
     throw new ApiError('VALIDATION', 'The due date must fall within the membership period.');
   }
-  const discount = input.discount_minor ?? 0;
+  let discount = input.discount_minor ?? 0;
   if (discount < 0 || discount > plan.price_minor) {
     throw new ApiError('VALIDATION', 'Discount cannot exceed the plan price.');
   }
+  const membershipId = newId();
   const overlap = database.memberships.find(
     (candidate) =>
       candidate.member_id === member.id &&
@@ -125,6 +127,17 @@ function createMembershipRecord(
   if (overlap) {
     throw new ApiError('CONFLICT', `This member already has a membership covering ${formatDate(startDate)} – ${formatDate(endDate)}.`);
   }
+  const couponCode = input.coupon_code?.trim();
+  if (couponCode) {
+    if (discount > 0) throw new ApiError('VALIDATION', 'Use either a manual discount or a coupon, not both.');
+    discount = demoRedeemCoupon(database, profile, {
+      code: couponCode,
+      planId: plan.id,
+      memberId: member.id,
+      kind: renewedFromId ? 'renewal' : 'new',
+      reference: `membership:${membershipId}`,
+    }).discount_minor;
+  }
   const totals = computeInvoiceTotals({
     priceMinor: plan.price_minor,
     discountMinor: discount,
@@ -132,7 +145,7 @@ function createMembershipRecord(
     taxInclusive: plan.tax_inclusive,
   });
   const membership: Membership = {
-    id: newId(),
+    id: membershipId,
     gym_id: database.gym.id,
     member_id: member.id,
     plan_id: plan.id,

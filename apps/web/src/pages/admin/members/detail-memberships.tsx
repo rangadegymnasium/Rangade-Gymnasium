@@ -214,7 +214,7 @@ function RenewDialog({ open, onOpenChange, member, previous, onDone }: { open: b
         ) : !plans.data.length ? (
           <EmptyState compact title="No active plans" description="Create a membership plan in Settings first." />
         ) : (
-          <MembershipPlanForm formId="renew-form" plans={plans.data} defaultStart={start} onSubmit={(v) => save.mutate(v)} />
+          <MembershipPlanForm formId="renew-form" plans={plans.data} defaultStart={start} onSubmit={(v) => save.mutate(v)} couponKind={previous ? 'renewal' : 'new'} memberId={member.id} />
         )}
         {save.isError && <Notice tone="danger" className="mt-3">{userMessageForError(save.error)}</Notice>}
       </div>

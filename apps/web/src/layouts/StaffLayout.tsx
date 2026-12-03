@@ -1,4 +1,4 @@
-import { ClipboardCheck, Clock, HelpCircle, Home, ListChecks, User, Users } from 'lucide-react';
+import { ClipboardCheck, Clock, HelpCircle, Home, ListChecks, MessageCircle, User, Users } from 'lucide-react';
 import { MobileShell, type AccountLink, type MobileTab } from '@/layouts/MobileShell';
 
 // TSD 13.5 / DSD 3.1: Home | Members | Attendance | Tasks | Profile
@@ -13,6 +13,7 @@ const tabs: MobileTab[] = [
 const accountLinks: AccountLink[] = [
   { to: '/staff/profile', label: 'My profile', icon: User },
   { to: '/staff/attendance', label: 'My attendance', icon: ClipboardCheck },
+  { to: '/staff/whatsapp', label: 'WhatsApp queue', icon: MessageCircle },
   { to: '/staff/profile#help', label: 'Help', icon: HelpCircle },
 ];
 

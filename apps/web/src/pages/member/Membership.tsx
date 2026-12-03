@@ -23,6 +23,7 @@ import {
 } from '@/components/ui';
 import type { Membership } from '@/types/domain';
 import { MembershipHero } from './MembershipHero';
+import { BuyMembershipCta } from './upi/BuyCta';
 import { RenewalRequestSheet, RequestList, hasOpenRenewal } from './requests';
 import { memberKeys, useMemberRequests, usePortalSummary } from './shared';
 
@@ -66,6 +67,8 @@ export default function MemberMembership() {
       {current && <Exceptions membership={current} />}
 
       {current && <FeeCard membership={current} nextDue={summary.data.next_due_date} />}
+
+      <BuyMembershipCta hasMembership={Boolean(current)} />
 
       {/* Actions: one primary */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

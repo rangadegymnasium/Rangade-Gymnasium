@@ -6,9 +6,11 @@ import {
   BadgeCheck,
   BarChart3,
   BellRing,
+  MessageCircle,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
+  FileUp,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -22,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
+import type { RolePermissions } from '@/types/domain';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 
@@ -29,6 +32,8 @@ interface NavLeaf {
   to: string;
   label: string;
   end?: boolean;
+  /** Hidden when the signed-in admin has this permission explicitly switched off. */
+  permission?: keyof RolePermissions;
 }
 
 interface NavEntry {
@@ -37,6 +42,8 @@ interface NavEntry {
   to?: string;
   end?: boolean;
   children?: NavLeaf[];
+  /** Hidden when the signed-in admin has this permission explicitly switched off. */
+  permission?: keyof RolePermissions;
 }
 
 // DSD 3.1 admin navigation.
@@ -49,7 +56,9 @@ export const adminNav: NavEntry[] = [
     icon: Wallet,
     children: [
       { to: '/admin/payments', label: 'Payments' },
+      { to: '/admin/payments/upi', label: 'UPI verification' },
       { to: '/admin/invoices', label: 'Invoices' },
+      { to: '/admin/coupons', label: 'Coupons', permission: 'manage_coupons' },
     ],
   },
   {
@@ -61,8 +70,10 @@ export const adminNav: NavEntry[] = [
     ],
   },
   { to: '/admin/notifications', label: 'Reminders', icon: BellRing },
+  { to: '/admin/whatsapp', label: 'WhatsApp queue', icon: MessageCircle },
   { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin/import', label: 'Import data', icon: FileUp, permission: 'import_data' },
   { to: '/admin/privacy-requests', label: 'Privacy requests', icon: ShieldCheck },
   { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
 ];
@@ -76,6 +87,12 @@ function isActivePath(pathname: string, to: string, end?: boolean) {
 function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { pathname } = useLocation();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const { user } = useAuth();
+  const visibleNav = adminNav.filter((entry) => !entry.permission || user?.permissions?.[entry.permission] !== false).map((entry) =>
+    entry.children
+      ? { ...entry, children: entry.children.filter((child) => !child.permission || user?.permissions?.[child.permission] !== false) }
+      : entry,
+  );
 
   const linkClass = (active: boolean, nested = false) =>
     cn(
@@ -86,7 +103,7 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
   return (
     <ul className="space-y-1">
-      {adminNav.map((entry) => {
+      {visibleNav.map((entry) => {
         const Icon = entry.icon;
         if (!entry.children) {
           const active = isActivePath(pathname, entry.to!, entry.end);
