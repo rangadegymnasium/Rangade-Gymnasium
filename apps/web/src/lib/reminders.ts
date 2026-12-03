@@ -133,110 +133,137 @@ export interface PlannedReminder {
   cycle_key: string;
   idempotency_key: string;
   is_marketing: boolean;
+  /** 'due' = anchored on the unpaid invoice due date; 'expiry' = on the membership end date. */
+  anchor_kind: ReminderAnchorKind;
+  anchor_date: string;
 }
 
+export type ReminderAnchorKind = 'due' | 'expiry';
+
+const PAYMENT_CATEGORIES: NotificationCategory[] = [
+  'membership_due_4d', 'membership_due_3d', 'membership_due_date', 'membership_overdue',
+];
+const MARKETING_CATEGORIES: NotificationCategory[] = ['membership_rejoin_7d', 'membership_rejoin_final'];
+
 /**
- * Idempotency key format from the TSD:
- * gym:member:membership:cycle_start:trigger:channel:template_version
+ * Idempotency key from TSD 9.2, identical to notification_idempotency_key() in SQL:
+ *   gym_id:member_id:membership_id:cycle_start:trigger:channel:template_version
+ * The trigger segment carries the anchor (trigger@YYYY-MM-DD, or an event
+ * reference such as a payment id) so a moved expiry yields a new reminder while
+ * repeated scheduler runs for the same anchor collide.
  */
 export function buildIdempotencyKey(input: {
   gymId: string;
   memberId: string;
-  membershipId: string;
-  cycleKey: string;
+  membershipId: string | null;
+  cycleStart: string | null;
   trigger: NotificationCategory;
+  anchor?: string | null;
   channel: NotificationChannel;
   templateVersion: number | string;
 }): string {
+  const version = String(input.templateVersion).replace(/^v/i, '');
   return [
     input.gymId,
     input.memberId,
-    input.membershipId,
-    input.cycleKey,
-    input.trigger,
+    input.membershipId ?? 'none',
+    input.cycleStart ?? 'none',
+    input.anchor ? `${input.trigger}@${input.anchor}` : input.trigger,
     input.channel,
-    String(input.templateVersion),
+    `v${version || '1'}`,
   ].join(':');
 }
 
-export function planReminders(input: ReminderPlanInput): PlannedReminder[] {
+export interface ReminderPlanInputExtras {
+  /** Effective (date-derived) membership status; defaults to membership.status. */
+  effectiveStatus?: string;
+  /** A later, non-cancelled membership exists: this cycle no longer gets lifecycle reminders. */
+  hasNewerMembership?: boolean;
+  templateVersions?: Partial<Record<NotificationCategory, number>>;
+}
+
+/**
+ * Mirrors reminder_schedule() in SQL:
+ * - fee reminders (4d/3d/due date) anchor on the invoice due date while a
+ *   balance is outstanding, and on the expiry date as renewal reminders;
+ * - overdue reminders need an outstanding balance;
+ * - expiry and rejoining notices anchor on the end date; rejoining needs the
+ *   membership to be expired and separate marketing consent;
+ * - a paused member, a newer membership, or a frozen/upcoming/cancelled cycle
+ *   gets nothing.
+ */
+export function planReminders(input: ReminderPlanInput & ReminderPlanInputExtras): PlannedReminder[] {
   const today = input.today ?? gymToday();
   const preferences = input.preferences;
+  if (!preferences) return [];
   const existing = new Set(input.existingKeys ?? []);
-  const settled = input.membership.outstanding_minor <= 0;
-  const membershipClosed = input.membership.status === 'cancelled' || input.memberStatus === 'cancelled' || input.memberStatus === 'enquiry';
-  if (membershipClosed) return [];
+  const effective = input.effectiveStatus ?? input.membership.status;
+  if (input.membership.status === 'cancelled' || input.membership.status === 'on_hold') return [];
+  if (['frozen', 'upcoming', 'cancelled', 'on_hold'].includes(effective)) return [];
+  if (input.memberStatus === 'cancelled' || input.memberStatus === 'enquiry') return [];
+  if (input.hasNewerMembership) return [];
+  const paused = preferences.paused_until != null && preferences.paused_until.slice(0, 10) >= today;
+  if (paused) return [];
 
-  const paused =
-    preferences?.paused_until != null && preferences.paused_until.slice(0, 10) >= today;
-
-  const plans: PlannedReminder[] = [];
+  const outstanding = input.membership.outstanding_minor > 0;
+  const { due_date: dueDate, end_date: endDate, start_date: startDate } = input.membership;
   const expiryRuleEnabled = input.rules.some((rule) => rule.trigger_key === 'membership_expired' && rule.enabled);
+  const plans: PlannedReminder[] = [];
 
-  for (const rule of input.rules) {
+  for (const rule of [...input.rules].sort((a, b) => a.sort_order - b.sort_order)) {
     if (!rule.enabled) continue;
-    const anchor =
-      rule.trigger_key === 'membership_expired' ||
-      rule.trigger_key === 'membership_rejoin_7d' ||
-      rule.trigger_key === 'membership_rejoin_final'
-        ? input.membership.end_date
-        : input.membership.due_date;
-    const targetDate = addDaysToDate(anchor, rule.offset_days);
-    if (targetDate !== today) continue;
-
-    // On the expiry day, the expiry notice replaces a generic due-date message.
-    if (
-      rule.trigger_key === 'membership_due_date' &&
-      expiryRuleEnabled &&
-      input.membership.due_date === input.membership.end_date
-    ) {
-      continue;
+    const anchors: Array<{ kind: ReminderAnchorKind; date: string }> = [];
+    if (['membership_due_4d', 'membership_due_3d', 'membership_due_date'].includes(rule.trigger_key)) {
+      if (outstanding) anchors.push({ kind: 'due', date: dueDate });
+      if (!(outstanding && dueDate === endDate)) anchors.push({ kind: 'expiry', date: endDate });
+    } else if (rule.trigger_key === 'membership_overdue') {
+      if (outstanding) anchors.push({ kind: 'due', date: dueDate });
+    } else if (['membership_expired', 'membership_rejoin_7d', 'membership_rejoin_final'].includes(rule.trigger_key)) {
+      anchors.push({ kind: 'expiry', date: endDate });
     }
 
-    const paymentCategory: NotificationCategory[] = [
-      'membership_due_4d', 'membership_due_3d', 'membership_due_date', 'membership_overdue',
-    ];
-    // Payment reminders stop when the invoice is paid. Expiry and rejoining
-    // messages follow the membership lifecycle and do not depend on balance.
-    if (settled && paymentCategory.includes(rule.trigger_key)) continue;
+    for (const anchor of anchors) {
+      if (addDaysToDate(anchor.date, rule.offset_days) !== today) continue;
+      if (rule.trigger_key === 'membership_due_date' && anchor.kind === 'expiry' && expiryRuleEnabled) continue;
+      if (rule.offset_days < 0 && today > endDate) continue;
+      if (MARKETING_CATEGORIES.includes(rule.trigger_key) && effective !== 'expired') continue;
+      if (PAYMENT_CATEGORIES.includes(rule.trigger_key) && !preferences.payment_reminders) continue;
+      if (rule.trigger_key === 'membership_expired' && !preferences.service_updates) continue;
+      // Rejoining messages are marketing and need their own permission.
+      if (MARKETING_CATEGORIES.includes(rule.trigger_key) && !preferences.rejoining_marketing) continue;
 
-    // Overdue reminders only apply when money is genuinely outstanding.
-    if (rule.trigger_key === 'membership_overdue' && input.membership.outstanding_minor <= 0) continue;
-
-    // Pre-expiry reminders are irrelevant once a membership has expired.
-    if (rule.offset_days < 0 && today > input.membership.end_date) continue;
-
-    if (rule.is_marketing && !preferences?.rejoining_marketing) continue;
-    if (paused) continue;
-
-    const channels: NotificationChannel[] = [];
-    if (rule.channel_whatsapp && preferences?.whatsapp_enabled !== false && input.phone) channels.push('whatsapp');
-    if (rule.channel_email && preferences?.email_enabled !== false && input.email) channels.push('email');
-
-    for (const channel of channels) {
-      if (!isCategoryAllowed(rule.trigger_key, channel, preferences)) continue;
-      const cycleKey = `${input.membership.id}:${input.membership.end_date}`;
-      const key = buildIdempotencyKey({
-        gymId: input.gymId,
-        memberId: input.memberId,
-        membershipId: input.membership.id,
-        cycleKey,
-        trigger: rule.trigger_key,
-        channel,
-        templateVersion: 1,
-      });
-      if (existing.has(key)) continue;
-      plans.push({
-        category: rule.trigger_key,
-        channel,
-        scheduled_for: `${today}T${rule.send_time}:00+05:30`,
-        cycle_key: cycleKey,
-        idempotency_key: key,
-        is_marketing: rule.is_marketing,
-      });
+      const channels: NotificationChannel[] = [];
+      if (rule.channel_whatsapp && preferences.whatsapp_enabled && input.phone) channels.push('whatsapp');
+      if (rule.channel_email && preferences.email_enabled && input.email) channels.push('email');
+      for (const channel of channels) {
+        const key = buildIdempotencyKey({
+          gymId: input.gymId,
+          memberId: input.memberId,
+          membershipId: input.membership.id,
+          cycleStart: startDate,
+          trigger: rule.trigger_key,
+          anchor: anchor.date,
+          channel,
+          templateVersion: input.templateVersions?.[rule.trigger_key] ?? 1,
+        });
+        if (existing.has(key)) continue;
+        // Secondary guard (ignores template version), as in queue_membership_notice().
+        const versionless = key.replace(/:v\d+$/, ':');
+        if ([...existing].some((candidate) => candidate.startsWith(versionless))) continue;
+        existing.add(key);
+        plans.push({
+          category: rule.trigger_key,
+          channel,
+          scheduled_for: `${today}T${rule.send_time.slice(0, 5)}:00+05:30`,
+          cycle_key: `${input.membership.id}:${startDate}`,
+          idempotency_key: key,
+          is_marketing: rule.is_marketing,
+          anchor_kind: anchor.kind,
+          anchor_date: anchor.date,
+        });
+      }
     }
   }
-
   return plans;
 }
 

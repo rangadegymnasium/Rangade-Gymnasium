@@ -1,5 +1,12 @@
 import type {
   AttendanceRecord,
+  AttendanceSettings,
+  HealthAccessLogEntry,
+  InvoiceAdjustment,
+  MemberNote,
+  PrivacyRequest,
+  RolePermissions,
+  SecurityEvent,
   AuditLog,
   ConsentRecord,
   Gym,
@@ -31,6 +38,8 @@ export interface DemoProfile {
   account_status: 'invited' | 'active' | 'suspended' | 'deactivated';
   member_id: string | null;
   staff_id: string | null;
+  /** Overrides on top of the role defaults (e.g. a restricted admin). */
+  permissions?: Partial<RolePermissions>;
 }
 
 export interface AttendanceCorrection {
@@ -48,10 +57,12 @@ export interface DemoCounters {
   member_sequence: number;
   invoice: Record<string, number>;
   receipt: Record<string, number>;
+  credit_note?: Record<string, number>;
+  debit_note?: Record<string, number>;
 }
 
 export interface DemoDb {
-  version: 1;
+  version: 2;
   seeded_on: string;
   gym: Gym;
   profiles: DemoProfile[];
@@ -75,4 +86,10 @@ export interface DemoDb {
   audit: AuditLog[];
   counters: DemoCounters;
   session_email: string | null;
+  adjustments: InvoiceAdjustment[];
+  member_notes: MemberNote[];
+  privacy_requests: PrivacyRequest[];
+  health_access_log: HealthAccessLogEntry[];
+  security_events: SecurityEvent[];
+  attendance_settings: AttendanceSettings;
 }

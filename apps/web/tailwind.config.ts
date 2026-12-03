@@ -85,6 +85,12 @@ export default {
       minHeight: { touch: '2.75rem' },
       minWidth: { touch: '2.75rem' },
       keyframes: {
+        // Centred dialogs: keep the -50%/-50% centring inside the animation, otherwise the
+        // final frame's transform overrides Tailwind's translate classes.
+        'dialog-in': {
+          '0%': { opacity: '0', transform: 'translate(-50%, calc(-50% + 8px))' },
+          '100%': { opacity: '1', transform: 'translate(-50%, -50%)' },
+        },
         'fade-up': {
           '0%': { opacity: '0', transform: 'translateY(8px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
@@ -108,6 +114,7 @@ export default {
         },
       },
       animation: {
+        'dialog-in': 'dialog-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both',
         'fade-up': 'fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
         'fade-in': 'fade-in 0.2s ease-out both',
         'slide-up': 'slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both',

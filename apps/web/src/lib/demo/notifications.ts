@@ -13,6 +13,9 @@ export interface QueueNotificationInput {
   scheduledAt: string;
   cycleKey: string;
   providerTemplateVersion?: number;
+  /** Anchor date (or event reference) for the idempotency key's trigger segment. */
+  anchor?: string | null;
+  anchorKind?: 'due' | 'expiry' | 'event';
 }
 
 export function recordCommunicationConsent(
@@ -20,7 +23,10 @@ export function recordCommunicationConsent(
   memberId: string,
   choices: { whatsapp_enabled: boolean; email_enabled: boolean; service_updates: boolean; payment_reminders: boolean; rejoining_marketing: boolean },
   source: string,
+  versions: { wording?: string | null; privacyNotice?: string | null } = {},
 ): void {
+  const privacyNotice = versions.privacyNotice
+    ?? ((database.gym.settings as unknown as Record<string, unknown>).privacy_notice_version as string | undefined) ?? null;
   const capturedAt = new Date().toISOString();
   const records = [
     ['notification_channel', 'whatsapp', choices.whatsapp_enabled],
@@ -32,7 +38,8 @@ export function recordCommunicationConsent(
   for (const [purpose, channel, choice] of records) {
     database.consent_records.push({
       id: crypto.randomUUID(), gym_id: database.gym.id, subject_id: memberId,
-      purpose, channel, choice, wording_version: 'registration-consent-v1', captured_at: capturedAt, source,
+      purpose, channel, choice, wording_version: versions.wording || 'registration-consent-v1',
+      privacy_notice_version: privacyNotice, captured_at: capturedAt, source,
     });
   }
 }
@@ -51,12 +58,15 @@ export function queueNotification(database: DemoDb, input: QueueNotificationInpu
   );
   if (!template) return null;
   const version = input.providerTemplateVersion ?? template.version;
+  const membership = input.membershipId ? database.memberships.find((candidate) => candidate.id === input.membershipId) : undefined;
+  const anchor = input.anchor ?? (input.cycleKey.split(':')[1] || null);
   const idempotencyKey = buildIdempotencyKey({
     gymId: database.gym.id,
     memberId: input.memberId,
-    membershipId: input.membershipId ?? 'none',
-    cycleKey: input.cycleKey,
+    membershipId: input.membershipId,
+    cycleStart: membership?.start_date ?? null,
     trigger: input.category,
+    anchor,
     channel: input.channel,
     templateVersion: version,
   });
@@ -84,6 +94,8 @@ export function queueNotification(database: DemoDb, input: QueueNotificationInpu
     cycle_key: input.cycleKey,
     created_at: new Date().toISOString(),
     idempotency_key: idempotencyKey,
+    anchor_kind: input.anchorKind ?? (input.anchor ? 'expiry' : 'event'),
+    anchor_date: input.anchor && /^\d{4}-\d{2}-\d{2}$/.test(input.anchor) ? input.anchor : null,
   };
   database.outbox.push(item);
   return item;

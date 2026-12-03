@@ -1,64 +1,152 @@
 # Rangade Gymnasium
 
-Role-based gym management for the gym owner, staff and members. The web app is built with React, TypeScript and Vite; Supabase provides Auth, Postgres, Row Level Security and Edge Functions; Capacitor packages the same app for Android and iOS.
+Role-based gym management for the gym owner (Admin), staff and members.
 
-## Current capabilities
+- **Web app**: React 19 + TypeScript (strict) + Vite + Tailwind + TanStack Query, in `apps/web` (npm workspace `@rangade/web`).
+- **Backend**: Supabase — Auth, Postgres with Row Level Security, RPC functions, Edge Functions, private Storage, pg_cron.
+- **Mobile**: the same web app packaged with Capacitor 8 (`android/` and `ios/` are committed).
+- **PWA**: installable web app for staff/members who do not use the store app.
 
-- Member records, duplicate checks, membership plans and periods, manual payments, invoices, receipts and PDF/CSV reports.
-- Member and staff portals, health declarations, staff attendance, tasks, audit history and consent preferences.
-- Notification templates, configurable reminder rules, an idempotent outbox, provider dispatch and delivery webhooks.
-- Supabase RPC authorization plus RLS; browser code uses only a publishable key.
-- Capacitor lifecycle, network status, keyboard resizing, status bar and splash configuration.
+The SOP, PRD, DSD and TSD PDFs in the repository root are the business and product references (SOP has priority).
 
-This repository does not contain project credentials or approved provider accounts. Messaging is disabled by default. The app must be connected to a gym Supabase project and business policies confirmed before live use. The four supplied SOP, PRD, DSD and TSD PDFs remain the business and product references.
+## Capabilities
 
-## Local development
+- Member registration with duplicate warning, privacy notice, separate consent choices, health declaration, plan and first payment.
+- Membership plans and periods (freeze/extension/hold with reasons), manual payments, invoices/receipts with financial-year numbering, cancellation/adjustment and disputed/reversed payment flags, PDF download.
+- Staff attendance (check-in/out, split-shift setting, late threshold, admin correction with reason and audit), staff tasks and operational member notes (no health/finance).
+- Member self-service: own membership, payments, receipts, profile, communication preferences, health declaration, support and privacy requests.
+- Reminder schedule (4/3-day, due, overdue, expiry, rejoining), idempotent outbox, WhatsApp/Resend dispatch, delivery webhooks, opt-out enforcement, logs and retries.
+- Reports and CSV/PDF exports, audit log, health-access log, login-failure audit, privacy request register.
 
-Requirements: Node.js 22 or later and npm. From the repository root:
+No credentials are in this repository. Messaging is **disabled** by default. Policy values (prices, grace, reminder days, GST) are owner-configurable settings, not decisions made by the app.
+
+## Quick start (demo mode — no backend needed)
+
+Requires Node.js 22+ and npm.
 
 ```sh
 npm ci
-cp .env.example apps/web/.env.local
+VITE_DATA_MODE=demo npm run dev        # http://localhost:5173
+```
+
+Demo mode is **development only**: a seeded in-browser data adapter behind the same `AppApi` interface (`apps/web/src/lib/demo`). Data lives in the browser's localStorage; a yellow banner says so. It is stripped from production builds. If no Supabase URL/key is configured in development, demo mode is used automatically.
+
+| Role | Email | Password |
+|---|---|---|
+| Admin (owner) | `admin@rangadegym.in` | `Admin@123` |
+| Staff | `staff@rangadegym.in` | `Staff@123` |
+| Member | `member@rangadegym.in` | `Member@123` |
+
+To reset demo data, clear the site's localStorage (keys starting `rangade.demo`).
+
+## Connecting to Supabase
+
+```sh
+cp .env.example apps/web/.env.local     # then fill in the VITE_* values
 npm run dev
 ```
 
-Vite reads `apps/web/.env.local` by default. If no Supabase URL/key is supplied during development, the app uses a clearly labelled local demo with seeded sample data saved to browser storage. Demo data never ships in a production build. Set `VITE_DATA_MODE=demo` to select the demo explicitly.
+Browser-visible variables (`apps/web/.env.local` or the web host's build environment):
 
-For a connected backend, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local`. Do not put a service role key, provider key or webhook secret in any browser variable.
+| Variable | Purpose |
+|---|---|
+| `VITE_SUPABASE_URL` | Project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_…`). Safe in the browser only because every table/RPC is protected by RLS and server checks. |
+| `VITE_DATA_MODE` | `supabase` (default) or `demo` (dev only) |
+| `VITE_APP_NAME`, `VITE_APP_ENV` | Display/environment labels |
+| `VITE_IDLE_TIMEOUT_ADMIN_MINUTES` | Admin inactivity auto-logout, default **15** |
+| `VITE_IDLE_TIMEOUT_MOBILE_MINUTES` | Staff/member inactivity auto-logout, default **30** (a warning appears 60 s before) |
 
-## Supabase setup
+Never put a secret key, provider token or webhook secret in a `VITE_*` variable. Server-side values (`SUPABASE_*` secret key, `RESEND_*`, `WHATSAPP_*`, `MESSAGING_MODE`) belong in Supabase Edge Function secrets — see `.env.example`.
 
-Create an empty Supabase project, link the CLI, apply the migrations in `supabase/migrations/`, create the first owner account, and deploy the Edge Functions. See [deployment](docs/deployment.md) for the sequence and configuration. The SQL test harness requires a disposable local PostgreSQL database; it refuses to overwrite an existing database.
+## Database: single master migration
 
-## Commands
+The schema, RLS policies, RPCs, storage buckets/policies, cron jobs and default gym configuration are consolidated in **one file**:
 
-```sh
-npm run dev          # web development server
-npm run typecheck    # TypeScript check
-npm test             # unit tests
-npm run build        # production web build
-npm run test:e2e     # browser E2E tests (Playwright Chromium required)
-npm run cap:sync     # build web assets and sync native projects
-npm run cap:android  # sync and open Android Studio
-npm run cap:ios      # sync and open Xcode
+```
+supabase/migrations/20261203000000_rangade_master.sql
 ```
 
-SQL migrations and RLS checks can be run against a local Postgres installation with:
+Apply it to a new project with `supabase link` then `supabase db push` (or run it in the SQL editor of an empty project). Supabase-only parts (storage schema, `pg_cron`, `pg_net`, Vault) are guarded, so the same file also applies to plain Postgres for tests. After applying, enable `pg_cron` if it was not already enabled and re-run the cron section; jobs run in UTC: status refresh 00:05 IST, reminder scheduling 09:30 IST, dispatch every 15 minutes. First-owner bootstrap and function deployment: [docs/deployment.md](docs/deployment.md).
+
+SQL/RLS tests run on a disposable local Postgres (the script creates and drops its own database, never an existing one):
 
 ```sh
 RANGADE_TEST_DB=rangade_test_$(date +%s) bash supabase/tests/run_sql_tests.sh
 ```
 
-The script creates a new temporary database and drops only the database it created. It will not drop a pre-existing database.
+## Commands
+
+```sh
+npm run dev              # web dev server (5173)
+npm run typecheck        # TypeScript check
+npm test                 # unit tests (Vitest)
+npm run build            # production web build (apps/web/dist) incl. PWA service worker + manifest
+npm run preview          # serve the production build locally
+npm run test:e2e         # Playwright E2E in demo mode (see below)
+npm run assets:generate  # regenerate PWA, Android and iOS icons/splash from assets/
+```
+
+### End-to-end tests
+
+```sh
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+`playwright.config.ts` starts two servers automatically: the demo dev server on port 5199 (`VITE_DATA_MODE=demo`) and a production build preview on port 4199 used only for the PWA manifest/service-worker check. Set `E2E_PWA=0` to skip the build-preview server and the PWA test. Tests use role/label locators so copy changes do not break them. Coverage mapping: [docs/acceptance-tests.md](docs/acceptance-tests.md).
+
+## PWA
+
+- Manifest (`/manifest.webmanifest`), icons and service worker (`/sw.js`) are generated by `vite-plugin-pwa` in production builds only (not in `npm run dev`).
+- The service worker precaches only the static app shell (hashed JS/CSS, fonts, icons). It **never caches Supabase/API traffic** (`/rest/v1`, `/auth/v1`, `/functions/v1`, `/storage/v1`, `/realtime/v1` are network-only) and navigations fall back to `offline.html` when offline. `index.html` is not precached so new deploys are picked up.
+- Updates use a prompt ("new version available"), not silent reload.
+- The service worker is **not registered inside the Capacitor native shell**.
+- Host behind HTTPS with SPA fallback to `index.html`; do not cache private API responses at the CDN.
+
+## Android and iOS (Capacitor)
+
+```sh
+npm run build && npx cap sync           # build web assets and copy into android/ and ios/
+npm run cap:android                     # build, sync android, open Android Studio
+npm run cap:ios                         # build, sync ios, open Xcode (macOS)
+npx cap run android                     # run on a connected device/emulator
+npx cap run ios                         # run on a simulator/device
+```
+
+Set signing (Android keystore, Apple certificate/profile) in Android Studio/Xcode; never commit keystores. On native, the session is stored in secure storage, the hardware back button and safe areas are handled, and inactivity auto-logout applies. The app requests no location, camera, contacts or push permission. iOS release timing is an open owner decision (D-01).
 
 ## Documentation
 
-- [Deployment and first-owner setup](docs/deployment.md)
-- [API and authorization](docs/api.md)
-- [Database ERD](docs/erd.md)
-- [Admin guide and pending policies](docs/admin-guide.md)
-- [Backup and recovery](docs/backup-recovery.md)
+| Document | For |
+|---|---|
+| [Admin quick-start](docs/admin-guide.md) | Owner/admin setup and daily routine |
+| [Staff quick-start](docs/staff-quick-start.md) | Front-desk staff and trainers |
+| [Member onboarding](docs/member-onboarding.md) | Desk checklist + member handout |
+| [Acceptance tests](docs/acceptance-tests.md) | SOP 13 / PRD AT-01..11 / TSD 15.2 → automated and manual tests |
+| [Privacy and compliance](docs/privacy-and-compliance.md) | DPDP requests, retention, breach (not legal advice) |
+| [Monitoring and incidents](docs/monitoring-and-incidents.md) | Signals, alerts, incident response |
+| [Deployment](docs/deployment.md) | Supabase, functions, secrets, hosting |
+| [Backup and recovery](docs/backup-recovery.md) | Backups and restore drill |
+| [API](docs/api.md), [ERD](docs/erd.md) | Developers |
 
-## Business decisions still required
+## Open owner decisions
 
-Confirm the approved plan list/prices, membership freeze and grace rules, refund/cancellation policy, reminder schedule and wording, member communication consent wording, approved WhatsApp sender/template set, Resend sender domain, GST treatment with the gym’s CA, attendance shifts/late policy, retention period and iOS launch timing. Until approved, plans, tax and notification rules remain owner-configurable and live messaging remains off.
+Nothing below is decided by the app; each is a configurable setting or a launch gate. Record the decision and date before treating behaviour as fixed (PRD §12.3).
+
+| ID | Decision | Current default in the app |
+|---|---|---|
+| D-01 | iOS in first release or later phase | iOS project committed; store release not scheduled |
+| D-02 | Plan names, prices, durations, discounts | Sample plans only in demo; production starts empty |
+| D-03 | Freeze / extension / grace rules | Per-plan settings; must be approved |
+| D-04 | Reminder days, overdue cadence, stop condition | 4-day, 3-day, due date, +3 overdue, expiry, +7 rejoining (+21 off) |
+| D-05 | Channels per reminder; automatic receipt email | WhatsApp + email allowed per rule; member consent decides |
+| D-06 | WhatsApp provider, business account, templates, opt-in/out wording, charges | Disabled |
+| D-07 | Resend sender domain, from-name, reply-to | Disabled |
+| D-08 | Partial payments, refunds, reversals, disputes | Partial payments allowed; reversal/cancellation need reason |
+| D-09 | GST applicability, rate, invoice format, retention (CA) | **GST off**, no GSTIN shown |
+| D-10 | Who may view health declarations; retention; privacy-request owner | Owner + staff with explicit health permission |
+| D-11 | Shifts, late/half-day rules, weekly off, split shifts | Configurable in Settings |
+| D-12 | English-only launch; support contact/escalation | English; strings kept ready for Marathi/Hindi |
+| — | Data retention periods, privacy contact, vendor contracts | See [privacy doc](docs/privacy-and-compliance.md) |
+| — | Hosting region, backup retention, RPO/RTO, support SLA | Not yet demonstrated on a hosted project |

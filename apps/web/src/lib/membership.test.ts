@@ -28,3 +28,47 @@ describe('membership calculations', () => {
     expect(() => calculateExtension('2026-12-31', 0)).toThrow(/at least one day/);
   });
 });
+
+describe('expiry boundaries', () => {
+  const base = { startDate: '2026-11-01', endDate: '2026-11-30', graceDays: 0, expiringSoonDays: 7 };
+
+  it('is still active on the expiry date and expired the next day without grace', () => {
+    expect(deriveMembershipStatus({ ...base, today: '2026-11-30' }).status).toBe('expiring_soon');
+    expect(deriveMembershipStatus({ ...base, today: '2026-12-01' }).status).toBe('expired');
+  });
+
+  it('switches to expiring soon exactly at the configured window', () => {
+    expect(deriveMembershipStatus({ ...base, today: '2026-11-22' }).status).toBe('active');
+    expect(deriveMembershipStatus({ ...base, today: '2026-11-23' }).status).toBe('expiring_soon');
+  });
+
+  it('keeps the grace window inclusive of its last day', () => {
+    const graced = { ...base, graceDays: 3 };
+    expect(deriveMembershipStatus({ ...graced, today: '2026-12-03' })).toMatchObject({ status: 'active', inGrace: true });
+    expect(deriveMembershipStatus({ ...graced, today: '2026-12-04' }).status).toBe('expired');
+  });
+
+  it('is frozen only inside the freeze window and upcoming before the start', () => {
+    const frozen = { ...base, freezeStart: '2026-11-10', freezeEnd: '2026-11-12' };
+    expect(deriveMembershipStatus({ ...frozen, today: '2026-11-09' }).status).toBe('active');
+    expect(deriveMembershipStatus({ ...frozen, today: '2026-11-10' }).status).toBe('frozen');
+    expect(deriveMembershipStatus({ ...frozen, today: '2026-11-12' }).status).toBe('frozen');
+    expect(deriveMembershipStatus({ ...frozen, today: '2026-11-13' }).status).toBe('active');
+    expect(deriveMembershipStatus({ ...base, today: '2026-10-31' }).status).toBe('upcoming');
+  });
+
+  it('lets on-hold and cancelled override dates', () => {
+    expect(deriveMembershipStatus({ ...base, today: '2026-12-20', onHold: true }).status).toBe('on_hold');
+    expect(deriveMembershipStatus({ ...base, today: '2026-11-15', cancelled: true }).status).toBe('cancelled');
+  });
+
+  it('extends a freeze that crosses the year end and month-end extensions', () => {
+    const membership = { end_date: '2026-12-31', freeze_start: null, freeze_end: null };
+    expect(calculateFreeze(membership, { freeze_allowed: true, max_freeze_days: 30 }, '2026-12-30', '2027-01-02'))
+      .toMatchObject({ end_date: '2027-01-04', freeze_days: 4 });
+    expect(calculateExtension('2028-02-28', 1)).toBe('2028-02-29');
+    // Matches SQL membership_end_date(): (start + 1 month) - 1 day. A 31 Jan
+    // start therefore ends 27 Feb (owner to confirm month-end policy).
+    expect(computeMembershipEndDate('2026-01-31', { duration_months: 1, duration_days: null })).toBe('2026-02-27');
+  });
+});

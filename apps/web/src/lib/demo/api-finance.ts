@@ -4,15 +4,16 @@ import { addDaysToDate, financialYearFor, formatDate, gymToday } from '@/lib/dat
 import { formatInvoiceNumber, formatReceiptNumber } from '@/lib/invoice-number';
 import { calculateExtension, calculateFreeze, computeMembershipEndDate } from '@/lib/membership';
 import { computeInvoiceTotals, formatINR } from '@/lib/money';
-import { buildInvoicePdf } from '@/lib/pdf/invoice-pdf';
-import { buildReceiptPdf } from '@/lib/pdf/receipt-pdf';
 import type {
   Invoice,
+  InvoiceTotals,
   Membership,
   MembershipInput,
   MembershipPlan,
   Payment,
   PaymentInput,
+  PaymentMode,
+  PaymentTotals,
   PlanInput,
   Receipt,
 } from '@/types/domain';
@@ -267,6 +268,9 @@ export const demoMembershipsApi: AppApi['memberships'] = {
     const query = filters.search?.trim().toLowerCase() ?? '';
     let rows = [...database.memberships].sort((a, b) => b.start_date.localeCompare(a.start_date));
     if (filters.member_id) rows = rows.filter((membership) => membership.member_id === filters.member_id);
+    if (filters.plan_id) rows = rows.filter((membership) => membership.plan_id === filters.plan_id);
+    if (filters.end_date_from) rows = rows.filter((membership) => membership.end_date >= filters.end_date_from!);
+    if (filters.end_date_to) rows = rows.filter((membership) => membership.end_date <= filters.end_date_to!);
     if (filters.status && filters.status !== 'all') {
       rows = rows.filter((membership) => membership.effective_status === filters.status);
     }
@@ -391,14 +395,21 @@ export const demoMembershipsApi: AppApi['memberships'] = {
   },
 };
 
-export const demoPaymentsApi: AppApi['payments'] = {
+export const demoPaymentsApi: Omit<AppApi['payments'], 'flagDispute' | 'resolveDispute' | 'reviewQueue'> = {
   async list(filters) {
     const database = db();
     requireAdmin(database);
     const query = filters.search?.trim().toLowerCase() ?? '';
     let rows = [...database.payments].sort((a, b) => b.received_at.localeCompare(a.received_at));
     if (filters.mode && filters.mode !== 'all') rows = rows.filter((payment) => payment.mode === filters.mode);
-    if (filters.status && filters.status !== 'all') rows = rows.filter((payment) => payment.status === filters.status);
+    if (filters.status && filters.status !== 'all') {
+      rows = rows.filter((payment) => payment.status === filters.status
+        || (filters.status === 'disputed' && payment.dispute_status === 'open'));
+    }
+    const underReview = (payment: Payment) => payment.dispute_status === 'open' || payment.status === 'disputed';
+    if (filters.review_status === 'under_review') rows = rows.filter(underReview);
+    if (filters.review_status === 'clear') rows = rows.filter((payment) => !underReview(payment));
+    if (filters.member_id) rows = rows.filter((payment) => payment.member_id === filters.member_id);
     if (filters.from) rows = rows.filter((payment) => payment.received_at.slice(0, 10) >= filters.from!);
     if (filters.to) rows = rows.filter((payment) => payment.received_at.slice(0, 10) <= filters.to!);
     if (query) {
@@ -414,13 +425,26 @@ export const demoPaymentsApi: AppApi['payments'] = {
         );
       });
     }
-    return paginate(rows, filters.page ?? 1, filters.page_size ?? 20);
+    const sum = (list: Payment[]) => list.reduce((total, payment) => total + payment.amount_minor, 0);
+    const paid = rows.filter((payment) => payment.status === 'paid');
+    const byMode: Partial<Record<PaymentMode, number>> = {};
+    for (const payment of paid) byMode[payment.mode] = (byMode[payment.mode] ?? 0) + payment.amount_minor;
+    const totals: PaymentTotals = {
+      count: rows.length, sum_minor: sum(rows), paid_minor: sum(paid),
+      reversed_minor: sum(rows.filter((payment) => payment.status === 'reversed')),
+      under_review_count: rows.filter(underReview).length, by_mode: byMode,
+    };
+    return { ...paginate(rows, filters.page ?? 1, filters.page_size ?? 20), totals };
   },
 
   async record(input: PaymentInput) {
     const database = db();
     const profile = requireAdmin(database);
     assertAmount(input.amount_minor, 'Payment');
+    const allowedModes = (database.gym.settings as unknown as Record<string, unknown>).payment_modes;
+    if (Array.isArray(allowedModes) && allowedModes.length > 0 && !allowedModes.includes(input.mode)) {
+      throw new ApiError('VALIDATION', 'This payment mode is not enabled for the gym. Choose an allowed mode.');
+    }
     const membership = database.memberships.find((candidate) => candidate.id === input.membership_id);
     if (!membership) throw new ApiError('NOT_FOUND', 'Membership not found.');
     if (membership.member_id !== input.member_id) {
@@ -600,6 +624,7 @@ export const demoPaymentsApi: AppApi['payments'] = {
     const member = database.members.find((candidate) => candidate.id === payment.member_id);
     if (!member) throw new ApiError('NOT_FOUND', 'Member record not found.');
     const invoice = database.invoices.find((candidate) => candidate.id === payment.invoice_id) ?? null;
+    const { buildReceiptPdf } = await import('@/lib/pdf/receipt-pdf');
     const bytes = await buildReceiptPdf({ gym: database.gym, payment, invoice, member });
     return {
       blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }),
@@ -608,13 +633,14 @@ export const demoPaymentsApi: AppApi['payments'] = {
   },
 };
 
-export const demoInvoicesApi: AppApi['invoices'] = {
+export const demoInvoicesApi: Omit<AppApi['invoices'], 'adjustments' | 'createAdjustment' | 'adjustmentsList'> = {
   async list(filters) {
     const database = db();
     requireAdmin(database);
     const query = filters.search?.trim().toLowerCase() ?? '';
     let rows = [...database.invoices].sort((a, b) => b.invoice_date.localeCompare(a.invoice_date));
     if (filters.status && filters.status !== 'all') rows = rows.filter((invoice) => invoice.status === filters.status);
+    if (filters.member_id) rows = rows.filter((invoice) => invoice.member_id === filters.member_id);
     if (filters.from) rows = rows.filter((invoice) => invoice.invoice_date >= filters.from!);
     if (filters.to) rows = rows.filter((invoice) => invoice.invoice_date <= filters.to!);
     if (query) {
@@ -628,7 +654,18 @@ export const demoInvoicesApi: AppApi['invoices'] = {
         );
       });
     }
-    return paginate(rows, filters.page ?? 1, filters.page_size ?? 20);
+    const live = rows.filter((invoice) => invoice.status !== 'cancelled');
+    const add = (pick: (invoice: Invoice) => number) => live.reduce((total, invoice) => total + pick(invoice), 0);
+    const totals: InvoiceTotals = {
+      count: rows.length,
+      total_minor: add((invoice) => invoice.total_minor),
+      tax_minor: add((invoice) => invoice.tax_minor),
+      paid_minor: add((invoice) => invoice.amount_paid_minor),
+      balance_minor: add((invoice) => invoice.balance_minor),
+      credit_minor: add((invoice) => invoice.credit_minor ?? 0),
+      cancelled_count: rows.length - live.length,
+    };
+    return { ...paginate(rows, filters.page ?? 1, filters.page_size ?? 20), totals };
   },
 
   async get(id) {
@@ -654,6 +691,7 @@ export const demoInvoicesApi: AppApi['invoices'] = {
     if (profile.role === 'staff') throw new ApiError('FORBIDDEN', 'Staff cannot download invoices.');
     const member = database.members.find((candidate) => candidate.id === invoice.member_id);
     const payments = database.payments.filter((payment) => payment.invoice_id === invoice.id);
+    const { buildInvoicePdf } = await import('@/lib/pdf/invoice-pdf');
     const bytes = await buildInvoicePdf({ gym: database.gym, invoice, payments, memberEmail: member?.email });
     addAudit(database, 'invoice.downloaded', 'invoice', invoice.id, {
       context: { invoice_no: invoice.invoice_no, format: 'pdf' },
@@ -673,6 +711,9 @@ export const demoInvoicesApi: AppApi['invoices'] = {
     const invoice = database.invoices.find((candidate) => candidate.id === id);
     if (!invoice) throw new ApiError('NOT_FOUND', 'Invoice not found.');
     if (invoice.status !== 'finalised') throw new ApiError('CONFLICT', 'Only a finalised invoice can be cancelled.');
+    if (database.payments.some((payment) => payment.invoice_id === invoice.id && payment.status === 'paid')) {
+      throw new ApiError('CONFLICT', 'Reverse the recorded payments or issue a credit note before cancelling this invoice.');
+    }
     invoice.status = 'cancelled';
     invoice.cancelled_at = nowIso();
     invoice.cancellation_reason = reason.trim();

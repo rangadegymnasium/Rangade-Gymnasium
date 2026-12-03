@@ -1,142 +1,287 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { Download, UserPlus } from 'lucide-react';
 import { api } from '@/lib/api/client';
+import { useAuth } from '@/app/auth-context';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatINR } from '@/lib/money';
-import { formatDate } from '@/lib/dates';
-import { PageTitle, Card, Button, Input, Label, Empty } from '@/components/ui';
-import { Plus } from 'lucide-react';
+import { formatDate, relativeDaysLabel } from '@/lib/dates';
+import { displayPhone } from '@/lib/phone';
+import { userMessageForError } from '@/lib/api/errors';
+import {
+  Avatar,
+  Button,
+  DataTable,
+  DateInput,
+  FilterBar,
+  ListItem,
+  PageHeader,
+  Select,
+  StatusChip,
+  buttonStyles,
+  toast,
+  type DataTableColumn,
+  type SortState,
+} from '@/components/ui';
+import type { MemberFilters, MemberListItem, MemberStatus } from '@/types/domain';
+import { MEMBERSHIP_STATE_OPTIONS, MEMBER_STATUS_OPTIONS, downloadText } from './members/shared';
+
+const PAGE_SIZE = 25;
+type ServerSort = NonNullable<MemberFilters['sort']>;
+type MembershipState = NonNullable<MemberFilters['membership_state']>;
+
+const SORT_BY_COLUMN: Record<string, ServerSort> = { name: 'name', expiry: 'expiry', outstanding: 'outstanding', joined: 'newest' };
+const COLUMN_BY_SORT: Record<ServerSort, SortState> = {
+  name: { id: 'name', direction: 'asc' },
+  expiry: { id: 'expiry', direction: 'asc' },
+  outstanding: { id: 'outstanding', direction: 'desc' },
+  newest: { id: 'joined', direction: 'desc' },
+};
+
+const FILTER_KEYS = ['status', 'plan', 'membership', 'has_outstanding', 'joined_from', 'joined_to', 'expiry_from', 'expiry_to'] as const;
+
+const BALANCE_OPTIONS = [
+  { value: '1', label: 'With a balance due' },
+  { value: '0', label: 'No balance due' },
+];
+
+/** Reads `?has_outstanding=1|0` (dashboard tiles); `?dues=1` is accepted as an older alias. */
+function parseHasOutstanding(params: URLSearchParams): boolean | undefined {
+  const raw = params.get('has_outstanding') ?? params.get('dues');
+  if (raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  return undefined;
+}
+
+function isMemberStatus(value: string | null): value is MemberStatus {
+  return MEMBER_STATUS_OPTIONS.some((o) => o.value === value);
+}
+function isMembershipState(value: string | null): value is MembershipState {
+  return MEMBERSHIP_STATE_OPTIONS.some((o) => o.value === value);
+}
+function isSort(value: string | null): value is ServerSort {
+  return value === 'name' || value === 'expiry' || value === 'outstanding' || value === 'newest';
+}
 
 export default function AdminMembers() {
-  const qc = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({
-    full_name: '',
-    phone: '',
-    email: '',
-    date_of_birth: '',
-    address: '',
-    emergency_contact_name: '',
-    emergency_contact_phone: '',
-    preferred_channel: 'whatsapp' as const,
-    joined_on: new Date().toISOString().slice(0, 10),
-    create_login: false,
-    whatsapp_enabled: false,
-    email_enabled: false,
-    service_updates: false,
-    payment_reminders: false,
-    rejoining_marketing: false,
-  });
+  const { user } = useAuth();
+  const canExport = Boolean(user?.permissions.export_reports);
+  const [params, setParams] = useSearchParams();
 
-  const { data } = useQuery({
-    queryKey: ['members', search],
-    queryFn: () => api.members.list({ search, page_size: 50 }),
-  });
+  // The admin top bar navigates to ?q=; keep the box in local state and debounce into the URL.
+  const urlQuery = params.get('q') ?? '';
+  const [search, setSearch] = useState(urlQuery);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  useEffect(() => setSearch(urlQuery), [urlQuery]);
+  useEffect(() => {
+    if (debouncedSearch === urlQuery) return;
+    update({ q: debouncedSearch || null });
+  }, [debouncedSearch]);
 
-  const create = useMutation({
-    mutationFn: () => api.members.create({
-      full_name: form.full_name,
-      phone: form.phone,
-      email: form.email || undefined,
-      date_of_birth: form.date_of_birth || undefined,
-      address: form.address || undefined,
-      emergency_contact_name: form.emergency_contact_name,
-      emergency_contact_phone: form.emergency_contact_phone,
-      preferred_channel: form.preferred_channel,
-      joined_on: form.joined_on,
-      create_login: form.create_login,
-      whatsapp_enabled: form.whatsapp_enabled,
-      email_enabled: form.email_enabled,
-      service_updates: form.service_updates,
-      payment_reminders: form.payment_reminders,
-      rejoining_marketing: form.rejoining_marketing,
+  const statusParam = params.get('status');
+  const membershipParam = params.get('membership');
+  const sortParam = params.get('sort');
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const hasOutstanding = parseHasOutstanding(params);
+
+  const filters: MemberFilters = useMemo(
+    () => ({
+      search: urlQuery.trim() || undefined,
+      status: isMemberStatus(statusParam) ? statusParam : 'all',
+      plan_id: params.get('plan') || undefined,
+      membership_state: isMembershipState(membershipParam) ? membershipParam : undefined,
+      joined_from: params.get('joined_from') || undefined,
+      joined_to: params.get('joined_to') || undefined,
+      expiry_from: params.get('expiry_from') || undefined,
+      expiry_to: params.get('expiry_to') || undefined,
+      has_outstanding: hasOutstanding,
+      sort: isSort(sortParam) ? sortParam : 'newest',
+      page,
+      page_size: PAGE_SIZE,
     }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['members'] });
-      setShowCreate(false);
-    },
+    [urlQuery, statusParam, membershipParam, sortParam, page, hasOutstanding, params],
+  );
+
+  const members = useQuery({
+    queryKey: ['members', filters],
+    queryFn: () => api.members.list(filters),
+    placeholderData: keepPreviousData,
   });
+  const plans = useQuery({ queryKey: ['plans', { includeInactive: true }], queryFn: () => api.plans.list(true) });
+
+  function update(next: Record<string, string | null>, resetPage = true) {
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(next)) {
+          if (value) out.set(key, value);
+          else out.delete(key);
+        }
+        if (resetPage && !('page' in next)) out.delete('page');
+        return out;
+      },
+      { replace: true },
+    );
+  }
+
+  const activeCount = FILTER_KEYS.filter((k) => params.get(k)).length + (params.get('dues') && !params.get('has_outstanding') ? 1 : 0) + (urlQuery ? 1 : 0);
+  function clearAll() {
+    setSearch('');
+    setParams(new URLSearchParams(sortParam ? { sort: sortParam } : {}), { replace: true });
+  }
+
+  const exportCsv = useMutation({
+    mutationFn: () =>
+      api.reports.exportCsv('member_register', {
+        status: filters.status !== 'all' ? filters.status : undefined,
+        plan_id: filters.plan_id,
+        from: filters.joined_from,
+        to: filters.joined_to,
+      }),
+    onSuccess: (file) => {
+      downloadText(file.content, file.filename);
+      toast.success('Member register exported', { description: 'The export has been recorded in the audit log.' });
+    },
+    onError: (error) => toast.error('Couldn’t export the member register', { description: userMessageForError(error) }),
+  });
+
+  const columns: DataTableColumn<MemberListItem>[] = [
+    {
+      id: 'name',
+      header: 'Member',
+      sortable: true,
+      cell: (r) => (
+        <div className="flex items-center gap-3">
+          <Avatar name={r.full_name} size="sm" />
+          <div className="min-w-0">
+            <Link to={`/admin/members/${r.id}`} className="block truncate font-semibold text-fg hover:underline" onClick={(e) => e.stopPropagation()}>
+              {r.full_name}
+            </Link>
+            <div className="text-xs tabular text-muted">{r.member_code}</div>
+          </div>
+        </div>
+      ),
+    },
+    { id: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (r) => <span className="tabular whitespace-nowrap">{displayPhone(r.phone)}</span> },
+    { id: 'plan', header: 'Plan', hideBelow: 'md', cell: (r) => r.plan_name ?? <span className="text-muted">No plan</span> },
+    { id: 'status', header: 'Status', cell: (r) => <StatusChip status={r.status} kind="member" /> },
+    { id: 'joined', header: 'Joined', sortable: true, hideBelow: 'xl', cell: (r) => <span className="tabular whitespace-nowrap">{formatDate(r.joined_on)}</span> },
+    {
+      id: 'expiry',
+      header: 'Expiry',
+      sortable: true,
+      hideBelow: 'md',
+      cell: (r) =>
+        r.membership_end_date ? (
+          <div className="whitespace-nowrap">
+            <div className="tabular">{formatDate(r.membership_end_date)}</div>
+            <div className={`text-xs tabular ${r.days_remaining !== null && r.days_remaining < 0 ? 'text-danger-fg' : r.days_remaining !== null && r.days_remaining <= 7 ? 'text-warn-fg' : 'text-muted'}`}>
+              {relativeDaysLabel(r.days_remaining)}
+            </div>
+          </div>
+        ) : (
+          <span className="text-muted">—</span>
+        ),
+    },
+    {
+      id: 'outstanding',
+      header: 'Outstanding',
+      sortable: true,
+      numeric: true,
+      cell: (r) => <span className={r.outstanding_minor > 0 ? 'font-semibold text-danger-fg' : 'text-muted'}>{formatINR(r.outstanding_minor)}</span>,
+    },
+  ];
+
+  const sort = COLUMN_BY_SORT[filters.sort ?? 'newest'];
+  function onSortChange(next: SortState | null) {
+    // The server sorts in one fixed direction per key; clicking the active column returns to "newest first".
+    const key = next && next.id !== sort.id ? SORT_BY_COLUMN[next.id] : undefined;
+    update({ sort: key && key !== 'newest' ? key : null });
+  }
+
+  const planOptions = (plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : `${p.name} (inactive)` }));
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <PageTitle title="Members" subtitle="Register and manage members" />
-        <Button onClick={() => setShowCreate(true)}><Plus size={16} /> New member</Button>
-      </div>
+      <PageHeader
+        title="Members"
+        description="Search, filter and manage the member register."
+        actions={
+          <>
+            {canExport && (
+              <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={exportCsv.isPending} loadingText="Exporting…" onClick={() => exportCsv.mutate()}>
+                Export CSV
+              </Button>
+            )}
+            <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>
+              <UserPlus aria-hidden className="size-4" /> Register member
+            </Link>
+          </>
+        }
+      />
 
-      <Card className="mb-4">
-        <Input placeholder="Search by name, mobile or member ID" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </Card>
+      <FilterBar
+        search={{ value: search, onChange: setSearch, placeholder: 'Name, mobile or member ID', label: 'Search members' }}
+        activeCount={activeCount}
+        onClear={clearAll}
+      >
+        <Select aria-label="Member status" value={filters.status === 'all' ? '' : filters.status} onChange={(e) => update({ status: e.target.value || null })} placeholder="All statuses" options={MEMBER_STATUS_OPTIONS} className="sm:w-44" />
+        <Select aria-label="Membership" value={filters.membership_state ?? ''} onChange={(e) => update({ membership: e.target.value || null })} placeholder="Any membership" options={[...MEMBERSHIP_STATE_OPTIONS]} className="sm:w-56" />
+        <Select aria-label="Balance" value={hasOutstanding === undefined ? '' : hasOutstanding ? '1' : '0'} onChange={(e) => update({ has_outstanding: e.target.value || null, dues: null })} placeholder="Any balance" options={BALANCE_OPTIONS} className="sm:w-48" />
+        <Select aria-label="Plan" value={filters.plan_id ?? ''} onChange={(e) => update({ plan: e.target.value || null })} placeholder={plans.isPending ? 'Loading plans…' : 'All plans'} options={planOptions} className="sm:w-48" />
+        <fieldset className="flex items-end gap-2">
+          <legend className="mb-1 text-xs font-medium text-muted">Joined between</legend>
+          <DateInput aria-label="Joined from" value={filters.joined_from ?? ''} onChange={(e) => update({ joined_from: e.target.value || null })} className="sm:w-40" />
+          <DateInput aria-label="Joined to" value={filters.joined_to ?? ''} min={filters.joined_from} onChange={(e) => update({ joined_to: e.target.value || null })} className="sm:w-40" />
+        </fieldset>
+        <fieldset className="flex items-end gap-2">
+          <legend className="mb-1 text-xs font-medium text-muted">Expiring between</legend>
+          <DateInput aria-label="Expiry from" value={filters.expiry_from ?? ''} onChange={(e) => update({ expiry_from: e.target.value || null })} className="sm:w-40" />
+          <DateInput aria-label="Expiry to" value={filters.expiry_to ?? ''} min={filters.expiry_from} onChange={(e) => update({ expiry_to: e.target.value || null })} className="sm:w-40" />
+        </fieldset>
+      </FilterBar>
 
-      <Card>
-        {!data?.rows?.length ? <Empty message="No members found." /> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-adminline text-left text-xs text-adminmuted">
-                  <th className="py-2">Member</th>
-                  <th className="py-2">Phone</th>
-                  <th className="py-2">Plan</th>
-                  <th className="py-2">Status</th>
-                  <th className="py-2">Ends</th>
-                  <th className="py-2 text-right">Outstanding</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((m) => (
-                  <tr key={m.id} className="border-b border-adminline/60">
-                    <td className="py-2">
-                      <Link to={`/admin/members/${m.id}`} className="font-medium text-adminink hover:underline">{m.full_name}</Link>
-                      <div className="text-xs text-adminmuted">{m.member_code}</div>
-                    </td>
-                    <td className="py-2">{m.phone}</td>
-                    <td className="py-2">{m.plan_name ?? '—'}</td>
-                    <td className="py-2">{m.status}</td>
-                    <td className="py-2">{formatDate(m.membership_end_date)}</td>
-                    <td className="py-2 text-right">{formatINR(m.outstanding_minor)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <p className="sr-only" aria-live="polite">
+        {members.data ? `${members.data.total} members found` : ''}
+      </p>
+
+      <DataTable
+        caption="Member register"
+        columns={columns}
+        rows={members.data?.rows}
+        getRowId={(r) => r.id}
+        loading={members.isPending}
+        error={members.error}
+        onRetry={() => void members.refetch()}
+        sort={sort}
+        onSortChange={onSortChange}
+        pagination={{ page, pageSize: PAGE_SIZE, total: members.data?.total ?? 0, onPageChange: (p) => update({ page: p > 1 ? String(p) : null }, false) }}
+        rowHref={(r) => `/admin/members/${r.id}`}
+        emptyTitle={activeCount > 0 ? 'No members match these filters' : 'No members registered yet'}
+        emptyDescription={activeCount > 0 ? 'Try a different search or clear the filters.' : 'Register the first member to start the register.'}
+        emptyAction={
+          activeCount > 0 ? (
+            <Button variant="secondary" onClick={clearAll}>Clear filters</Button>
+          ) : (
+            <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>Register member</Link>
+          )
+        }
+        renderMobileRow={(r) => (
+          <ListItem
+            to={`/admin/members/${r.id}`}
+            leading={<Avatar name={r.full_name} size="sm" />}
+            title={r.full_name}
+            subtitle={<span className="tabular">{r.member_code} · {r.plan_name ?? 'No plan'}{r.membership_end_date ? ` · ends ${formatDate(r.membership_end_date)}` : ''}</span>}
+            trailing={
+              <span className="flex flex-col items-end gap-1">
+                <StatusChip status={r.status} kind="member" />
+                {r.outstanding_minor > 0 && <span className="text-xs font-semibold tabular text-danger-fg">{formatINR(r.outstanding_minor)}</span>}
+              </span>
+            }
+          />
         )}
-      </Card>
-
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6">
-            <h2 className="mb-4 font-display text-xl font-bold">New member</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label htmlFor="member-full-name">Full name</Label><Input id="member-full-name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></div>
-              <div><Label htmlFor="member-phone">Phone</Label><Input id="member-phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-              <div><Label htmlFor="member-email">Email</Label><Input id="member-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-              <div><Label htmlFor="member-joined-on">Joined on</Label><Input id="member-joined-on" type="date" value={form.joined_on} onChange={(e) => setForm({ ...form, joined_on: e.target.value })} /></div>
-              <div><Label htmlFor="member-date-of-birth">Date of birth (optional)</Label><Input id="member-date-of-birth" type="date" value={form.date_of_birth} onChange={(e) => setForm({ ...form, date_of_birth: e.target.value })} /></div>
-              <div><Label htmlFor="member-address">Address (optional)</Label><Input id="member-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
-              <div><Label htmlFor="member-emergency-contact">Emergency contact</Label><Input id="member-emergency-contact" value={form.emergency_contact_name} onChange={(e) => setForm({ ...form, emergency_contact_name: e.target.value })} /></div>
-              <div><Label htmlFor="member-emergency-phone">Emergency phone</Label><Input id="member-emergency-phone" value={form.emergency_contact_phone} onChange={(e) => setForm({ ...form, emergency_contact_phone: e.target.value })} /></div>
-            </div>
-            <section className="mt-4 rounded-lg border border-adminline p-3" aria-labelledby="member-consent-heading">
-              <h3 id="member-consent-heading" className="mb-2 text-sm font-semibold">Optional communication consent</h3>
-              <p className="mb-3 text-xs text-adminmuted">Leave unchecked unless the member has clearly agreed. These choices can be changed later.</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex items-start gap-2 text-sm"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.whatsapp_enabled} onChange={(e) => setForm({ ...form, whatsapp_enabled: e.target.checked })} />WhatsApp messages</label>
-                <label className="flex items-start gap-2 text-sm"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.email_enabled} onChange={(e) => setForm({ ...form, email_enabled: e.target.checked })} />Email messages</label>
-                <label className="flex items-start gap-2 text-sm"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.service_updates} onChange={(e) => setForm({ ...form, service_updates: e.target.checked })} />Service updates and receipts</label>
-                <label className="flex items-start gap-2 text-sm"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.payment_reminders} onChange={(e) => setForm({ ...form, payment_reminders: e.target.checked })} />Payment reminders</label>
-                <label className="flex items-start gap-2 text-sm sm:col-span-2"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.rejoining_marketing} onChange={(e) => setForm({ ...form, rejoining_marketing: e.target.checked })} />Optional rejoining and promotional messages</label>
-              </div>
-            </section>
-            <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-0.5 h-4 w-4 shrink-0" type="checkbox" checked={form.create_login} disabled={!form.email.trim()} onChange={(e) => setForm({ ...form, create_login: e.target.checked })} />Create a member portal login and send an activation email</label>
-            {create.isError && <div className="mt-3 text-sm text-danger">{(create.error as Error).message}</div>}
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
-              <Button onClick={() => create.mutate()} disabled={create.isPending}>Create</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      />
     </div>
   );
 }

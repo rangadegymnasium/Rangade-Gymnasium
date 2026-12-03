@@ -2,7 +2,6 @@ import { ApiError } from '@/lib/api/errors';
 import type { AppApi, ReportFilters } from '@/lib/api/types';
 import { formatDate, gymToday, monthKey } from '@/lib/dates';
 import { formatINRPlain } from '@/lib/money';
-import { buildReportPdf } from '@/lib/pdf/report-pdf';
 import type {
   Member,
   Membership,
@@ -428,34 +427,84 @@ function buildReport(database: DemoDb, type: ReportType, filters: ReportFilters)
     }
 
     case 'refunds_adjustments': {
-      const rows = database.payments
+      const adjustmentRows = database.adjustments.map((adjustment) => ({
+        document_no: adjustment.adjustment_no ?? `${adjustment.invoice_no ?? ''} (cancelled)`,
+        kind: adjustment.adjustment_type === 'credit_note' ? 'Credit note' : adjustment.adjustment_type === 'debit_note' ? 'Debit note' : 'Cancellation',
+        invoice_no: adjustment.invoice_no ?? null,
+        member_name: adjustment.member_name ?? null,
+        amount_minor: adjustment.amount_minor,
+        occurred_at: adjustment.created_at,
+        reason: adjustment.reason,
+        actor: adjustment.created_by_name ?? null,
+        reduces: adjustment.adjustment_type === 'debit_note' ? 0 : adjustment.amount_minor,
+      }));
+      const reversalRows = database.payments
         .filter((payment) => payment.status === 'reversed')
-        .filter((payment) => inRange(payment.reversed_at ?? payment.received_at, filters))
-        .sort((a, b) => (b.reversed_at ?? '').localeCompare(a.reversed_at ?? ''))
+        .map((payment) => ({
+          document_no: payment.receipt_no,
+          kind: 'Payment reversal',
+          invoice_no: database.invoices.find((invoice) => invoice.id === payment.invoice_id)?.invoice_no ?? null,
+          member_name: payment.member_name ?? null,
+          amount_minor: payment.amount_minor,
+          occurred_at: payment.reversed_at ?? payment.received_at,
+          reason: payment.reversal_reason,
+          actor: null,
+          reduces: payment.amount_minor,
+        }));
+      const combined = [...adjustmentRows, ...reversalRows]
+        .filter((row) => inRange(row.occurred_at, filters))
+        .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+      const reduced = combined.reduce((total, row) => total + row.reduces, 0);
+      return {
+        title: 'Refunds & adjustments',
+        columns: [
+          textColumn('document_no', 'Document'),
+          textColumn('kind', 'Type'),
+          textColumn('invoice_no', 'Invoice'),
+          textColumn('member_name', 'Member'),
+          moneyColumn('amount_minor', 'Amount'),
+          { key: 'occurred_at', label: 'Date', format: 'datetime' },
+          textColumn('reason', 'Reason'),
+          textColumn('actor', 'By'),
+        ],
+        rows: combined.map(({ reduces: _reduces, ...row }) => row),
+        totals: [
+          { label: 'Entries', value: String(combined.length) },
+          { label: 'Value credited / reversed', value: formatINRPlain(reduced) },
+        ],
+        generated_at: nowIso(),
+      };
+    }
+    case 'payment_disputes': {
+      const rows = database.payments
+        .filter((payment) => payment.dispute_status || payment.status === 'disputed')
+        .filter((payment) => inRange(payment.dispute_flagged_at ?? payment.received_at, filters))
         .map((payment) => ({
           receipt_no: payment.receipt_no,
           member_name: payment.member_name ?? null,
           amount_minor: payment.amount_minor,
-          received_on: payment.received_at,
-          reversed_at: payment.reversed_at,
-          reason: payment.reversal_reason,
-          recorded_by: payment.recorded_by_name ?? null,
+          flagged_at: payment.dispute_flagged_at ?? null,
+          reason: payment.dispute_reason ?? null,
+          dispute_status: payment.dispute_status ?? 'open',
+          resolved_at: payment.dispute_resolved_at ?? null,
+          resolution_note: payment.dispute_resolution_note ?? null,
         }));
       return {
-        title: 'Refunds & adjustments',
+        title: 'Payment disputes',
         columns: [
           textColumn('receipt_no', 'Receipt'),
           textColumn('member_name', 'Member'),
           moneyColumn('amount_minor', 'Amount'),
-          { key: 'received_on', label: 'Originally received', format: 'datetime' },
-          { key: 'reversed_at', label: 'Reversed', format: 'datetime' },
+          { key: 'flagged_at', label: 'Flagged', format: 'datetime' },
           textColumn('reason', 'Reason'),
-          textColumn('recorded_by', 'Recorded by'),
+          { key: 'dispute_status', label: 'Status', format: 'status' },
+          { key: 'resolved_at', label: 'Resolved', format: 'datetime' },
+          textColumn('resolution_note', 'Resolution'),
         ],
         rows,
         totals: [
-          { label: 'Reversals', value: String(rows.length) },
-          { label: 'Value reversed', value: formatINRPlain(rows.reduce((total, row) => total + Number(row.amount_minor ?? 0), 0)) },
+          { label: 'Disputes', value: String(rows.length) },
+          { label: 'Open', value: String(rows.filter((row) => row.dispute_status === 'open').length) },
         ],
         generated_at: nowIso(),
       };
@@ -631,6 +680,7 @@ export const demoReportsApi: AppApi['reports'] = {
     const profile = requireAdmin(database);
     const report = buildReport(database, type, filters);
     if (report.columns.length === 0) throw new ApiError('VALIDATION', 'This report has no columns to export.');
+    const { buildReportPdf } = await import('@/lib/pdf/report-pdf');
     const bytes = await buildReportPdf(report);
     database.audit.unshift({
       id: crypto.randomUUID(),

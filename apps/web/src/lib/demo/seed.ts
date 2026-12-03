@@ -7,9 +7,14 @@ import type {
   AuditLog,
   ConsentRecord,
   Gym,
+  HealthAccessLogEntry,
   HealthDeclaration,
   Invoice,
+  InvoiceAdjustment,
   Member,
+  MemberNote,
+  PrivacyRequest,
+  SecurityEvent,
   Membership,
   MembershipPlan,
   NotificationAttempt,
@@ -211,6 +216,34 @@ export function buildDemoSeed(): DemoDb {
       account_status: 'active',
       member_id: null,
       staff_id: uuid(302),
+      // Trainer authorised to read health declarations (DSD 13.1).
+      permissions: { health_access: true },
+    },
+    {
+      id: uuid(1006),
+      gym_id: GYM_ID,
+      email: 'admin2@rangadegym.in',
+      password: 'Admin@123',
+      display_name: 'Accounts Admin',
+      phone: '+919822012346',
+      role: 'admin',
+      account_status: 'active',
+      member_id: null,
+      staff_id: null,
+      // Restricted admin: full finance, no health access.
+      permissions: { health_access: false },
+    },
+    {
+      id: uuid(1007),
+      gym_id: GYM_ID,
+      email: 'mahesh@rangadegym.in',
+      password: 'Staff@123',
+      display_name: 'Mahesh Gore',
+      phone: '+919823011166',
+      role: 'staff',
+      account_status: 'suspended',
+      member_id: null,
+      staff_id: uuid(304),
     },
     {
       id: uuid(1005),
@@ -281,6 +314,20 @@ export function buildDemoSeed(): DemoDb {
       account_status: 'active',
       created_at: at(date(-120), '09:00'),
     },
+    {
+      id: uuid(304),
+      gym_id: GYM_ID,
+      user_id: uuid(1007),
+      staff_code: 'RG-ST-0004',
+      full_name: 'Mahesh Gore',
+      phone: '+919823011166',
+      email: 'mahesh@rangadegym.in',
+      designation: 'Floor Trainer',
+      joining_date: date(-90),
+      employment_status: 'suspended',
+      account_status: 'suspended',
+      created_at: at(date(-90), '09:00'),
+    },
   ];
 
   const memberSeed: Array<{
@@ -337,6 +384,22 @@ export function buildDemoSeed(): DemoDb {
     created_at: at(date(seed.joinedOffset), '10:30'),
     updated_at: at(date(seed.joinedOffset), '10:30'),
   }));
+  // Duplicate-mobile persona: an enquiry that reuses Aarav's number (family
+  // phone), left for the admin to review or merge.
+  members.push({
+    ...members[0]!,
+    id: uuid(2021),
+    member_code: `RG-${Number(date(-3).slice(0, 4))}-0021`,
+    auth_user_id: null,
+    full_name: 'Aarav D. (enquiry)',
+    email: null,
+    date_of_birth: null,
+    joined_on: date(-3),
+    status: 'enquiry',
+    notes: 'Walk-in enquiry using the same mobile number as RG member Aarav Deshmukh.',
+    created_at: at(date(-3), '17:20'),
+    updated_at: at(date(-3), '17:20'),
+  });
 
   const invoiceCounters: Record<string, number> = {};
   const receiptCounters: Record<string, number> = {};
@@ -436,7 +499,12 @@ export function buildDemoSeed(): DemoDb {
         amount_minor: paid,
         mode: options.mode ?? 'upi',
         reference: options.mode === 'cash' ? null : `TXN${String(880000 + sequence)}`,
-        status: options.disputed ? 'disputed' : 'paid',
+        status: 'paid',
+        dispute_status: options.disputed ? 'open' : null,
+        dispute_reason: options.disputed ? 'Member says the UPI debit was reversed by the bank.' : null,
+        dispute_flagged_at: options.disputed ? at(date(-3), '11:00') : null,
+        dispute_resolved_at: null,
+        dispute_resolution_note: null,
         received_at: at(receiptDate, '12:15'),
         notes: options.disputed ? 'Member has raised a query with the bank.' : null,
         recorded_by: uuid(1001),
@@ -460,10 +528,6 @@ export function buildDemoSeed(): DemoDb {
         member_name: member.full_name,
         pdf_path: null,
       });
-      if (options.disputed) {
-        invoice.amount_paid_minor = 0;
-        invoice.balance_minor = totals.totalMinor;
-      }
     }
 
     invoices.push(invoice);
@@ -493,8 +557,8 @@ export function buildDemoSeed(): DemoDb {
       member_name: member.full_name,
       member_code: member.member_code,
       invoice,
-      paid_minor: options.disputed ? 0 : paid,
-      outstanding_minor: options.disputed ? totals.totalMinor : balance,
+      paid_minor: paid,
+      outstanding_minor: balance,
       days_remaining: null,
       effective_status: status,
     };
@@ -521,6 +585,11 @@ export function buildDemoSeed(): DemoDb {
   seedMembership({ memberIndex: 17, planIndex: 0, startOffset: -15, mode: 'upi' }, 17);
   seedMembership({ memberIndex: 18, planIndex: 0, startOffset: -5, mode: 'cash' }, 18);
   seedMembership({ memberIndex: 19, planIndex: 1, startOffset: -2, mode: 'upi' }, 19);
+  // Earlier cycles (appended last so notification fixtures keep their indexes):
+  // members with more than one membership on record.
+  seedMembership({ memberIndex: 0, planIndex: 0, startOffset: -56, mode: 'upi' }, 20);
+  seedMembership({ memberIndex: 1, planIndex: 1, startOffset: -171, mode: 'cash' }, 21);
+  seedMembership({ memberIndex: 4, planIndex: 2, startOffset: -390, mode: 'bank_transfer' }, 22);
 
   // Member 12 remains an enquiry; member 15 is cancelled.
   members[11]!.status = 'enquiry';
@@ -544,6 +613,10 @@ export function buildDemoSeed(): DemoDb {
       submitted_at: at(date(-180), '11:10'),
       submitted_by: uuid(1004),
       is_current: true,
+      // Owner-review persona: flagged at submission, still awaiting the owner.
+      requires_owner_review: true,
+      flag_reason: 'Declaration mentions an injury, limitation or ongoing condition.',
+      flagged_at: at(date(-180), '11:10'),
     },
     {
       id: uuid(9002),
@@ -608,6 +681,15 @@ export function buildDemoSeed(): DemoDb {
     paused_until: index === 9 ? date(7) : null,
     pause_reason: index === 9 ? 'Member is travelling; reminders paused by admin.' : null,
   }));
+  // Opted-out persona: Omkar Wagh withdrew all messaging consent.
+  const optedOut = preferences[16];
+  if (optedOut) {
+    optedOut.whatsapp_enabled = false;
+    optedOut.email_enabled = false;
+    optedOut.service_updates = false;
+    optedOut.payment_reminders = false;
+    optedOut.rejoining_marketing = false;
+  }
   const consentRecords: ConsentRecord[] = preferences.flatMap((pref, index) => {
     const entries = [
       ['notification_channel', 'whatsapp', pref.whatsapp_enabled],
@@ -671,11 +753,14 @@ export function buildDemoSeed(): DemoDb {
         gymId: GYM_ID,
         memberId: member.id,
         membershipId: membership.id,
-        cycleKey,
+        cycleStart: membership.start_date,
         trigger: input.category,
+        anchor: membership.end_date,
         channel: input.channel,
         templateVersion: 1,
       }),
+      anchor_kind: 'expiry',
+      anchor_date: membership.end_date,
       created_at: at(date(input.offset - 1), '22:00'),
     };
     outbox.push(item);
@@ -957,8 +1042,80 @@ export function buildDemoSeed(): DemoDb {
     },
   ];
 
+  // Credit note on Sneha Joshi's pending invoice (goodwill for a closed week).
+  const creditInvoice = invoices.find((invoice) => invoice.member_id === members[3]!.id && invoice.status === 'finalised');
+  const creditFy = financialYearFor(date(-6));
+  const adjustments: InvoiceAdjustment[] = creditInvoice
+    ? [{
+        id: uuid(9801),
+        gym_id: GYM_ID,
+        invoice_id: creditInvoice.id,
+        invoice_no: creditInvoice.invoice_no,
+        member_id: creditInvoice.member_id,
+        member_name: members[3]!.full_name,
+        member_code: members[3]!.member_code,
+        adjustment_type: 'credit_note',
+        adjustment_no: `RG/CN/${creditFy}/00001`,
+        amount_minor: 25_000,
+        reason: 'Gym closed for 5 days for floor repairs; pro-rata credit approved by owner.',
+        balance_before_minor: creditInvoice.total_minor,
+        balance_after_minor: creditInvoice.total_minor - 25_000,
+        created_by: uuid(1001),
+        created_by_name: 'Rangade Owner',
+        created_at: at(date(-6), '12:00'),
+      }]
+    : [];
+
+  const memberNotes: MemberNote[] = [
+    {
+      id: uuid(9811), gym_id: GYM_ID, member_id: members[0]!.id, category: 'front_desk',
+      body: 'Prefers the 6:30 pm batch. Locker 14 assigned.', created_by: uuid(1005), created_by_name: 'Ganesh Shinde',
+      created_at: at(date(-20), '18:40'), archived_at: null, archived_by: null, archive_reason: null,
+    },
+    {
+      id: uuid(9812), gym_id: GYM_ID, member_id: members[2]!.id, category: 'follow_up',
+      body: 'Asked about the quarterly plan price for renewal; call back next week.', created_by: uuid(1002), created_by_name: 'Suresh Kadam',
+      created_at: at(date(-4), '10:15'), archived_at: null, archived_by: null, archive_reason: null,
+    },
+  ];
+
+  const privacyRequests: PrivacyRequest[] = [
+    {
+      id: uuid(9821), gym_id: GYM_ID, member_id: members[2]!.id, member_name: members[2]!.full_name,
+      member_code: members[2]!.member_code, request_type: 'correction',
+      details: 'Please update my emergency contact phone number; the old one is no longer in use.',
+      status: 'open', source: 'member_portal', submitted_at: at(date(-2), '21:05'), due_by: date(28),
+      resolved_at: null, resolved_by_name: null, resolution_note: null,
+    },
+  ];
+
+  const healthAccessLog: HealthAccessLogEntry[] = [
+    {
+      id: uuid(9831), member_id: members[0]!.id, member_name: members[0]!.full_name, member_code: members[0]!.member_code,
+      accessed_by: uuid(1001), accessed_by_name: 'Rangade Owner', actor_role: 'admin', access_kind: 'profile_view',
+      accessed_at: at(date(-120), '18:45'),
+    },
+    {
+      id: uuid(9832), member_id: members[0]!.id, member_name: members[0]!.full_name, member_code: members[0]!.member_code,
+      accessed_by: uuid(1003), accessed_by_name: 'Nikita Pawar', actor_role: 'staff', access_kind: 'history_view',
+      accessed_at: at(date(-5), '07:30'),
+    },
+  ];
+
+  const securityEvents: SecurityEvent[] = [
+    {
+      id: uuid(9841), event_type: 'login_failed', user_id: uuid(1007), display_name: 'Mahesh Gore',
+      email: 'mahesh@rangadegym.in', reason: 'invalid_credentials', context: null, created_at: at(date(-1), '06:42'),
+    },
+    {
+      id: uuid(9842), event_type: 'account_status_changed', user_id: uuid(1007), display_name: 'Mahesh Gore',
+      email: 'mahesh@rangadegym.in', reason: null, context: { old_status: 'active', new_status: 'suspended' },
+      created_at: at(date(-2), '20:10'),
+    },
+  ];
+
   const db: DemoDb = {
-    version: 1,
+    version: 2,
     seeded_on: today,
     gym,
     profiles,
@@ -985,8 +1142,24 @@ export function buildDemoSeed(): DemoDb {
       member_sequence: members.length,
       invoice: invoiceCounters,
       receipt: receiptCounters,
+      credit_note: adjustments.length ? { [creditFy]: 1 } : {},
+      debit_note: {},
     },
     session_email: null,
+    adjustments,
+    member_notes: memberNotes,
+    privacy_requests: privacyRequests,
+    health_access_log: healthAccessLog,
+    security_events: securityEvents,
+    attendance_settings: {
+      shift_start: '06:00',
+      late_after: gym.settings.attendance_late_after,
+      split_shifts_enabled: gym.settings.split_shifts_enabled,
+      second_shift_start: '16:00',
+      second_shift_late_after: '16:15',
+      half_day_hours: gym.settings.attendance_half_day_hours,
+      weekly_off_day: gym.settings.weekly_off_day,
+    },
   };
 
   refreshDerived(db);
@@ -997,13 +1170,25 @@ export function refreshDerived(db: DemoDb): void {
   const today = gymToday();
   const expiringDays = db.gym.settings.expiring_soon_days;
 
+  // Mirrors invoice_recompute_balance(): balance = total + debit - credit - paid.
   for (const invoice of db.invoices) {
-    if (invoice.status === 'cancelled') continue;
     const paid = db.payments
       .filter((payment) => payment.invoice_id === invoice.id && payment.status === 'paid')
       .reduce((total, payment) => total + payment.amount_minor, 0);
-    invoice.amount_paid_minor = Math.min(invoice.total_minor, paid);
-    invoice.balance_minor = Math.max(0, invoice.total_minor - invoice.amount_paid_minor);
+    const adjustments = (db.adjustments ?? []).filter((adjustment) => adjustment.invoice_id === invoice.id);
+    const credit = adjustments.filter((a) => a.adjustment_type === 'credit_note').reduce((t, a) => t + a.amount_minor, 0);
+    const debit = adjustments.filter((a) => a.adjustment_type === 'debit_note').reduce((t, a) => t + a.amount_minor, 0);
+    const net = invoice.total_minor + debit - credit;
+    invoice.amount_paid_minor = paid;
+    invoice.credit_minor = credit;
+    invoice.debit_minor = debit;
+    if (invoice.status === 'cancelled') {
+      invoice.balance_minor = 0;
+      invoice.refund_due_minor = paid;
+    } else {
+      invoice.balance_minor = Math.max(0, net - paid);
+      invoice.refund_due_minor = Math.max(0, paid - net);
+    }
   }
 
   for (const membership of db.memberships) {
@@ -1199,8 +1384,9 @@ export function seedIdempotencyKey(
     gymId: GYM_ID,
     memberId,
     membershipId: membership.id,
-    cycleKey: `${membership.id}:${membership.end_date}`,
+    cycleStart: membership.start_date,
     trigger: category,
+    anchor: membership.end_date,
     channel,
     templateVersion: 1,
   });

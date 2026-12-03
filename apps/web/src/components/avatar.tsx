@@ -1,0 +1,41 @@
+import { cn } from './cn';
+
+const palette = ['bg-brand text-ink', 'bg-mint text-ink', 'bg-teal text-ink', 'bg-[#E9DCC9] text-ink', 'bg-[#C9D6E9] text-ink'];
+
+export function initials(name: string | null | undefined): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  const first = parts[0]?.[0] ?? '';
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
+  return (first + last).toUpperCase();
+}
+
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+export interface AvatarProps {
+  name: string | null | undefined;
+  /** Optional signed image URL (never a public bucket URL for member photos). */
+  src?: string | null;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+  /** Decorative avatars next to a visible name should be hidden from screen readers (default true). */
+  decorative?: boolean;
+}
+
+const sizes = { xs: 'size-7 text-[10px]', sm: 'size-9 text-xs', md: 'size-11 text-sm', lg: 'size-14 text-base', xl: 'size-20 text-xl' };
+
+/** Initials avatar (stable colour per name). */
+export function Avatar({ name, src, size = 'md', className, decorative = true }: AvatarProps) {
+  const label = name ?? 'Unknown';
+  const common = cn('inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-display font-bold', sizes[size], className);
+  if (src) return <img src={src} alt={decorative ? '' : label} className={cn(common, 'object-cover')} />;
+  return (
+    <span className={cn(common, palette[hash(label) % palette.length])} aria-hidden={decorative || undefined} role={decorative ? undefined : 'img'} aria-label={decorative ? undefined : label}>
+      {initials(name)}
+    </span>
+  );
+}

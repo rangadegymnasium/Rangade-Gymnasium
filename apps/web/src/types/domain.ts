@@ -92,6 +92,26 @@ export interface GymSettings {
   weekly_off_day: number;
   split_shifts_enabled: boolean;
   onboarding_complete: boolean;
+  // Optional keys stored in gyms.settings (merged by settings_update).
+  invoice_document_type?: 'receipt' | 'tax_invoice';
+  financial_year_start_month?: number;
+  /** Required (true) before GST can be switched on; enforced server-side. */
+  gst_ca_confirmed?: boolean;
+  gst_ca_confirmed_note?: string;
+  /** Allowed payment modes; payment_record rejects others when set (non-empty). */
+  payment_modes?: PaymentMode[];
+  attendance_shift_start?: string;
+  attendance_shift_end?: string;
+  reminder_send_time?: string;
+  inactivity_timeout_minutes?: number;
+  privacy_notice_text?: string;
+  /** Stamped on every consent record captured while it is current. */
+  privacy_notice_version?: string;
+  retention_notes?: string;
+  /** Used for {{invoice_link}} in messages (e.g. https://app.example.in). */
+  portal_url?: string;
+  /** Used for {{renewal_contact}}; falls back to the gym phone. */
+  renewal_contact?: string;
 }
 
 export interface Profile {
@@ -148,6 +168,10 @@ export interface Member {
   merged_into_member_id: string | null;
   created_at: string;
   updated_at: string;
+  /** Registration evidence (stored by member_create). */
+  privacy_notice_version?: string | null;
+  consent_wording_version?: string | null;
+  duplicate_override_reason?: string | null;
 }
 
 export interface MemberListItem {
@@ -174,6 +198,8 @@ export interface MemberDetail extends Member {
   outstanding_minor: number;
   total_paid_minor: number;
   health_declaration: HealthDeclaration | null;
+  /** True when the viewer lacks health permission and health data was withheld. */
+  health_restricted?: boolean;
   notification_preferences: NotificationPreferences | null;
   tasks: Task[];
 }
@@ -206,6 +232,12 @@ export interface CreateMemberInput {
   service_updates?: boolean;
   payment_reminders?: boolean;
   rejoining_marketing?: boolean;
+  /** Privacy notice shown at registration; defaults to the gym's current `settings.privacy_notice_version`. */
+  privacy_notice_version?: string;
+  /** Consent wording shown at registration; stored on every consent record. */
+  consent_wording_version?: string;
+  /** Required context when `allow_duplicate` keeps a duplicate mobile number (min 5 chars); audited. */
+  duplicate_override_reason?: string;
 }
 
 export interface HealthDeclaration {
@@ -224,6 +256,14 @@ export interface HealthDeclaration {
   submitted_at: string;
   submitted_by: string;
   is_current: boolean;
+  /** Escalation fields: present only for admin/staff with health access, never for members. */
+  requires_owner_review?: boolean;
+  flag_reason?: string | null;
+  flagged_at?: string | null;
+  reviewed_by?: string | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
 }
 
 export interface HealthDeclarationInput {
@@ -335,6 +375,52 @@ export interface Payment {
   member_name?: string;
   member_code?: string;
   membership_plan_name?: string;
+  invoice_no?: string;
+  /** Review flag; the payment stays `paid` until an admin resolves it. */
+  dispute_status?: PaymentDisputeStatus | null;
+  dispute_reason?: string | null;
+  dispute_flagged_at?: string | null;
+  dispute_resolved_at?: string | null;
+  dispute_resolution_note?: string | null;
+}
+
+export type PaymentDisputeStatus = 'open' | 'resolved_upheld' | 'resolved_reversed';
+export type PaymentDisputeResolution = 'upheld' | 'reversed';
+
+export interface PaymentReviewItem extends Payment {
+  review_kind: 'disputed' | 'reversed';
+  invoice_balance_minor: number;
+}
+
+export type InvoiceAdjustmentType = 'credit_note' | 'debit_note' | 'cancellation';
+
+export interface InvoiceAdjustment {
+  id: string;
+  gym_id: string;
+  invoice_id: string;
+  invoice_no?: string;
+  member_id: string | null;
+  member_name?: string;
+  member_code?: string;
+  adjustment_type: InvoiceAdjustmentType;
+  /** RG/CN/2026-27/00001 for credit notes, RG/DN/... for debit notes; null for cancellations. */
+  adjustment_no: string | null;
+  amount_minor: number;
+  reason: string;
+  balance_before_minor: number | null;
+  balance_after_minor: number | null;
+  refund_due_minor?: number;
+  created_by: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+}
+
+export interface InvoiceAdjustmentInput {
+  invoice_id: string;
+  adjustment_type: InvoiceAdjustmentType;
+  /** Ignored for cancellations. */
+  amount_minor: number;
+  reason: string;
 }
 
 export interface PaymentInput {
@@ -384,6 +470,12 @@ export interface Invoice {
   cancellation_reason: string | null;
   created_at: string;
   member_code?: string;
+  /** Sum of credit notes issued against this invoice. */
+  credit_minor?: number;
+  /** Sum of debit notes issued against this invoice. */
+  debit_minor?: number;
+  /** Amount paid beyond the adjusted invoice value (to be refunded). */
+  refund_due_minor?: number;
 }
 
 export interface Receipt {
@@ -412,6 +504,10 @@ export interface StaffProfile {
   account_status: AccountStatus;
   created_at: string;
   today_attendance?: AttendanceRecord | null;
+  role?: 'admin' | 'staff' | null;
+  permissions?: Partial<RolePermissions>;
+  /** Effective health access (admins default to true unless removed). */
+  health_access?: boolean;
 }
 
 export interface StaffInput {
@@ -437,6 +533,38 @@ export interface AttendanceRecord {
   is_corrected: boolean;
   correction_note: string | null;
   notes: string | null;
+  /** 1 for the first shift of the day, 2 for a split second shift. */
+  shift_no?: number;
+  late_minutes?: number;
+}
+
+export interface AttendanceToday {
+  record: AttendanceRecord | null;
+  staff: StaffProfile | null;
+  shifts?: AttendanceRecord[];
+  can_check_in?: boolean;
+  settings?: AttendanceSettings;
+}
+
+export interface AttendanceSettings {
+  shift_start: string;
+  /** HH:MM (IST); a first-shift check-in after this is late. */
+  late_after: string;
+  split_shifts_enabled: boolean;
+  second_shift_start: string | null;
+  second_shift_late_after: string | null;
+  half_day_hours: number;
+  /** 0 = Sunday ... 6 = Saturday, -1 = none. */
+  weekly_off_day: number;
+}
+
+export interface AttendanceManualInput {
+  staff_id: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  check_in_at?: string;
+  check_out_at?: string;
+  reason: string;
 }
 
 export interface AttendanceCorrectionInput {
@@ -459,6 +587,10 @@ export interface AttendanceMonthSummary {
   leave_days: number;
   weekly_offs: number;
   recorded_hours: number;
+  month?: string;
+  recorded_minutes?: number;
+  open_shifts?: number;
+  corrected_records?: number;
 }
 
 export interface NotificationPreferences {
@@ -480,6 +612,8 @@ export interface ConsentRecord {
   channel: string;
   choice: boolean;
   wording_version: string;
+  /** Gym privacy notice version in force when consent was captured. */
+  privacy_notice_version?: string | null;
   captured_at: string;
   source: string;
 }
@@ -520,6 +654,11 @@ export interface NotificationOutboxItem {
   cycle_key: string;
   idempotency_key: string;
   created_at: string;
+  next_attempt_at?: string | null;
+  last_error_code?: string | null;
+  failure_kind?: 'transient' | 'permanent' | 'ambiguous' | 'suppressed' | null;
+  anchor_kind?: 'due' | 'expiry' | 'event' | null;
+  anchor_date?: string | null;
 }
 
 export interface NotificationAttempt {
@@ -591,6 +730,9 @@ export interface DashboardData {
     new_registrations_this_month: number;
     staff_present_today: number;
     staff_total: number;
+    payments_under_review?: number;
+    open_privacy_requests?: number;
+    failed_notifications?: number;
   };
   collection_trend: Array<{ month: string; label: string; collected_minor: number; outstanding_minor: number }>;
   expiry_breakdown: Array<{ bucket: string; count: number }>;
@@ -618,6 +760,74 @@ export interface Paged<T> {
   page_size: number;
 }
 
+/** Filter-wide totals (all pages) returned by payments.list. */
+export interface PaymentTotals {
+  count: number;
+  sum_minor: number;
+  paid_minor: number;
+  reversed_minor: number;
+  under_review_count: number;
+  by_mode: Partial<Record<PaymentMode, number>>;
+}
+
+/** Filter-wide totals (all pages, cancelled invoices excluded from sums) returned by invoices.list. */
+export interface InvoiceTotals {
+  count: number;
+  total_minor: number;
+  tax_minor: number;
+  paid_minor: number;
+  balance_minor: number;
+  credit_minor: number;
+  cancelled_count: number;
+}
+
+export interface MembershipFilters {
+  search?: string;
+  status?: string;
+  member_id?: string;
+  plan_id?: string;
+  end_date_from?: string;
+  end_date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AuditFilters {
+  search?: string;
+  actor_id?: string;
+  /** Exact action, or a prefix such as `payment` (matches `payment.*`). */
+  action?: string;
+  entity_type?: string;
+  entity_id?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AttendanceCorrectionEntry {
+  id: string;
+  attendance_id: string;
+  old_values: Partial<AttendanceRecord>;
+  new_values: Partial<AttendanceRecord>;
+  reason: string;
+  corrected_by: string | null;
+  corrected_by_name: string | null;
+  approved_by: string | null;
+  created_at: string;
+}
+
+export interface PausedMember {
+  member_id: string;
+  member_name: string;
+  member_code: string;
+  paused_until: string;
+  pause_reason: string | null;
+  paused_by: string | null;
+  paused_by_name: string | null;
+  paused_at: string;
+}
+
 export interface MemberFilters {
   search?: string;
   status?: MemberStatus | 'all';
@@ -627,6 +837,8 @@ export interface MemberFilters {
   joined_to?: string;
   expiry_from?: string;
   expiry_to?: string;
+  /** Admin only: members with (true) or without (false) an outstanding balance. */
+  has_outstanding?: boolean;
   page?: number;
   page_size?: number;
   sort?: 'newest' | 'name' | 'expiry' | 'outstanding';
@@ -636,6 +848,9 @@ export interface PaymentFilters {
   search?: string;
   mode?: PaymentMode | 'all';
   status?: PaymentStatus | 'all';
+  /** `under_review` = open dispute or disputed status; `clear` = everything else. */
+  review_status?: 'all' | 'under_review' | 'clear';
+  member_id?: string;
   from?: string;
   to?: string;
   page?: number;
@@ -645,6 +860,7 @@ export interface PaymentFilters {
 export interface InvoiceFilters {
   search?: string;
   status?: InvoiceStatus | 'all';
+  member_id?: string;
   from?: string;
   to?: string;
   page?: number;
@@ -656,6 +872,8 @@ export interface NotificationFilters {
   channel?: NotificationChannel | 'all';
   status?: NotificationStatus | 'all';
   category?: NotificationCategory | 'all';
+  member_id?: string;
+  failure_kind?: 'transient' | 'permanent' | 'ambiguous' | 'suppressed' | 'all';
   from?: string;
   to?: string;
   page?: number;
@@ -673,6 +891,7 @@ export type ReportType =
   | 'payment_history'
   | 'invoice_register'
   | 'refunds_adjustments'
+  | 'payment_disputes'
   | 'staff_attendance'
   | 'notification_history'
   | 'audit_logs';
@@ -731,5 +950,106 @@ export interface MemberPortalSummary {
   recent_notifications: NotificationOutboxItem[];
   recent_payment: Payment | null;
   preferences: NotificationPreferences | null;
-  current_declaration: HealthDeclaration | null;
+}
+
+export type MemberNoteCategory = 'general' | 'front_desk' | 'follow_up' | 'locker' | 'other';
+
+/** Operational note only: never health or payment information. */
+export interface MemberNote {
+  id: string;
+  gym_id: string;
+  member_id: string;
+  category: MemberNoteCategory;
+  body: string;
+  created_by: string | null;
+  created_by_name?: string | null;
+  created_at: string;
+  archived_at: string | null;
+  archived_by: string | null;
+  archive_reason: string | null;
+}
+
+/** Front-desk member view. Never contains health or finance data. */
+export interface StaffMemberSummary {
+  id: string;
+  member_code: string;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  photo_url: string | null;
+  status: MemberStatus;
+  joined_on: string;
+  emergency_contact_name: string;
+  emergency_contact_phone: string;
+  preferred_channel: PreferredChannel;
+  current_membership: {
+    id: string;
+    plan_name: string;
+    start_date: string;
+    end_date: string;
+    status: MembershipStatus;
+    freeze_start: string | null;
+    freeze_end: string | null;
+  } | null;
+  open_tasks: number;
+  notes: MemberNote[];
+}
+
+export type PrivacyRequestType = 'access' | 'correction' | 'deletion' | 'consent_withdrawal' | 'grievance' | 'other';
+export type PrivacyRequestStatus = 'open' | 'in_progress' | 'completed' | 'rejected';
+
+export interface PrivacyRequest {
+  id: string;
+  gym_id?: string;
+  member_id?: string;
+  member_name?: string;
+  member_code?: string;
+  request_type: PrivacyRequestType;
+  details: string;
+  status: PrivacyRequestStatus;
+  source?: 'member_portal' | 'admin' | 'front_desk';
+  submitted_at: string;
+  /** Response deadline (30 days from submission). */
+  due_by: string;
+  resolved_at: string | null;
+  resolved_by_name?: string | null;
+  resolution_note: string | null;
+}
+
+export interface HealthAccessLogEntry {
+  id: string;
+  member_id: string;
+  member_name: string;
+  member_code: string;
+  accessed_by: string | null;
+  accessed_by_name: string | null;
+  actor_role: UserRole | null;
+  access_kind: 'profile_view' | 'history_view' | 'export';
+  accessed_at: string;
+}
+
+export type SecurityEventType = 'login_failed' | 'login_rate_limited' | 'sessions_revoked' | 'account_status_changed' | 'password_changed';
+
+export interface SecurityEvent {
+  id: string;
+  event_type: SecurityEventType;
+  user_id: string | null;
+  display_name: string | null;
+  email: string | null;
+  reason: string | null;
+  context: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AccountStatusResult {
+  user_id: string;
+  account_status: AccountStatus;
+  role: UserRole | null;
+  sessions_revoked?: boolean;
+}
+
+export interface StatusRefreshResult {
+  memberships_updated: number;
+  members_updated: number;
+  business_date: string;
 }

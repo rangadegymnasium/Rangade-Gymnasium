@@ -9,6 +9,8 @@ type Template = {
 };
 
 type DispatchContext = {
+  outbox_id: string;
+  idempotency_key: string;
   eligible: boolean;
   reason: string | null;
   destination: string | null;
@@ -27,6 +29,8 @@ type DispatchContext = {
   gym_name: string;
   support_phone: string;
   support_email: string;
+  /** Every TSD 10.4 variable, already formatted by notification_dispatch_context. */
+  variables?: Record<string, string | null>;
   template: Template | null;
 };
 
@@ -48,7 +52,10 @@ function interpolate(template: string, context: DispatchContext): string {
     support_phone: context.support_phone,
     support_email: context.support_email,
   };
-  return template.replace(/{{\s*([a-z_]+)\s*}}/gi, (_match, key: string) => values[key.toLowerCase()] ?? '');
+  for (const [key, value] of Object.entries(context.variables ?? {})) values[key] = value ?? '';
+  // Unknown placeholders are left in place so the send is refused rather than
+  // delivering a message with a silent gap.
+  return template.replace(/{{\s*([a-z_]+)\s*}}/gi, (match, key: string) => values[key.toLowerCase()] ?? match);
 }
 
 function escapeHtml(value: string): string {
@@ -66,10 +73,16 @@ async function sendEmail(context: DispatchContext): Promise<{ provider: string; 
   const text = interpolate(context.template?.body ?? '', context);
   const sender = Deno.env.get('RESEND_FROM_EMAIL')?.trim();
   if (!subject || !sender || !text) throw new DeliverySuppressed('The email template or sender is incomplete.');
+  if (/{{\s*[a-z_]+\s*}}/i.test(subject + text)) throw new DeliverySuppressed('The email template contains an unknown placeholder.');
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     signal: AbortSignal.timeout(20_000),
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      // Resend de-duplicates repeated sends with the same key for 24 hours.
+      'Idempotency-Key': context.idempotency_key.slice(0, 256),
+    },
     body: JSON.stringify({
       from: sender,
       to: [destination],
@@ -80,7 +93,10 @@ async function sendEmail(context: DispatchContext): Promise<{ provider: string; 
     }),
   });
   const data = await response.json().catch(() => ({})) as { id?: string; message?: string; name?: string };
-  if (!response.ok) throw new ProviderFailure('resend', response.status, data.message ?? data.name ?? `Resend returned HTTP ${response.status}.`);
+  if (!response.ok) {
+    const code = data.name === 'validation_error' && /to|recipient|email/i.test(data.message ?? '') ? 'INVALID_RECIPIENT' : undefined;
+    throw new ProviderFailure('resend', response.status, data.message ?? data.name ?? `Resend returned HTTP ${response.status}.`, code);
+  }
   if (!data.id) throw new ProviderFailure('resend', 502, 'Resend accepted the request without returning a message ID.');
   return { provider: 'resend', id: data.id };
 }
@@ -120,7 +136,15 @@ async function sendWhatsApp(context: DispatchContext): Promise<{ provider: strin
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({})) as { messages?: Array<{ id?: string }>; error?: { message?: string; code?: number; error_subcode?: number } };
-  if (!response.ok) throw new ProviderFailure('whatsapp_cloud', response.status, data.error?.message ?? `WhatsApp Cloud API returned HTTP ${response.status}.`);
+  if (!response.ok) {
+    const providerCode = data.error?.code ?? 0;
+    // 131026: undeliverable recipient; 132xxx: template problems; 131047: 24h window.
+    const code = providerCode === 131026 ? 'INVALID_RECIPIENT'
+      : providerCode >= 132000 && providerCode < 133000 ? 'TEMPLATE_REJECTED'
+      : providerCode === 131047 ? 'PERMANENT'
+      : undefined;
+    throw new ProviderFailure('whatsapp_cloud', response.status, data.error?.message ?? `WhatsApp Cloud API returned HTTP ${response.status}.`, code);
+  }
   const id = data.messages?.[0]?.id;
   if (!id) throw new ProviderFailure('whatsapp_cloud', 502, 'WhatsApp accepted the request without returning a message ID.');
   return { provider: 'whatsapp_cloud', id };
@@ -128,7 +152,7 @@ async function sendWhatsApp(context: DispatchContext): Promise<{ provider: strin
 
 class DeliverySuppressed extends Error {}
 class ProviderFailure extends Error {
-  constructor(readonly provider: string, readonly status: number, message: string) { super(message); }
+  constructor(readonly provider: string, readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
 async function isServiceRoleRequest(request: Request): Promise<boolean> {
@@ -146,10 +170,18 @@ Deno.serve(async (request) => {
     if (request.method !== 'POST') throw new ResponseError(405, 'Method not allowed.');
     const scheduledRun = await isServiceRoleRequest(request);
     if (!scheduledRun) await verifyGymAdmin(request);
+    const body = await request.json().catch(() => ({})) as { schedule?: boolean };
     const service = serviceClient();
-    if (scheduledRun) {
-      const { error: scheduleError } = await service.rpc('reminder_schedule');
+    // The daily schedule normally runs inside Postgres (pg_cron). A service
+    // caller may still ask for it explicitly, e.g. when pg_cron is unavailable.
+    if (scheduledRun && body.schedule === true) {
+      const { error: scheduleError } = await service.rpc('reminder_schedule', {});
       if (scheduleError) throw new Error(`Could not schedule reminder jobs: ${scheduleError.message}`);
+    }
+    // Messaging is off by default. Leave jobs queued instead of claiming and
+    // suppressing them, so enabling delivery later does not lose reminders.
+    if (!LIVE_MODE && !TEST_MODE) {
+      return jsonResponse({ sent: 0, failed: 0, suppressed: 0, disabled: true });
     }
     const { data: claimed, error: claimError } = await service.rpc('notification_claim_due', { p_limit: 50 });
     if (claimError) throw new Error(`Could not claim notification jobs: ${claimError.message}`);
@@ -207,9 +239,13 @@ Deno.serve(async (request) => {
         const status = error instanceof ProviderFailure ? error.status : 0;
         const permanent = status === 0 || (status >= 400 && status < 500 && status !== 408 && status !== 429);
         const message = error instanceof Error ? error.message : 'The provider request failed.';
+        const providerCode = error instanceof ProviderFailure ? error.code : undefined;
+        // status 0 = network error/timeout: the provider may have accepted the
+        // message, so it is AMBIGUOUS and never retried automatically.
+        const errorCode = providerCode ?? (permanent ? (status === 0 ? 'AMBIGUOUS' : 'PERMANENT') : String(status || 'TRANSIENT'));
         const { error: completeError } = await service.rpc('notification_complete', {
           p_outbox_id: item.id, p_result: 'failed', p_provider: provider,
-          p_error_code: permanent ? (status === 0 ? 'AMBIGUOUS' : 'PERMANENT') : String(status || 'TRANSIENT'),
+          p_error_code: errorCode,
           p_error_message: message.slice(0, 500),
         });
         if (completeError) console.error('Could not record provider failure', completeError);

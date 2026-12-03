@@ -14,6 +14,7 @@ import type {
 } from '@/types/domain';
 import { loadDemoDb, persistDemoDb } from './store';
 import type { DemoDb, DemoProfile } from './types';
+import type { RolePermissions } from '@/types/domain';
 import { refreshDerived } from './seed';
 
 export function db(): DemoDb {
@@ -80,8 +81,33 @@ export function toAuthUser(profile: DemoProfile): AuthUser {
     gym_id: profile.gym_id,
     member_id: profile.member_id,
     staff_id: profile.staff_id,
-    permissions: defaultPermissionsForRole(profile.role),
+    permissions: permissionsFor(profile),
   };
+}
+
+export function permissionsFor(profile: DemoProfile): RolePermissions {
+  return { ...defaultPermissionsForRole(profile.role), ...(profile.permissions ?? {}) };
+}
+
+/** Mirrors has_health_access(): admins and staff need the health_access permission. */
+export function hasHealthAccess(profile: DemoProfile): boolean {
+  if (profile.role === 'member') return false;
+  return permissionsFor(profile).health_access;
+}
+
+export function logHealthAccess(database: DemoDb, profile: DemoProfile, memberId: string, kind: 'profile_view' | 'history_view'): void {
+  const member = database.members.find((candidate) => candidate.id === memberId);
+  database.health_access_log.unshift({
+    id: newId(),
+    member_id: memberId,
+    member_name: member?.full_name ?? '',
+    member_code: member?.member_code ?? '',
+    accessed_by: profile.id,
+    accessed_by_name: profile.display_name,
+    actor_role: profile.role,
+    access_kind: kind,
+    accessed_at: nowIso(),
+  });
 }
 
 export function actor(database: DemoDb): { id: string; name: string; role: string } {

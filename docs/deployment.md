@@ -2,41 +2,81 @@
 
 ## 1. Create and migrate the Supabase project
 
-1. Create a Supabase project in the intended region and store its database password in the team secret manager.
-2. From the repository root, authenticate with the Supabase CLI, link the project, and apply the checked-in migrations with `supabase db push`.
-3. Confirm the migrations applied in order. Every exposed application table enables RLS; the browser is granted only the limited reference reads and RPC functions in `20260101000900_rls.sql`.
-4. Configure Auth Site URL and redirect URLs for the production app, including `/reset-password` and `/activate-account`. Keep public sign-up disabled: the gym admin invites staff and member accounts.
+The whole database (extensions, types, tables, helpers, RPC functions, RLS policies and grants, private Storage buckets, pg_cron jobs, per-gym defaults and the first-owner bootstrap function) lives in **one file**:
+
+`supabase/migrations/20261203000000_rangade_master.sql`
+
+It is written for an **empty** project and is not re-runnable on a populated database (types and tables are created without `IF NOT EXISTS`). Back up and restore into a fresh project rather than re-running it.
+
+1. Create a Supabase project in the intended region (Mumbai, `ap-south-1`, keeps data in India) and store the database password in the team secret manager.
+2. **Before running the script**, enable these extensions under Database → Extensions: `pg_cron` and `pg_net`. (`pgcrypto` and Vault are enabled by default.) If you skip this, the script still succeeds; the cron section prints `pg_cron not installed` and you can re-run only section 8 later.
+3. Apply the master file using **one** of these routes:
+
+   **Route A: SQL Editor (no CLI needed)**
+   1. Open Dashboard → SQL Editor → New query.
+   2. Paste the full contents of `20261203000000_rangade_master.sql` and click **Run**. It runs as one transaction: either everything is created or nothing is.
+   3. Expect two kinds of NOTICE only if an extension is missing (`storage schema not present`, `pg_cron not installed`). Any ERROR means nothing was applied; fix the cause and run again on the still-empty project.
+
+   **Route B: Supabase CLI**
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push            # applies the single master migration
+   supabase migration list     # shows 20261203000000 as applied locally and remotely
+   ```
+   If the project previously received the old split migrations (`20260101000100` … `20261121001400`), do not push the master on top of them. Restore into a new empty project, or mark history explicitly with `supabase migration repair --status reverted <old versions>` and `supabase migration repair --status applied 20261203000000` only after confirming the remote schema already matches.
+
+4. Check the result in SQL Editor:
+   ```sql
+   select count(*) from pg_proc where pronamespace = 'public'::regnamespace;   -- about 225 functions
+   select jobname, schedule from cron.job order by jobname;                     -- 3 rangade-* jobs
+   select id, public from storage.buckets where id in ('member-photos', 'documents');  -- both public = false
+   ```
+   Jobs run in UTC: status refresh 18:35 UTC (00:05 IST), reminder scheduling 04:00 UTC (09:30 IST), dispatch every 15 minutes.
+5. Configure Auth: Site URL and redirect URLs for the production app, including `/reset-password` and `/activate-account`. Keep public sign-up **disabled**: the gym admin invites staff and member accounts.
+6. Optional (Auth Hooks are plan-dependent): under Authentication → Hooks, set the **Password verification attempt** hook to the Postgres function `public.hook_password_verification_attempt`. Without it, failed sign-ins are still recorded by the app through `auth_login_failure_record` (capped and email-hashed).
 
 ## 2. Create the first gym owner
 
-Create and confirm the owner's Auth user using the Supabase Dashboard. Copy the Auth user UUID, then run the following in SQL Editor after replacing the marked values. This is a one-time bootstrap because no admin exists yet to invite the first admin.
+No gym row is created by the migration: the first owner bootstraps it with the gym's real details (no placeholder GSTIN or business data is invented).
+
+1. Authentication → Users → **Add user** → create the owner with their real email and a strong password, and tick *Auto confirm*.
+2. In SQL Editor, run (replace every value with the gym's real details):
+   ```sql
+   select public.bootstrap_first_owner(
+     'owner@example.com',
+     jsonb_build_object(
+       'owner_name',    'Owner full name',
+       'legal_name',    'Registered legal name',
+       'display_name',  'Rangade Gymnasium',
+       'address_line1', 'Street address',
+       'address_line2', null,
+       'city',          'City',
+       'state',         'State',
+       'postal_code',   '400001',
+       'phone',         '+919800000000',
+       'email',         'gym-contact@example.com',
+       'invoice_prefix','RG'
+     )
+   );
+   ```
+   It returns the new gym id. It refuses to run once any admin exists and cannot be called through the API (it is revoked from `anon`, `authenticated` and `service_role`). The `gyms` insert trigger seeds the 7 default reminder rules and **inactive** message templates for the gym.
+3. Sign in as the owner and complete Settings: contact details, payment modes, privacy notice version, reminder rules and template copy. GST stays off: the app only lets you enable it after the CA confirmation box is ticked and a valid 15-character GSTIN is entered.
+
+## 2a. Storage
+
+The script creates two **private** buckets, `member-photos` and `documents`. Object paths are `{gym_id}/{member_id}/{file}`; policies keep every object inside the caller's gym folder. Photos: admin and staff read, a member reads only their own folder, only admins upload/replace/delete. Documents (invoices, receipts, exports): admins read, a member reads only their own folder, only admins upload. Files are served through short-lived signed URLs, never public links.
+
+## 2b. Scheduled jobs (pg_cron + pg_net + Vault)
+
+Status refresh and reminder scheduling run entirely inside Postgres. Dispatch needs to call the `dispatch-notifications` Edge Function, so store its URL and the secret key in Vault (SQL Editor, once):
 
 ```sql
-do $$
-declare
-  owner_id uuid := 'REPLACE_WITH_AUTH_USER_UUID';
-  gym_id uuid;
-begin
-  insert into public.gyms (
-    legal_name, display_name, address_line1, city, state, postal_code,
-    phone, email, timezone, currency, gst_enabled, gst_rate_bps
-  ) values (
-    'REPLACE WITH LEGAL GYM NAME', 'Rangade Gymnasium',
-    'REPLACE WITH STREET ADDRESS', 'REPLACE WITH CITY',
-    'REPLACE WITH STATE', 'REPLACE WITH POSTAL CODE',
-    '+91REPLACE', 'REPLACE WITH GYM EMAIL', 'Asia/Kolkata', 'INR', false, 0
-  ) returning id into gym_id;
-
-  insert into public.profiles (id, gym_id, email, display_name, account_status)
-  select owner_id, gym_id, email, 'Gym Owner', 'active'
-  from auth.users where id = owner_id;
-
-  insert into public.user_roles (user_id, gym_id, role, permissions, assigned_by)
-  values (owner_id, gym_id, 'admin', '{"health_access":true,"export_reports":true,"manage_payments":true,"reverse_payments":true,"manage_staff":true,"manage_settings":true,"manage_roles":true}', owner_id);
-end $$;
+select vault.create_secret('https://YOUR_PROJECT_REF.supabase.co/functions/v1/dispatch-notifications', 'rangade_dispatch_url');
+select vault.create_secret('YOUR_SECRET_OR_SERVICE_ROLE_KEY', 'rangade_service_key');
 ```
 
-The placeholder phone must be a valid Indian mobile number. Confirm the gym legal name, address, contact details and GST status before issuing invoices. Do not enable GST until the CA confirms the gym’s setup. Sign in once as the owner and finish Gym Settings.
+Until both secrets exist the dispatch job returns without calling anything; it also skips the HTTP call when nothing is due. The cron wrappers are not executable by any API role. Rotate the key by updating the Vault secret (`vault.update_secret`).
 
 ## 3. Configure Edge Function secrets
 
@@ -76,7 +116,9 @@ Subscribe to delivered, bounced and complained events. The endpoint verifies the
 
 ### Scheduled reminder worker
 
-Run an external scheduler every five minutes against `dispatch-notifications` with a JSON POST body `{}` and an `apikey: <Supabase secret key>` header. The handler checks that key explicitly; the Edge Function gateway JWT check is disabled for this endpoint, while admin requests are verified in the handler. When called with the secret key, the worker first runs the idempotent reminder scheduler, then claims and dispatches due outbox rows. Store the key in the scheduler’s encrypted secret store; never put it in a URL, browser, or repository. The Admin “Run scheduler” and “Dispatch due” actions use the signed-in admin session for manual operations.
+pg_cron (section 2b) runs the scheduler at 09:30 IST and dispatch every 15 minutes; no external scheduler is needed. If pg_cron is unavailable, an external scheduler can POST `{"schedule": true}` to `dispatch-notifications` every 15 minutes with an `apikey: <Supabase secret key>` header; the handler runs the idempotent reminder scheduler only for that service-role call, then claims and dispatches due outbox rows. Keep the key in the scheduler's encrypted secret store, never in a URL, browser or repository. The Admin "Run scheduler" and "Dispatch due" actions use the signed-in admin session.
+
+Template copy may use these variables, all filled server-side by `notification_dispatch_context` (TSD 10.4): `{{member_name}}`, `{{member_code}}`, `{{gym_name}}`, `{{gym_phone}}`, `{{gym_email}}`, `{{gym_address}}`, `{{plan_name}}`, `{{due_date}}`, `{{expiry_date}}`, `{{balance}}`, `{{amount_paid}}`, `{{payment_mode}}`, `{{invoice_no}}`, `{{invoice_total}}`, `{{receipt_no}}`, `{{invoice_link}}` (needs `settings.portal_url`), `{{renewal_contact}}` (`settings.renewal_contact`, else gym phone). An unknown placeholder blocks the send instead of delivering a gap.
 
 ## 5. Deploy the web app
 
@@ -107,7 +149,7 @@ Use Android Studio/Xcode to set signing identities and build release artifacts. 
 
 - Confirm business policies in [the admin guide](admin-guide.md) and configure plans, tax, consent and reminder templates.
 - Confirm the Auth redirect URLs and first-owner sign-in.
-- Review RLS and SQL tests in the target environment; the local harness is not a substitute for Supabase integration testing.
+- Run the SQL harness locally (`RANGADE_TEST_DB=rangade_test_$(date +%s) bash supabase/tests/run_sql_tests.sh`: applies the master file to a throwaway Postgres and runs `supabase/tests/rls_tests.sql`). It is not a substitute for testing on a staging Supabase project.
 - Run web unit/E2E tests and validate Android/iOS builds.
 - Verify provider test messages, webhook events, duplicate suppression and retries using approved sandbox/test recipients.
 - Enable live providers only after those checks and written business approval.

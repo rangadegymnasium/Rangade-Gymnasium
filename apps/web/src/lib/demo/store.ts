@@ -1,13 +1,16 @@
 import { buildDemoSeed, refreshDerived } from './seed';
 import type { DemoDb } from './types';
 
-const STORAGE_KEY = 'rangade.demo.v1';
+// v2 adds adjustments, disputes, notes, privacy requests, access logs and
+// split-shift attendance. Older v1 data is discarded and reseeded.
+const STORAGE_KEY = 'rangade.demo.v2';
 const SESSION_KEY = 'rangade.demo.session';
 
 let cache: DemoDb | null = null;
 
 export const DEMO_CREDENTIALS = [
   { role: 'admin' as const, email: 'admin@rangadegym.in', password: 'Admin@123', label: 'Admin / Owner' },
+  { role: 'admin' as const, email: 'admin2@rangadegym.in', password: 'Admin@123', label: 'Admin (no health access)' },
   { role: 'staff' as const, email: 'staff@rangadegym.in', password: 'Staff@123', label: 'Staff' },
   { role: 'member' as const, email: 'member@rangadegym.in', password: 'Member@123', label: 'Member' },
 ];
@@ -33,7 +36,7 @@ export function loadDemoDb(): DemoDb {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as DemoDb;
-      if (parsed.version === 1 && parsed.gym && Array.isArray(parsed.members)) {
+      if (parsed.version === 2 && parsed.gym && Array.isArray(parsed.members) && Array.isArray(parsed.adjustments)) {
         if (!Array.isArray(parsed.consent_records)) {
           parsed.consent_records = [];
           for (const preferences of parsed.preferences ?? []) {

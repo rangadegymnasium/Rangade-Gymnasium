@@ -14,3 +14,7 @@ android/local.properties
 android/**/build/
 ios/Pods/
 ios/App/DerivedData/
+
+# Local tool state
+supabase/.temp/
+.vscode/

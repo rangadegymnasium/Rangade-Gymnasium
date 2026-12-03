@@ -3,12 +3,15 @@ import type { AppApi } from '@/lib/api/types';
 import type { AuthSessionState } from '@/types/domain';
 import { commit, currentProfile, db, newId, normalizeEmail, nowIso, toAuthUser } from './helpers';
 import { setDemoSession } from './store';
+import { recordDemoLoginFailure } from './api-extras';
 
 export const demoAuthApi: AppApi['auth'] = {
   async signIn(email, password) {
     const database = db();
     const profile = database.profiles.find((candidate) => normalizeEmail(candidate.email) === normalizeEmail(email));
     if (!profile || profile.password !== password) {
+      recordDemoLoginFailure(database, email);
+      commit(database);
       throw new ApiError('UNAUTHENTICATED', 'Email or password is incorrect.');
     }
     if (profile.account_status !== 'active') {

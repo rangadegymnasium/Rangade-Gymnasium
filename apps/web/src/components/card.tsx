@@ -9,7 +9,7 @@ export interface CardProps extends DivProps {
   /** Inner padding. Default md. */
   padding?: 'none' | 'sm' | 'md' | 'lg';
   /** Render as another element, e.g. "section" or "article". */
-  as?: 'div' | 'section' | 'article' | 'li';
+  as?: 'div' | 'section' | 'article';
 }
 
 const paddings = { none: '', sm: 'p-3', md: 'p-4 sm:p-5', lg: 'p-5 sm:p-6' };

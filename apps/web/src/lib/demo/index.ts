@@ -6,6 +6,18 @@ import { demoHealthApi, demoMembersApi } from './api-members';
 import { demoAttendanceApi, demoDashboardApi, demoStaffApi, demoTasksApi } from './api-ops';
 import { demoReportsApi } from './api-reports';
 import { demoMemberPortalApi, demoSettingsApi } from './api-settings';
+import {
+  demoAttendanceExtras,
+  demoHealthExtras,
+  demoInvoiceExtras,
+  demoMemberExtras,
+  demoNotificationExtras,
+  demoPaymentExtras,
+  demoPortalPrivacy,
+  demoPrivacyApi,
+  demoSettingsExtras,
+  demoStaffExtras,
+} from './api-extras';
 
 /**
  * Local demo adapter.
@@ -20,19 +32,20 @@ export const demoApi: AppApi = {
   auth: demoAuthApi,
   bootstrap: demoBootstrap,
   dashboard: () => demoDashboardApi.get(),
-  members: demoMembersApi,
-  health: demoHealthApi,
+  members: { ...demoMembersApi, ...demoMemberExtras },
+  health: { ...demoHealthApi, ...demoHealthExtras },
+  privacy: demoPrivacyApi,
   plans: demoPlansApi,
   memberships: demoMembershipsApi,
-  payments: demoPaymentsApi,
-  invoices: demoInvoicesApi,
-  staff: demoStaffApi,
-  attendance: demoAttendanceApi,
+  payments: { ...demoPaymentsApi, ...demoPaymentExtras(demoPaymentsApi.reverse) },
+  invoices: { ...demoInvoicesApi, ...demoInvoiceExtras(demoInvoicesApi.cancel) },
+  staff: { ...demoStaffApi, ...demoStaffExtras },
+  attendance: { ...demoAttendanceApi, ...demoAttendanceExtras },
   tasks: demoTasksApi,
-  notifications: demoNotificationsApi,
+  notifications: { ...demoNotificationsApi, ...demoNotificationExtras },
   reports: demoReportsApi,
-  settings: demoSettingsApi,
-  memberPortal: demoMemberPortalApi,
+  settings: { ...demoSettingsApi, ...demoSettingsExtras },
+  memberPortal: { ...demoMemberPortalApi, ...demoPortalPrivacy },
 };
 
 export { DEMO_CREDENTIALS, resetDemoDb } from './store';

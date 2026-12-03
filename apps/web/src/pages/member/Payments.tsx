@@ -1,71 +1,178 @@
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { Download, FileText, Receipt, Share2 } from 'lucide-react';
 import { api } from '@/lib/api/client';
+import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
-import { formatDateTime } from '@/lib/dates';
-import { PageTitle, Card, Button, Empty } from '@/components/ui';
+import { formatDate, formatDateTime } from '@/lib/dates';
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  IconBubble,
+  IconButton,
+  ListItem,
+  LoadingState,
+  Notice,
+  PageHeader,
+  StatusChip,
+  Tabs,
+  cn,
+  toast,
+} from '@/components/ui';
+import type { Invoice, Payment } from '@/types/domain';
+import { canSharePdf, downloadPdf, memberKeys, paymentModeLabel, sharePdf } from './shared';
+
+type Tab = 'payments' | 'invoices';
 
 export default function MemberPayments() {
-  const [receiptError, setReceiptError] = useState<string | null>(null);
-  const { data: payments } = useQuery({ queryKey: ['portal-payments'], queryFn: () => api.memberPortal.payments() });
-  const { data: invoices } = useQuery({ queryKey: ['portal-invoices'], queryFn: () => api.memberPortal.invoices() });
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = params.get('tab') === 'invoices' ? 'invoices' : 'payments';
+  const payments = useQuery({ queryKey: memberKeys.payments, queryFn: () => api.memberPortal.payments() });
+  const invoices = useQuery({ queryKey: memberKeys.invoices, queryFn: () => api.memberPortal.invoices() });
 
-  async function download(id: string) {
-    const result = await api.invoices.pdf(id);
-    const url = URL.createObjectURL(result.blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = result.filename; a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function downloadReceipt(id: string) {
-    setReceiptError(null);
-    try {
-      const result = await api.payments.receiptPdf(id);
-      const url = URL.createObjectURL(result.blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = result.filename;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      setReceiptError(error instanceof Error ? error.message : 'Could not create the payment receipt.');
-    }
-  }
+  const paidTotal = (payments.data ?? []).filter((p) => p.status === 'paid' || p.status === 'partially_paid').reduce((sum, p) => sum + p.amount_minor, 0);
+  const balance = (invoices.data ?? []).filter((i) => i.status === 'finalised').reduce((sum, i) => sum + i.balance_minor, 0);
+  const summaryLoading = payments.isPending || invoices.isPending;
 
   return (
-    <div>
-      <PageTitle title="Payments" subtitle="Payment history and receipts" />
-      <Card className="mb-4">
-        <h2 className="mb-2 font-display text-lg font-bold">Payments</h2>
-        {!payments?.length ? <Empty message="No payments." /> : (
-          <div className="space-y-2">
-            {payments.map((p) => (
-              <div key={p.id} className="flex justify-between border-b border-surface-line py-2 text-sm">
-                <div>{formatDateTime(p.received_at)} · {p.mode} · {p.receipt_no}</div>
-                <div className="flex items-center gap-2">{formatINR(p.amount_minor)}<Button variant="ghost" onClick={() => void downloadReceipt(p.id)}>Receipt PDF</Button></div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-      {receiptError && <p role="alert" className="mb-4 text-sm text-danger">{receiptError}</p>}
-      <Card>
-        <h2 className="mb-2 font-display text-lg font-bold">Invoices</h2>
-        {!invoices?.length ? <Empty message="No invoices." /> : (
-          <div className="space-y-2">
-            {invoices.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between border-b border-surface-line py-2 text-sm">
-                <div>{inv.invoice_no} · {formatDateTime(inv.created_at)}</div>
-                <div className="flex items-center gap-2">
-                  <span>{formatINR(inv.total_minor)}</span>
-                  <Button variant="ghost" onClick={() => download(inv.id)}>PDF</Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+    <div className="space-y-6">
+      <PageHeader title="Payments" description="Receipts, invoices and your balance" />
+
+      <section aria-label="Payment summary" className="grid grid-cols-2 gap-3">
+        <div className="rounded-[24px] border border-white/5 bg-surface p-4">
+          <p className="text-xs font-medium text-muted">Total paid</p>
+          {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(paidTotal)}</p>}
+        </div>
+        <div className={cn('rounded-[24px] p-4', balance > 0 ? 'bg-brand text-ink' : 'border border-white/5 bg-surface')}>
+          <p className={cn('text-xs font-medium', balance > 0 ? 'text-ink/70' : 'text-muted')}>Balance due</p>
+          {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(balance)}</p>}
+        </div>
+      </section>
+
+      <Tabs
+        label="Payment records"
+        variant="pill"
+        value={tab}
+        onValueChange={(v) => setParams(v === 'invoices' ? { tab: 'invoices' } : {}, { replace: true })}
+        items={[
+          { value: 'payments', label: 'Payments', count: payments.data?.length },
+          { value: 'invoices', label: 'Invoices', count: invoices.data?.length },
+        ]}
+      />
+
+      {tab === 'payments' ? <PaymentTimeline query={payments} /> : <InvoiceList query={invoices} />}
+
+      <Notice tone="info" title="Something doesn’t look right?">
+        Payments are recorded by the gym and can’t be changed in the app. <Link to="/member/support" className="font-semibold text-info-fg underline-offset-4 hover:underline">Contact the gym</Link> and they will check it for you.
+      </Notice>
     </div>
+  );
+}
+
+function PaymentTimeline({ query }: { query: UseQueryResult<Payment[]> }) {
+  if (query.isPending) return <LoadingState label="Loading payments" />;
+  if (query.isError) return <ErrorState error={query.error} title="Couldn’t load payments" onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
+  if (query.data.length === 0) return <EmptyState icon={<Receipt />} title="No payments yet" description="When the gym records a payment, your receipt will appear here." />;
+
+  return (
+    <ol aria-label="Payment history" className="relative space-y-3">
+      {query.data.map((p) => <PaymentRow key={p.id} payment={p} />)}
+    </ol>
+  );
+}
+
+function PaymentRow({ payment: p }: { payment: Payment }) {
+  const [busy, setBusy] = useState<'download' | 'share' | null>(null);
+  const reversed = p.status === 'reversed' || p.status === 'adjusted';
+  const shareable = canSharePdf();
+
+  const run = async (action: 'download' | 'share') => {
+    setBusy(action);
+    try {
+      const pdf = await api.payments.receiptPdf(p.id);
+      if (action === 'share') {
+        const outcome = await sharePdf(pdf, `Receipt ${p.receipt_no ?? ''}`.trim());
+        if (outcome === 'downloaded') toast.success('Receipt downloaded');
+      } else {
+        downloadPdf(pdf);
+        toast.success('Receipt downloaded');
+      }
+    } catch (error) {
+      toast.error('We couldn’t prepare the receipt', { description: `${userMessageForError(error)} Your payment record is safe — please try again.` });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <li className="rounded-[24px] border border-white/5 bg-surface p-4">
+      <div className="flex items-start gap-3">
+        <IconBubble tone={reversed ? 'default' : 'positive'}><Receipt /></IconBubble>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className={cn('font-display text-xl font-bold leading-tight tabular', reversed && 'text-muted line-through')}>{formatINR(p.amount_minor)}</p>
+              <p className="mt-0.5 text-xs text-muted tabular">{formatDateTime(p.received_at)}</p>
+            </div>
+            <StatusChip status={p.status} kind="payment" />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <Chip tone="info">{paymentModeLabel(p.mode)}</Chip>
+            {p.membership_plan_name && <Chip>{p.membership_plan_name}</Chip>}
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+            <dt className="text-muted">Receipt no.</dt>
+            <dd className="text-right font-medium tabular text-fg">{p.receipt_no ?? '—'}</dd>
+            <dt className="text-muted">Reference</dt>
+            <dd className="truncate text-right font-medium tabular text-fg">{p.reference ?? '—'}</dd>
+          </dl>
+          {reversed && p.reversal_reason && <p className="mt-2 text-xs text-muted">This payment was reversed by the gym on <span className="tabular">{formatDate(p.reversed_at)}</span>.</p>}
+          {p.receipt_no && !reversed && (
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="secondary" className="flex-1 rounded-full" loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-4" />} onClick={() => void run('download')}>
+                Receipt PDF
+              </Button>
+              {shareable && (
+                <IconButton label="Share receipt" variant="secondary" loading={busy === 'share'} disabled={busy !== null} icon={<Share2 aria-hidden className="size-4" />} onClick={() => void run('share')} />
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function InvoiceList({ query }: { query: UseQueryResult<Invoice[]> }) {
+  if (query.isPending) return <LoadingState label="Loading invoices" />;
+  if (query.isError) return <ErrorState error={query.error} title="Couldn’t load invoices" onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
+  const issued = query.data.filter((i) => i.status !== 'draft');
+  if (issued.length === 0) return <EmptyState icon={<FileText />} title="No invoices yet" description="Invoices issued by the gym will appear here." />;
+  return (
+    <ul className="divide-y divide-line overflow-hidden rounded-[24px] border border-white/5 bg-surface">
+      {issued.map((inv) => (
+        <li key={inv.id}>
+          <ListItem
+            to={`/member/invoices/${inv.id}`}
+            leading={<IconBubble tone={inv.balance_minor > 0 && inv.status === 'finalised' ? 'accent' : 'info'}><FileText /></IconBubble>}
+            title={<span className="tabular">{inv.invoice_no}</span>}
+            subtitle={<>{inv.plan_name_snapshot} · <span className="tabular">{formatDate(inv.invoice_date)}</span></>}
+            trailing={
+              <span className="flex flex-col items-end gap-1">
+                <span className="font-display font-semibold tabular">{formatINR(inv.total_minor)}</span>
+                {inv.status === 'finalised' && inv.balance_minor > 0 ? (
+                  <StatusChip status="due" kind="invoice" label={`${formatINR(inv.balance_minor)} due`} />
+                ) : (
+                  <StatusChip status={inv.status === 'finalised' ? 'paid' : inv.status} kind="invoice" />
+                )}
+              </span>
+            }
+          />
+        </li>
+      ))}
+    </ul>
   );
 }

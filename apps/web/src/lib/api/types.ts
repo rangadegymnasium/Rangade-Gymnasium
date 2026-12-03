@@ -1,6 +1,33 @@
 import type {
+  AccountStatus,
+  AccountStatusResult,
   AttendanceCorrectionInput,
+  AttendanceManualInput,
+  AttendanceSettings,
+  AttendanceToday,
+  HealthAccessLogEntry,
+  InvoiceAdjustment,
+  InvoiceAdjustmentInput,
+  InvoiceAdjustmentType,
+  MemberNote,
+  MemberNoteCategory,
+  PaymentDisputeResolution,
+  PaymentReviewItem,
+  PrivacyRequest,
+  PrivacyRequestStatus,
+  PrivacyRequestType,
+  RolePermissions,
+  SecurityEvent,
+  SecurityEventType,
+  StaffMemberSummary,
+  StatusRefreshResult,
   AttendanceMonthSummary,
+  AttendanceCorrectionEntry,
+  AuditFilters,
+  InvoiceTotals,
+  MembershipFilters,
+  PausedMember,
+  PaymentTotals,
   AttendanceRecord,
   AuthUser,
   AuditLog,
@@ -65,12 +92,36 @@ export interface SchedulerResult {
   queued: number;
   cancelled: number;
   suppressed: number;
+  /** 7-day rejoining follow-up tasks created in this run. */
+  tasks_created?: number;
+  business_date?: string;
 }
 
 export interface DispatchResult {
   sent: number;
   failed: number;
   suppressed: number;
+  /** True when MESSAGING_MODE is disabled: nothing was claimed. */
+  disabled?: boolean;
+}
+
+export interface AdjustmentFilters {
+  invoice_id?: string;
+  member_id?: string;
+  type?: InvoiceAdjustmentType | 'all';
+  from?: string;
+  to?: string;
+}
+
+export interface PrivacyRequestFilters {
+  /** 'pending' = open or in progress. */
+  status?: PrivacyRequestStatus | 'pending' | 'all';
+  member_id?: string;
+}
+
+export interface SecurityEventFilters {
+  event_type?: SecurityEventType | 'all';
+  limit?: number;
 }
 
 export interface TaskInput {
@@ -138,10 +189,29 @@ export interface AppApi {
     deactivate(id: string, reason: string): Promise<void>;
     duplicates(phone: string, excludeId?: string): Promise<MemberDuplicate[]>;
     merge(sourceId: string, targetId: string, reason: string): Promise<void>;
+    /** Operational notes (admin + staff). */
+    notes(memberId: string, includeArchived?: boolean): Promise<MemberNote[]>;
+    addNote(memberId: string, body: string, category?: MemberNoteCategory): Promise<MemberNote>;
+    archiveNote(noteId: string, reason?: string): Promise<MemberNote>;
+    /** Staff-safe member view: no health, payment or balance data. */
+    staffSummary(memberId: string): Promise<StaffMemberSummary>;
+    /** Admin: invites a login for an existing member (verified email via Auth invite). */
+    inviteLogin(memberId: string): Promise<{ member_id: string; user_id: string }>;
   };
   health: {
     list(memberId: string): Promise<HealthDeclaration[]>;
     submit(memberId: string, input: HealthDeclarationInput): Promise<HealthDeclaration>;
+    /** Who viewed health declarations (admins with health access only). */
+    accessLog(memberId?: string): Promise<HealthAccessLogEntry[]>;
+    /** Admin/staff with health access: escalate a declaration for owner review. */
+    flagForReview(declarationId: string, reason: string): Promise<void>;
+    /** Admin with health access: clear the owner-review flag. */
+    markReviewed(declarationId: string, note?: string): Promise<void>;
+  };
+  privacy: {
+    list(filters?: PrivacyRequestFilters): Promise<PrivacyRequest[]>;
+    create(memberId: string, type: PrivacyRequestType, details: string): Promise<PrivacyRequest>;
+    resolve(id: string, status: Exclude<PrivacyRequestStatus, 'open'>, note: string): Promise<PrivacyRequest>;
   };
   plans: {
     list(includeInactive?: boolean): Promise<MembershipPlan[]>;
@@ -149,13 +219,7 @@ export interface AppApi {
     deactivate(id: string): Promise<void>;
   };
   memberships: {
-    list(filters: {
-      search?: string;
-      status?: string;
-      member_id?: string;
-      page?: number;
-      page_size?: number;
-    }): Promise<Paged<Membership>>;
+    list(filters: MembershipFilters): Promise<Paged<Membership>>;
     forMember(memberId: string): Promise<Membership[]>;
     create(input: MembershipInput): Promise<Membership>;
     renew(id: string, input: Omit<MembershipInput, 'member_id'>): Promise<Membership>;
@@ -164,32 +228,56 @@ export interface AppApi {
     setHold(id: string, onHold: boolean, reason: string): Promise<Membership>;
   };
   payments: {
-    list(filters: PaymentFilters): Promise<Paged<Payment>>;
+    list(filters: PaymentFilters): Promise<Paged<Payment> & { totals?: PaymentTotals }>;
     record(input: PaymentInput): Promise<Payment>;
     reverse(id: string, reason: string): Promise<Payment>;
     receiptPdf(id: string): Promise<PdfResult>;
+    /** Flags a payment for review. Payment stays `paid`; membership is untouched. */
+    flagDispute(id: string, reason: string): Promise<Payment>;
+    resolveDispute(id: string, resolution: PaymentDisputeResolution, note: string): Promise<Payment>;
+    /** Open disputes plus recent reversals that left a balance. */
+    reviewQueue(): Promise<PaymentReviewItem[]>;
   };
   invoices: {
-    list(filters: InvoiceFilters): Promise<Paged<Invoice>>;
+    list(filters: InvoiceFilters): Promise<Paged<Invoice> & { totals?: InvoiceTotals }>;
     get(id: string): Promise<Invoice>;
     pdf(id: string): Promise<PdfResult>;
     cancel(id: string, reason: string): Promise<Invoice>;
+    adjustments(invoiceId: string): Promise<InvoiceAdjustment[]>;
+    /** Credit note, debit note or cancellation; the original invoice is never edited. */
+    createAdjustment(input: InvoiceAdjustmentInput): Promise<InvoiceAdjustment>;
+    adjustmentsList(filters?: AdjustmentFilters): Promise<InvoiceAdjustment[]>;
   };
   staff: {
     list(): Promise<StaffProfile[]>;
     create(input: StaffInput): Promise<StaffProfile>;
     update(id: string, input: Omit<StaffInput, 'create_login'>): Promise<StaffProfile>;
     deactivate(id: string, reason: string): Promise<void>;
+    /** Suspend / deactivate / reactivate a login; revokes sessions when blocking. */
+    setAccountStatus(userId: string, status: Exclude<AccountStatus, 'invited'>, reason: string): Promise<AccountStatusResult>;
+    /** `reason` (min 5 chars) is stored in the audit log when given; the Supabase RPC requires it. */
+    updatePermissions(userId: string, permissions: Partial<RolePermissions>, reason?: string): Promise<{ user_id: string; permissions: Partial<RolePermissions> }>;
+    /** Re-sends the Auth invitation to a login that has not been activated yet. */
+    resendInvite(userId: string): Promise<{ user_id: string; resent: boolean }>;
+    revokeSessions(userId: string): Promise<{ user_id: string; sessions_revoked: boolean }>;
   };
   attendance: {
-    today(): Promise<{ record: AttendanceRecord | null; staff: StaffProfile | null }>;
+    today(): Promise<AttendanceToday>;
     checkIn(): Promise<AttendanceRecord>;
     checkOut(): Promise<AttendanceRecord>;
     history(staffId?: string, from?: string, to?: string): Promise<AttendanceRecord[]>;
     daily(date: string): Promise<AttendanceRecord[]>;
     monthly(month: string, staffId?: string): Promise<AttendanceMonthSummary[]>;
+    /** Signed-in staff member's own month (YYYY-MM); null if no staff profile data. */
+    mySummary(month: string): Promise<AttendanceMonthSummary | null>;
     correct(input: AttendanceCorrectionInput): Promise<AttendanceRecord>;
     exceptions(date?: string): Promise<AttendanceRecord[]>;
+    settings(): Promise<AttendanceSettings>;
+    saveSettings(input: Partial<AttendanceSettings>): Promise<AttendanceSettings>;
+    /** Admin entry for leave/absence/off day or a missed check-in; reason required. */
+    createManual(input: AttendanceManualInput): Promise<AttendanceRecord>;
+    /** Original vs corrected values, reason, actor and time (admin, or staff for own records). */
+    corrections(attendanceId: string): Promise<AttendanceCorrectionEntry[]>;
   };
   tasks: {
     list(filters?: {
@@ -200,6 +288,10 @@ export interface AppApi {
     }): Promise<Task[]>;
     create(input: TaskInput): Promise<Task>;
     updateStatus(id: string, status: TaskStatus): Promise<Task>;
+    /** Staff (assigned/unassigned tasks) or admin; reason required, audited. */
+    reschedule(id: string, dueDate: string, reason: string): Promise<Task>;
+    /** Marks escalated, high priority, hands to an active admin; reason required. */
+    escalate(id: string, reason: string): Promise<Task>;
   };
   notifications: {
     list(filters: NotificationFilters): Promise<Paged<NotificationOutboxItem>>;
@@ -217,6 +309,10 @@ export interface AppApi {
     dispatchDue(): Promise<DispatchResult>;
     retry(id: string): Promise<void>;
     cancel(id: string, reason: string): Promise<void>;
+    /** Re-derives stored membership/member statuses (also runs daily via cron). */
+    refreshStatuses(): Promise<StatusRefreshResult>;
+    /** Members whose reminders are paused today or later. */
+    pausedMembers(): Promise<PausedMember[]>;
   };
   reports: {
     run(type: ReportType, filters: ReportFilters): Promise<ReportResult>;
@@ -227,14 +323,8 @@ export interface AppApi {
     gym(): Promise<Gym>;
     updateGym(input: GymUpdateInput): Promise<Gym>;
     integrations(): Promise<IntegrationStatus>;
-    audit(filters: {
-      search?: string;
-      action?: string;
-      from?: string;
-      to?: string;
-      page?: number;
-      page_size?: number;
-    }): Promise<Paged<AuditLog>>;
+    audit(filters: AuditFilters): Promise<Paged<AuditLog>>;
+    securityEvents(filters?: SecurityEventFilters): Promise<SecurityEvent[]>;
   };
   memberPortal: {
     summary(): Promise<MemberPortalSummary>;
@@ -246,5 +336,7 @@ export interface AppApi {
     updatePreferences(input: NotificationPreferenceInput): Promise<void>;
     requestRenewal(message: string): Promise<Task>;
     supportRequest(subject: string, message: string): Promise<Task>;
+    privacyRequests(): Promise<PrivacyRequest[]>;
+    submitPrivacyRequest(type: PrivacyRequestType, details: string): Promise<PrivacyRequest>;
   };
 }

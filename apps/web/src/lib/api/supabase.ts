@@ -1,11 +1,23 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { buildInvoicePdf } from '@/lib/pdf/invoice-pdf';
-import { buildReportPdf } from '@/lib/pdf/report-pdf';
-import { buildReceiptPdf } from '@/lib/pdf/receipt-pdf';
+import { supabaseSessionStorage } from '@/app/session-storage';
 import { formatINRPlain } from '@/lib/money';
 import { ApiError, type ApiErrorCode } from '@/lib/api/errors';
-import type { AppApi, DispatchResult, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
+import type { AdjustmentFilters, AppApi, DispatchResult, PrivacyRequestFilters, SecurityEventFilters, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
 import type {
+  AccountStatusResult,
+  AttendanceManualInput,
+  AttendanceSettings,
+  AttendanceToday,
+  HealthAccessLogEntry,
+  InvoiceAdjustment,
+  InvoiceAdjustmentInput,
+  MemberNote,
+  PaymentReviewItem,
+  PrivacyRequest,
+  RolePermissions,
+  SecurityEvent,
+  StaffMemberSummary,
+  StatusRefreshResult,
   AttendanceCorrectionInput,
   AttendanceMonthSummary,
   AttendanceRecord,
@@ -45,6 +57,8 @@ import type {
   StaffProfile,
   Task,
   TaskStatus,
+  AttendanceCorrectionEntry,
+  PausedMember,
 } from '@/types/domain';
 
 const API_ERROR_CODES: ApiErrorCode[] = [
@@ -63,7 +77,8 @@ function getClient(): SupabaseClient {
   }
   try {
     client = createClient(url, publishableKey, {
-      auth: { autoRefreshToken: true, detectSessionInUrl: true, persistSession: true },
+      // Native builds keep the session in Keychain/Keystore; web uses localStorage.
+      auth: { autoRefreshToken: true, detectSessionInUrl: true, persistSession: true, storage: supabaseSessionStorage },
       global: { headers: { 'X-Client-Info': 'rangade-gymnasium-web' } },
     });
     return client;
@@ -123,7 +138,14 @@ export const supabaseApi: AppApi = {
   auth: {
     async signIn(email, password) {
       const { error } = await getClient().auth.signInWithPassword({ email: email.trim(), password });
-      if (error) throw toApiError(error);
+      if (error) {
+        // Server-side audit of the failure (hashed address, rate-capped). Never
+        // blocks or changes the user-facing error.
+        void getClient().rpc('auth_login_failure_record', {
+          p_email: email.trim(), p_reason: error.code ?? error.status?.toString() ?? 'invalid_credentials',
+        }).then(() => undefined, () => undefined);
+        throw toApiError(error);
+      }
       try {
         const state = await bootstrapSession();
         if (!state.user) throw new ApiError('FORBIDDEN', 'This account is not linked to an active Rangade Gymnasium profile.');
@@ -148,6 +170,8 @@ export const supabaseApi: AppApi = {
     async updatePassword(password) {
       const { error } = await getClient().auth.updateUser({ password });
       if (error) throw toApiError(error);
+      // End sessions on other devices after a password change.
+      await getClient().auth.signOut({ scope: 'others' }).catch(() => undefined);
     },
     async refreshSession() {
       const { error } = await getClient().auth.refreshSession();
@@ -198,11 +222,29 @@ export const supabaseApi: AppApi = {
     async deactivate(id: string, reason: string) { await rpc('member_deactivate', { p_member_id: id, p_reason: reason }); },
     duplicates(phone: string, excludeId?: string) { return rpc<MemberDuplicate[]>('members_duplicates', { p_phone: phone, p_exclude: excludeId ?? null }); },
     async merge(sourceId: string, targetId: string, reason: string) { await rpc('member_merge', { p_source_id: sourceId, p_target_id: targetId, p_reason: reason }); },
+    notes: (memberId: string, includeArchived = false) => rpc<MemberNote[]>('member_notes_list', { p_member_id: memberId, p_include_archived: includeArchived }),
+    addNote: (memberId: string, body: string, category = 'general') => rpc<MemberNote>('member_note_add', { p_member_id: memberId, p_body: body, p_category: category }),
+    archiveNote: (noteId: string, reason?: string) => rpc<MemberNote>('member_note_archive', { p_note_id: noteId, p_reason: reason ?? null }),
+    staffSummary: (memberId: string) => rpc<StaffMemberSummary>('staff_member_summary', { p_member_id: memberId }),
+    inviteLogin: (memberId: string) => invoke<{ member_id: string; user_id: string }>('admin-user', { action: 'invite_member_login', member_id: memberId }),
   },
 
   health: {
     list(memberId: string) { return rpc<HealthDeclaration[]>('health_list', { p_member_id: memberId }); },
     submit(memberId: string, input: HealthDeclarationInput) { return rpc<HealthDeclaration>('health_declaration_submit', { p_member_id: memberId, p_payload: input }); },
+    accessLog: (memberId?: string) => rpc<HealthAccessLogEntry[]>('health_access_log_list', { p_member_id: memberId ?? null }),
+    flagForReview: async (declarationId: string, reason: string) => {
+      await rpc('health_declaration_flag', { p_declaration_id: declarationId, p_reason: reason });
+    },
+    markReviewed: async (declarationId: string, note?: string) => {
+      await rpc('health_declaration_mark_reviewed', { p_declaration_id: declarationId, p_note: note ?? null });
+    },
+  },
+
+  privacy: {
+    list: (filters: PrivacyRequestFilters = {}) => rpc<PrivacyRequest[]>('privacy_requests_list', { p_filters: filters }),
+    create: (memberId, type, details) => rpc<PrivacyRequest>('privacy_request_create', { p_member_id: memberId, p_type: type, p_details: details }),
+    resolve: (id, status, note) => rpc<PrivacyRequest>('privacy_request_resolve', { p_request_id: id, p_status: status, p_note: note }),
   },
 
   plans: {
@@ -253,10 +295,14 @@ export const supabaseApi: AppApi = {
         invoice: Invoice | null;
         member: Pick<Member, 'full_name' | 'member_code' | 'phone' | 'email' | 'address'>;
       }>('receipt_get', { p_payment_id: id });
+      const { buildReceiptPdf } = await import('@/lib/pdf/receipt-pdf');
       const bytes = await buildReceiptPdf(receipt);
       const receiptNumber = receipt.payment.receipt_no?.replaceAll('/', '-') ?? id;
       return { blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), filename: `${receiptNumber}.pdf` };
     },
+    flagDispute: (id: string, reason: string) => rpc<Payment>('payment_flag_dispute', { p_payment_id: id, p_reason: reason }),
+    resolveDispute: (id, resolution, note) => rpc<Payment>('payment_dispute_resolve', { p_payment_id: id, p_resolution: resolution, p_note: note }),
+    reviewQueue: () => rpc<PaymentReviewItem[]>('payments_review_queue'),
   },
 
   invoices: {
@@ -269,10 +315,16 @@ export const supabaseApi: AppApi = {
         bootstrapSession(),
       ]);
       if (!session.gym) throw new ApiError('NOT_FOUND', 'Gym details are unavailable for this invoice.');
+      const { buildInvoicePdf } = await import('@/lib/pdf/invoice-pdf');
       const bytes = await buildInvoicePdf({ gym: session.gym, invoice, payments });
       return { blob: new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), filename: `${invoice.invoice_no.replaceAll('/', '-')}.pdf` };
     },
     cancel(id: string, reason: string) { return rpc<Invoice>('invoice_cancel', { p_invoice_id: id, p_reason: reason }); },
+    adjustments: (invoiceId: string) => rpc<InvoiceAdjustment[]>('invoice_adjustments_list', { p_filters: { invoice_id: invoiceId } }),
+    createAdjustment: (input: InvoiceAdjustmentInput) => rpc<InvoiceAdjustment>('invoice_adjustment_create', {
+      p_invoice_id: input.invoice_id, p_type: input.adjustment_type, p_amount_minor: input.amount_minor, p_reason: input.reason,
+    }),
+    adjustmentsList: (filters: AdjustmentFilters = {}) => rpc<InvoiceAdjustment[]>('invoice_adjustments_list', { p_filters: filters }),
   },
 
   staff: {
@@ -292,15 +344,26 @@ export const supabaseApi: AppApi = {
     },
     update(id: string, input: Omit<StaffInput, 'create_login'>) { return rpc<StaffProfile>('staff_update', { p_staff_id: id, p_payload: input }); },
     async deactivate(id: string, reason: string) { await rpc('staff_deactivate', { p_staff_id: id, p_reason: reason }); },
+    // Goes through the admin-user function so Auth bans the login and live
+    // sessions are revoked, not only the database status.
+    setAccountStatus: (userId, status, reason) => invoke<AccountStatusResult>('admin-user', { action: 'set_status', user_id: userId, status, reason }),
+    updatePermissions: (userId: string, permissions: Partial<RolePermissions>, reason?: string) =>
+      rpc<{ user_id: string; permissions: Partial<RolePermissions> }>('user_role_update_permissions',
+        reason === undefined
+          ? { p_user_id: userId, p_permissions: permissions }
+          : { p_user_id: userId, p_permissions: permissions, p_reason: reason }),
+    resendInvite: (userId: string) => invoke<{ user_id: string; resent: boolean }>('admin-user', { action: 'resend_invite', user_id: userId }),
+    revokeSessions: (userId: string) => invoke<{ user_id: string; sessions_revoked: boolean }>('admin-user', { action: 'revoke_sessions', user_id: userId }),
   },
 
   attendance: {
-    today: () => rpc<{ record: AttendanceRecord | null; staff: StaffProfile | null }>('attendance_today'),
+    today: () => rpc<AttendanceToday>('attendance_today'),
     checkIn: () => rpc<AttendanceRecord>('attendance_check_in'),
     checkOut: () => rpc<AttendanceRecord>('attendance_check_out'),
     history: (staffId?: string, from?: string, to?: string) => rpc<AttendanceRecord[]>('attendance_history', { p_staff_id: staffId ?? null, p_from: from ?? null, p_to: to ?? null }),
     daily: (date: string) => rpc<AttendanceRecord[]>('attendance_daily', { p_date: date }),
     monthly: (month: string, staffId?: string) => rpc<AttendanceMonthSummary[]>('attendance_monthly', { p_month: month, p_staff_id: staffId ?? null }),
+    mySummary: (month: string) => rpc<AttendanceMonthSummary | null>('attendance_my_summary', { p_month: month }),
     correct(input: AttendanceCorrectionInput) {
       return rpc<AttendanceRecord>('attendance_correct', {
         p_attendance_id: input.attendance_id,
@@ -311,12 +374,21 @@ export const supabaseApi: AppApi = {
       });
     },
     exceptions: (date?: string) => rpc<AttendanceRecord[]>('attendance_exceptions', date ? { p_date: date } : {}),
+    settings: () => rpc<AttendanceSettings>('attendance_settings_get'),
+    saveSettings: (input: Partial<AttendanceSettings>) => rpc<AttendanceSettings>('attendance_settings_save', { p_settings: input }),
+    createManual: (input: AttendanceManualInput) => rpc<AttendanceRecord>('attendance_record_create_manual', {
+      p_staff_id: input.staff_id, p_date: input.attendance_date, p_status: input.status,
+      p_check_in: input.check_in_at ?? null, p_check_out: input.check_out_at ?? null, p_reason: input.reason,
+    }),
+    corrections: (attendanceId: string) => rpc<AttendanceCorrectionEntry[]>('attendance_corrections_list', { p_attendance_id: attendanceId }),
   },
 
   tasks: {
     list: (filters = {}) => rpc<Task[]>('task_list', { p_filters: filters }),
     create: (input: TaskInput) => rpc<Task>('task_create', { p_payload: input }),
     updateStatus: (id: string, status: TaskStatus) => rpc<Task>('task_update_status', { p_task_id: id, p_status: status }),
+    reschedule: (id: string, dueDate: string, reason: string) => rpc<Task>('task_reschedule', { p_task_id: id, p_due_date: dueDate, p_reason: reason }),
+    escalate: (id: string, reason: string) => rpc<Task>('task_escalate', { p_task_id: id, p_reason: reason }),
   },
 
   notifications: {
@@ -331,10 +403,12 @@ export const supabaseApi: AppApi = {
     async resumeMember(memberId: string) { await rpc('notification_resume', { p_member_id: memberId }); },
     rules: () => rpc<ReminderRule[]>('reminder_rules_list'),
     saveRule: (rule: ReminderRule) => rpc<ReminderRule>('reminder_rule_save', { p_payload: rule }),
-    async runScheduler() { return rpc<SchedulerResult>('reminder_schedule'); },
+    async runScheduler() { return rpc<SchedulerResult>('reminder_schedule', { p_today: null }); },
     async dispatchDue() { return invoke<DispatchResult>('dispatch-notifications', { action: 'dispatch' }); },
     async retry(id: string) { await rpc('notification_retry', { p_outbox_id: id }); },
     async cancel(id: string, reason: string) { await rpc('notification_cancel', { p_outbox_id: id, p_reason: reason }); },
+    refreshStatuses: () => rpc<StatusRefreshResult>('membership_status_refresh', { p_today: null }),
+    pausedMembers: () => rpc<PausedMember[]>('notification_paused_members'),
   },
 
   reports: {
@@ -356,6 +430,7 @@ export const supabaseApi: AppApi = {
       const result = await rpc<ReportResult>('report_run', { p_type: type, p_filters: filters });
       if (result.columns.length === 0) throw new ApiError('VALIDATION', 'This report has no columns to export.');
       await rpc('report_export_log', { p_type: type, p_filters: filters, p_rows: result.rows.length, p_format: 'pdf' });
+      const { buildReportPdf } = await import('@/lib/pdf/report-pdf');
       const bytes = await buildReportPdf(result);
       return {
         filename: `${type.replaceAll('_', '-')}-${new Date().toISOString().slice(0, 10)}.pdf`,
@@ -369,6 +444,7 @@ export const supabaseApi: AppApi = {
     updateGym: (input: GymUpdateInput) => rpc<Gym>('settings_update', { p_payload: input }),
     integrations: () => invoke<IntegrationStatus>('integration-status', {}),
     async audit(filters) { return asPaged<import('@/types/domain').AuditLog>(await rpc('settings_audit', { p_filters: filters })); },
+    securityEvents: (filters: SecurityEventFilters = {}) => rpc<SecurityEvent[]>('security_events_list', { p_filters: filters }),
   },
 
   memberPortal: {
@@ -381,5 +457,7 @@ export const supabaseApi: AppApi = {
     async updatePreferences(input: NotificationPreferenceInput) { await rpc('member_portal_update_preferences', { p_payload: input }); },
     requestRenewal: (message: string) => rpc<Task>('member_portal_request_renewal', { p_message: message }),
     supportRequest: (subject: string, message: string) => rpc<Task>('member_portal_support_request', { p_subject: subject, p_message: message }),
+    privacyRequests: () => rpc<PrivacyRequest[]>('member_portal_privacy_requests'),
+    submitPrivacyRequest: (type, details) => rpc<PrivacyRequest>('member_portal_privacy_submit', { p_type: type, p_details: details }),
   },
 };

@@ -23,6 +23,8 @@ import {
   paginate,
   requireAdmin,
   requireStaffOrAdmin,
+  hasHealthAccess,
+  logHealthAccess,
 } from './helpers';
 import { recordCommunicationConsent } from './notifications';
 
@@ -93,7 +95,10 @@ function filterMembers(database: ReturnType<typeof db>, filters: MemberFilters):
     });
   }
 
-  const items = rows.map((member) => mapMemberListItem(database, member));
+  let items = rows.map((member) => mapMemberListItem(database, member));
+  if (filters.has_outstanding !== undefined) {
+    items = items.filter((item) => (item.outstanding_minor > 0) === filters.has_outstanding);
+  }
   switch (filters.sort) {
     case 'name':
       items.sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -110,7 +115,7 @@ function filterMembers(database: ReturnType<typeof db>, filters: MemberFilters):
   return items;
 }
 
-export const demoMembersApi: AppApi['members'] = {
+export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'archiveNote' | 'staffSummary' | 'inviteLogin'> = {
   async list(filters) {
     const database = db();
     requireStaffOrAdmin(database);
@@ -140,15 +145,21 @@ export const demoMembersApi: AppApi['members'] = {
     const tasks = database.tasks.filter((task) => task.member_id === member.id);
     const preferences = database.preferences.find((pref) => pref.member_id === member.id) ?? null;
     const isStaff = profile.role === 'staff';
-    const canViewHealth = profile.role === 'admin' || profile.member_id === member.id;
+    const ownRecord = profile.member_id === member.id;
+    const canViewHealth = ownRecord || (profile.role !== 'member' && hasHealthAccess(profile));
     const health = canViewHealth
       ? database.health
           .filter((declaration) => declaration.member_id === member.id && declaration.is_current)
           .sort((a, b) => b.version - a.version)[0] ?? null
       : null;
 
+    if (health && !ownRecord) {
+      logHealthAccess(database, profile, member.id, 'profile_view');
+      commit(database);
+    }
     return {
       ...member,
+      health_restricted: profile.role !== 'member' && !canViewHealth,
       memberships,
       payments: isStaff ? [] : payments,
       invoices: isStaff ? [] : invoices,
@@ -179,6 +190,10 @@ export const demoMembersApi: AppApi['members'] = {
       throw new ApiError('VALIDATION', 'Enter a valid emergency contact number.');
     }
     const duplicates = duplicateCandidates(phone.e164);
+    const overrideReason = input.duplicate_override_reason?.trim() || null;
+    if (overrideReason !== null && overrideReason.length < 5) {
+      throw new ApiError('VALIDATION', 'Give a reason of at least 5 characters for keeping a duplicate.');
+    }
     if (duplicates.length > 0 && !input.allow_duplicate) {
       throw new ApiError('DUPLICATE_MEMBER', 'A member with this mobile number already exists. Review the duplicate before continuing.', {
         details: duplicates,
@@ -249,7 +264,19 @@ export const demoMembersApi: AppApi['members'] = {
       pause_reason: null,
     });
     const communicationPreferences = database.preferences[database.preferences.length - 1]!;
-    recordCommunicationConsent(database, memberId, communicationPreferences, 'member_registration');
+    const privacyNotice = input.privacy_notice_version?.trim()
+      || ((database.gym.settings as unknown as Record<string, unknown>).privacy_notice_version as string | undefined) || null;
+    member.privacy_notice_version = privacyNotice;
+    member.consent_wording_version = input.consent_wording_version?.trim() || 'registration-consent-v1';
+    member.duplicate_override_reason = duplicates.length > 0 ? overrideReason : null;
+    recordCommunicationConsent(database, memberId, communicationPreferences, 'member_registration', {
+      wording: member.consent_wording_version, privacyNotice,
+    });
+    if (duplicates.length > 0) {
+      addAudit(database, 'member.duplicate_override', 'member', memberId, {
+        reason: overrideReason ?? undefined, context: { duplicates }, profile,
+      });
+    }
     addAudit(database, 'member.created', 'member', memberId, {
       context: {
         member_code: memberCode,
@@ -437,15 +464,17 @@ export const demoMembersApi: AppApi['members'] = {
 function canAccessHealth(memberId: string): { database: ReturnType<typeof db>; profile: ReturnType<typeof currentProfile> } {
   const database = db();
   const profile = currentProfile(database);
-  if (profile.role === 'admin') return { database, profile };
   if (profile.role === 'member' && profile.member_id === memberId) return { database, profile };
-  throw new ApiError('FORBIDDEN', 'Health declarations are restricted to the owner and the member.');
+  if (profile.role !== 'member' && hasHealthAccess(profile)) return { database, profile };
+  throw new ApiError('FORBIDDEN', 'You do not have permission to view this health information.');
 }
 
-export const demoHealthApi: AppApi['health'] = {
+export const demoHealthApi: Omit<AppApi['health'], 'accessLog' | 'flagForReview' | 'markReviewed'> = {
   async list(memberId) {
     const { database, profile } = canAccessHealth(memberId);
-    if (profile.role === 'admin') {
+    if (profile.role !== 'member') {
+      logHealthAccess(database, profile, memberId, 'history_view');
+      commit(database);
       const recent = database.audit.find(
         (log) =>
           log.action === 'health_declaration.viewed' &&
@@ -462,9 +491,15 @@ export const demoHealthApi: AppApi['health'] = {
         commit(database);
       }
     }
-    return database.health
+    const rows = database.health
       .filter((declaration) => declaration.member_id === memberId)
       .sort((a, b) => b.version - a.version);
+    if (profile.role === 'member') {
+      // Owner-review flags are visible only to health-permitted staff/admins.
+      return rows.map(({ requires_owner_review: _r, flag_reason: _f, flagged_at: _fa, reviewed_by: _rb,
+        reviewed_by_name: _rn, reviewed_at: _ra, review_note: _n, ...rest }) => rest);
+    }
+    return rows.map((row) => ({ ...row, requires_owner_review: row.requires_owner_review ?? false }));
   },
 
   async submit(memberId, input) {
@@ -495,6 +530,11 @@ export const demoHealthApi: AppApi['health'] = {
       submitted_by: profile.id,
       is_current: true,
     };
+    if (declaration.injuries || declaration.physical_limitations || declaration.ongoing_conditions) {
+      declaration.requires_owner_review = true;
+      declaration.flag_reason = 'Declaration mentions an injury, limitation or ongoing condition.';
+      declaration.flagged_at = declaration.submitted_at;
+    }
     database.health.push(declaration);
     addAudit(database, 'health_declaration.submitted', 'health_declaration', declaration.id, {
       context: { member_id: memberId, version: nextVersion, submitted_by_role: profile.role },

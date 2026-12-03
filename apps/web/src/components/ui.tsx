@@ -1,60 +1,49 @@
-import React from 'react';
-import { clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-
-export function cn(...inputs: Array<string | undefined | null | false>) {
-  return twMerge(clsx(inputs));
-}
-
-export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('rounded-2xl border border-adminline bg-white p-4 shadow-card', className)}>{children}</div>;
-}
-
-export function DarkCard({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('rounded-2xl border border-surface-line bg-surface p-4', className)}>{children}</div>;
-}
-
-export function Button({ children, className, variant = 'primary', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
-  const styles = {
-    primary: 'bg-brand text-ink hover:bg-brand-600',
-    secondary: 'bg-canvas text-adminink hover:bg-adminline',
-    danger: 'bg-danger text-white hover:opacity-90',
-    ghost: 'text-adminmuted hover:bg-canvas',
-  }[variant];
-  return <button className={cn('inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50', styles, className)} {...props}>{children}</button>;
-}
-
-export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cn('w-full rounded-xl border border-adminline bg-white px-3 py-2 text-sm text-adminink outline-none focus:border-brand', props.className)} />;
-}
-
-export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cn('w-full rounded-xl border border-adminline bg-white px-3 py-2 text-sm text-adminink outline-none focus:border-brand', props.className)} />;
-}
-
-export function Label({ children, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
-  return <label {...props} className="mb-1 block text-xs font-medium text-adminmuted">{children}</label>;
-}
-
-export function PageTitle({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <div className="mb-4">
-      <h1 className="font-display text-2xl font-bold text-adminink">{title}</h1>
-      {subtitle && <p className="text-sm text-adminmuted">{subtitle}</p>}
-    </div>
-  );
-}
-
-export function Empty({ message }: { message: string }) {
-  return <div className="rounded-2xl border border-dashed border-adminline p-8 text-center text-sm text-adminmuted">{message}</div>;
-}
-
-export function StatCard({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
-  return (
-    <Card>
-      <div className="text-xs text-adminmuted">{label}</div>
-      <div className="mt-1 font-display text-2xl font-bold tabular">{value}</div>
-      {hint && <div className="mt-1 text-xs text-adminmuted">{hint}</div>}
-    </Card>
-  );
-}
+/**
+ * Rangade Gymnasium UI kit — single import path for pages: `import { Button, DataTable, … } from '@/components/ui'`.
+ * See scratchpad contracts/UI_KIT.md for props and examples.
+ * Legacy exports (Card, DarkCard, Button, Input, Select, Label, PageTitle, Empty, StatCard, cn) keep working.
+ */
+export { cn } from './cn';
+export { Button, IconButton, Spinner, buttonStyles } from './button';
+export type { ButtonProps, ButtonVariant, ButtonSize, IconButtonProps } from './button';
+export {
+  Label,
+  Field,
+  FieldError,
+  Input,
+  DateInput,
+  Textarea,
+  Select,
+  Checkbox,
+  Switch,
+  Fieldset,
+  RadioGroup,
+  controlStyles,
+  useFieldIds,
+} from './form';
+export type { FieldProps, FieldBaseProps, FieldControlProps, InputProps, DateInputProps, TextareaProps, SelectProps, SelectOption, CheckboxProps, SwitchProps, RadioGroupProps } from './form';
+export { Card, DarkCard, AccentCard, MetricCard, StatCard, SectionHeader, DescriptionList } from './card';
+export type { CardProps, MetricCardProps, MetricTrend, SectionHeaderProps, Tone } from './card';
+export { ProgressRing, ProgressBar, daysRemainingTone } from './progress';
+export type { ProgressRingProps, ProgressBarProps } from './progress';
+export { StatusChip, Chip, resolveStatus, humaniseStatus } from './status-chip';
+export type { StatusChipProps, StatusKind, ChipTone } from './status-chip';
+export { DataTable, Pagination } from './data-table';
+export type { DataTableColumn, DataTableProps, DataTablePagination, SortState, SortDirection } from './data-table';
+export { FilterBar, SearchInput } from './filter-bar';
+export type { FilterBarProps, SearchInputProps } from './filter-bar';
+export { Tabs, TabsRoot, TabsList, TabsTrigger, TabsContent } from './tabs';
+export type { TabsProps, TabItem } from './tabs';
+export { Dialog, Sheet, ConfirmDialog } from './dialog';
+export type { DialogProps, SheetProps, ConfirmDialogProps } from './dialog';
+export { Skeleton, LoadingState, EmptyState, Empty, ErrorState, PermissionDenied, OfflineBanner, Notice, QueryState } from './feedback';
+export type { EmptyStateProps, ErrorStateProps, QueryStateProps } from './feedback';
+export { PageHeader, PageTitle, GreetingHeader, greeting } from './page-header';
+export type { PageHeaderProps, Breadcrumb } from './page-header';
+export { Avatar, initials } from './avatar';
+export type { AvatarProps } from './avatar';
+export { ListItem, IconBubble, QuickAction } from './list-item';
+export type { ListItemProps } from './list-item';
+export { Timeline } from './timeline';
+export type { TimelineItem } from './timeline';
+export { Toaster, toast, notify } from './toast';

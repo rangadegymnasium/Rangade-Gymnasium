@@ -1,0 +1,207 @@
+import type {
+  GymSettings,
+  NotificationCategory,
+  NotificationOutboxItem,
+  NotificationStatus,
+} from '@/types/domain';
+
+/**
+ * Message tokens the server-side dispatcher (supabase/functions/dispatch-notifications) can fill in.
+ * Anything else renders as an empty string, so the editor warns about unknown tokens.
+ */
+export const SUPPORTED_TOKENS = [
+  'member_name',
+  'member_code',
+  'gym_name',
+  'plan_name',
+  'due_date',
+  'expiry_date',
+  'outstanding_amount',
+  'payment_amount',
+  'payment_mode',
+  'receipt_no',
+  'support_phone',
+  'support_email',
+] as const;
+
+export type SupportedToken = (typeof SUPPORTED_TOKENS)[number];
+
+/** Clearly fictional values used only for previews. Never real member data, never health data. */
+export const SAMPLE_VALUES: Record<SupportedToken, string> = {
+  member_name: 'Asha Patil',
+  member_code: 'RG-0001',
+  gym_name: 'Rangade Gymnasium',
+  plan_name: 'Monthly',
+  due_date: '07 Dec 2026',
+  expiry_date: '07 Dec 2026',
+  outstanding_amount: '₹1,200.00',
+  payment_amount: '₹1,200.00',
+  payment_mode: 'UPI',
+  receipt_no: 'RG/2026-27/0012',
+  support_phone: '+91 90000 00000',
+  support_email: 'help@example.com',
+};
+
+export interface TemplateKeyInfo {
+  /** Template key as named in TSD 10.4. */
+  specKey: string;
+  /** Category stored by the app. */
+  category: NotificationCategory;
+  label: string;
+  purpose: string;
+  suggested: SupportedToken[];
+  /** Marketing / rejoining messages need separate permission (SOP 12.2, TSD 10.3). */
+  marketing: boolean;
+}
+
+export const TEMPLATE_KEYS: TemplateKeyInfo[] = [
+  { specKey: 'membership_due_4d', category: 'membership_due_4d', label: 'First reminder (4 days before)', purpose: 'First due / expiry reminder', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
+  { specKey: 'membership_due_3d', category: 'membership_due_3d', label: 'Second reminder (3 days before)', purpose: 'Second due / expiry reminder', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
+  { specKey: 'membership_due_date', category: 'membership_due_date', label: 'Due date notice', purpose: 'Fee due today', suggested: ['member_name', 'due_date', 'outstanding_amount', 'support_phone'], marketing: false },
+  { specKey: 'membership_overdue', category: 'membership_overdue', label: 'Overdue reminder', purpose: 'Outstanding balance after the due date', suggested: ['member_name', 'outstanding_amount', 'support_phone'], marketing: false },
+  { specKey: 'membership_expired', category: 'membership_expired', label: 'Expiry notice', purpose: 'Membership has expired', suggested: ['member_name', 'expiry_date', 'support_phone'], marketing: false },
+  { specKey: 'membership_rejoin_7d', category: 'membership_rejoin_7d', label: 'Rejoining follow-up (7 days after)', purpose: 'Ask whether the member wishes to restart', suggested: ['member_name', 'gym_name', 'support_phone'], marketing: true },
+  { specKey: 'membership_rejoin_final', category: 'membership_rejoin_final', label: 'Final rejoining follow-up (optional)', purpose: 'Optional last follow-up 15–30 days after expiry', suggested: ['member_name', 'gym_name', 'support_phone'], marketing: true },
+  { specKey: 'payment_received', category: 'payment_receipt', label: 'Payment received', purpose: 'Payment acknowledgement', suggested: ['member_name', 'payment_amount', 'receipt_no'], marketing: false },
+  { specKey: 'invoice_ready', category: 'invoice_ready', label: 'Invoice ready', purpose: 'Invoice available to download', suggested: ['member_name', 'receipt_no'], marketing: false },
+  { specKey: 'welcome', category: 'welcome', label: 'Welcome', purpose: 'Account activated', suggested: ['member_name', 'member_code', 'gym_name'], marketing: false },
+  { specKey: 'renewal_confirmed', category: 'renewal_confirmed', label: 'Renewal confirmed', purpose: 'Renewal recorded', suggested: ['member_name', 'plan_name', 'expiry_date'], marketing: false },
+  { specKey: 'renewal_request', category: 'renewal_request', label: 'Renewal request received', purpose: 'Acknowledge a renewal request', suggested: ['member_name', 'support_phone'], marketing: false },
+];
+
+/** The six keys TSD 10.4 requires; shown first and flagged when missing. */
+export const REQUIRED_SPEC_KEYS = ['membership_due_4d', 'membership_due_3d', 'membership_expired', 'membership_rejoin_7d', 'payment_received', 'invoice_ready'];
+
+export function templateKeyInfo(category: NotificationCategory): TemplateKeyInfo {
+  return TEMPLATE_KEYS.find((info) => info.category === category) ?? {
+    specKey: category,
+    category,
+    label: category,
+    purpose: '',
+    suggested: [],
+    marketing: false,
+  };
+}
+
+export function categoryLabel(category: string): string {
+  return TEMPLATE_KEYS.find((info) => info.category === category)?.label ?? category.replace(/_/g, ' ');
+}
+
+const TOKEN_RE = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
+
+export function extractTokens(body: string): string[] {
+  const found = new Set<string>();
+  for (const match of body.matchAll(TOKEN_RE)) if (match[1]) found.add(match[1].toLowerCase());
+  return [...found];
+}
+
+/** Health / medical words that must never appear in a message token (PRD 7.2, 7.5; TSD 10.3). */
+const HEALTH_PATTERN = /(health|medical|medic|condition|injur|allerg|diagnos|pregnan|blood|disease|diabet|asthma|cardiac|heart|surgery|illness|disab|symptom|declaration)/i;
+
+export function healthTokens(body: string): string[] {
+  return extractTokens(body).filter((token) => HEALTH_PATTERN.test(token));
+}
+
+export function unknownTokens(body: string): string[] {
+  return extractTokens(body).filter((token) => !(SUPPORTED_TOKENS as readonly string[]).includes(token));
+}
+
+/** Sentences that look like they disclose health information in fixed text. */
+export function healthWordsInText(body: string): boolean {
+  const withoutTokens = body.replace(TOKEN_RE, ' ');
+  return /\b(health declaration|medical|injury|injuries|allergy|allergies|diagnosis|pregnan\w*|blood pressure|diabet\w*|asthma|heart condition)\b/i.test(withoutTokens);
+}
+
+/** Preview with fictional sample values. Health-related or unknown tokens are shown as a blocked marker, never filled. */
+export function renderPreview(body: string, overrides: Partial<Record<SupportedToken, string>> = {}): string {
+  const values: Record<string, string> = { ...SAMPLE_VALUES, ...overrides };
+  return body.replace(TOKEN_RE, (_match, raw: string) => {
+    const key = raw.toLowerCase();
+    if (HEALTH_PATTERN.test(key)) return '[blocked: health data is never sent]';
+    return values[key] ?? `[unknown: ${key}]`;
+  });
+}
+
+/* Outbox ------------------------------------------------------------- */
+
+export type FailureKind = 'transient' | 'permanent' | 'ambiguous' | 'suppressed' | 'unknown';
+
+/** Outbox row with optional backend fields added by the reminder-pipeline migration. */
+export type OutboxRow = NotificationOutboxItem & {
+  failure_kind?: string | null;
+  last_error_code?: string | null;
+};
+
+const PERMANENT_HINT = /(invalid|opt.?out|opted out|not allowed|rejected|unsubscribe|bounce|complain|blocked|not.?found|no (valid )?(phone|email|destination)|permission|\b4\d\d\b)/i;
+
+export function failureKind(item: OutboxRow): FailureKind {
+  const kind = item.failure_kind?.toLowerCase();
+  if (kind === 'transient' || kind === 'permanent' || kind === 'ambiguous' || kind === 'suppressed') return kind;
+  if (item.status !== 'failed') return 'unknown';
+  const text = `${item.last_error_code ?? ''} ${item.last_error ?? ''}`;
+  if (/ambiguous|timeout after accept/i.test(text)) return 'ambiguous';
+  if (PERMANENT_HINT.test(text)) return 'permanent';
+  return 'transient';
+}
+
+/** Only transient failures below the attempt cap may be retried from the UI (PRD 7.4, TSD 9.3). */
+export function canRetry(item: OutboxRow): boolean {
+  return item.status === 'failed' && failureKind(item) === 'transient' && item.attempts < item.max_attempts;
+}
+
+export function retryBlockedReason(item: OutboxRow): string | null {
+  if (item.status !== 'failed') return null;
+  if (item.attempts >= item.max_attempts) return 'Maximum attempts reached';
+  const kind = failureKind(item);
+  if (kind === 'permanent') return 'Permanent failure — fix contact details, preferences or template first';
+  if (kind === 'ambiguous') return 'Outcome unclear — check with the provider before resending';
+  return null;
+}
+
+export function canCancel(item: OutboxRow): boolean {
+  return item.status === 'scheduled' || item.status === 'processing';
+}
+
+/** Display label for outbox statuses ("suppressed" is shown as "Skipped" to staff). */
+export const OUTBOX_STATUSES: Array<{ value: NotificationStatus; label: string }> = [
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'processing', label: 'Sending' },
+  { value: 'sent', label: 'Sent' },
+  { value: 'delivered', label: 'Delivered' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'suppressed', label: 'Skipped' },
+];
+
+export function outboxStatusLabel(status: NotificationStatus): string {
+  return OUTBOX_STATUSES.find((s) => s.value === status)?.label ?? status;
+}
+
+/* Reminder policy stored in gym.settings (jsonb merge in settings_update) -- */
+
+export interface ReminderPolicy {
+  /** Days between overdue reminders. */
+  overdue_repeat_days: number;
+  /** Maximum overdue reminders per billing cycle. */
+  overdue_max_reminders: number;
+  /** When overdue reminders stop. */
+  overdue_stop: 'paid' | 'paid_or_expired_30d' | 'paid_or_max';
+  /** Max delivery attempts per message for transient failures. */
+  max_delivery_attempts: number;
+  /** Default send time for reminders (Asia/Kolkata, HH:mm). */
+  reminder_send_time: string;
+}
+
+export const DEFAULT_REMINDER_POLICY: ReminderPolicy = {
+  overdue_repeat_days: 3,
+  overdue_max_reminders: 3,
+  overdue_stop: 'paid_or_max',
+  max_delivery_attempts: 3,
+  reminder_send_time: '10:00',
+};
+
+export function readReminderPolicy(settings: GymSettings | null | undefined): ReminderPolicy {
+  const raw = (settings ?? {}) as unknown as Record<string, unknown>;
+  const policy = (raw.reminder_policy ?? {}) as Partial<ReminderPolicy>;
+  return { ...DEFAULT_REMINDER_POLICY, ...policy, reminder_send_time: (raw.reminder_send_time as string | undefined) ?? policy.reminder_send_time ?? DEFAULT_REMINDER_POLICY.reminder_send_time };
+}

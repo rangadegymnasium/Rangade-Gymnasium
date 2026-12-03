@@ -91,7 +91,9 @@ Deno.serve(async (request) => {
         for (const change of entry.changes ?? []) {
           for (const status of change.value?.statuses ?? []) {
             if (!status.id || !status.status) continue;
-            const normalized = status.status === 'read' ? 'delivered' : status.status;
+            const normalized = status.status === 'read' || status.status === 'delivered' ? 'delivered'
+              : status.status === 'failed' ? 'failed' : null;
+            if (!normalized) continue;
             const eventId = `${status.id}:${status.status}:${status.timestamp ?? ''}`;
             const { error } = await service.rpc('notification_webhook_update', {
               p_provider: 'whatsapp_cloud',
@@ -112,9 +114,14 @@ Deno.serve(async (request) => {
     const eventId = await verifyResendSignature(request, raw);
     const payload = JSON.parse(raw) as { type?: string; data?: { email_id?: string; id?: string } };
     const providerMessageId = payload.data?.email_id ?? payload.data?.id;
-    const status = payload.type === 'email.delivered'
-      ? 'delivered'
-      : ['email.bounced', 'email.complained'].includes(payload.type ?? '') ? 'failed' : null;
+    // Hard bounces and complaints suppress the address server-side (TSD 11.4).
+    const resendStatus: Record<string, string> = {
+      'email.delivered': 'delivered',
+      'email.bounced': 'bounced',
+      'email.complained': 'complained',
+      'email.failed': 'failed',
+    };
+    const status = resendStatus[payload.type ?? ''] ?? null;
     if (providerMessageId && status) {
       const { error } = await service.rpc('notification_webhook_update', {
         p_provider: 'resend',

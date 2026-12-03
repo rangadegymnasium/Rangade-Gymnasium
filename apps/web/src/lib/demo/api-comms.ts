@@ -1,6 +1,6 @@
 import { ApiError } from '@/lib/api/errors';
 import type { AppApi } from '@/lib/api/types';
-import { gymToday } from '@/lib/dates';
+import { addDaysToDate, gymToday } from '@/lib/dates';
 import { isCategoryAllowed, planReminders } from '@/lib/reminders';
 import type {
   NotificationAttempt,
@@ -116,7 +116,7 @@ function feeReminderStillRelevant(database: DemoDb, item: NotificationOutboxItem
   return true;
 }
 
-export const demoNotificationsApi: AppApi['notifications'] = {
+export const demoNotificationsApi: Omit<AppApi['notifications'], 'refreshStatuses' | 'pausedMembers'> = {
   async list(filters) {
     const database = db();
     requireAdmin(database);
@@ -125,6 +125,8 @@ export const demoNotificationsApi: AppApi['notifications'] = {
     if (filters.channel && filters.channel !== 'all') rows = rows.filter((item) => item.channel === filters.channel);
     if (filters.status && filters.status !== 'all') rows = rows.filter((item) => item.status === filters.status);
     if (filters.category && filters.category !== 'all') rows = rows.filter((item) => item.category === filters.category);
+    if (filters.member_id) rows = rows.filter((item) => item.member_id === filters.member_id);
+    if (filters.failure_kind && filters.failure_kind !== 'all') rows = rows.filter((item) => item.failure_kind === filters.failure_kind);
     if (filters.from) rows = rows.filter((item) => item.scheduled_at.slice(0, 10) >= filters.from!);
     if (filters.to) rows = rows.filter((item) => item.scheduled_at.slice(0, 10) <= filters.to!);
     if (query) {
@@ -373,6 +375,7 @@ export const demoNotificationsApi: AppApi['notifications'] = {
     let queued = 0;
     let cancelled = 0;
     let suppressed = 0;
+    let tasksCreated = 0;
 
     for (const item of database.outbox) {
       if (item.status !== 'scheduled' || !FEE_CATEGORIES.includes(item.category)) continue;
@@ -400,7 +403,24 @@ export const demoNotificationsApi: AppApi['notifications'] = {
         rules: database.rules,
         today,
         existingKeys: database.outbox.map((item) => item.idempotency_key),
+        effectiveStatus: membership.effective_status,
       });
+      // SOP 4: an internal 7-day rejoining follow-up task, independent of
+      // marketing consent (it is not a message).
+      const rejoinOffset = database.rules.find((rule) => rule.trigger_key === 'membership_rejoin_7d')?.offset_days ?? 7;
+      if (membership.effective_status === 'expired'
+          && today >= addDaysToDate(membership.end_date, rejoinOffset)
+          && today <= addDaysToDate(membership.end_date, 30)
+          && !database.tasks.some((task) => task.membership_id === membership.id && task.task_type === 'renewal_follow_up')) {
+        database.tasks.unshift({
+          id: newId(), gym_id: database.gym.id, member_id: member.id, member_name: member.full_name, member_code: member.member_code,
+          membership_id: membership.id, assigned_to: null, task_type: 'renewal_follow_up',
+          title: `Rejoining follow-up: ${member.full_name}`,
+          description: `Membership ended on ${membership.end_date}. Contact only through permitted channels${preferences?.rejoining_marketing ? '.' : ' (member has not opted in to rejoining messages).'}`,
+          due_date: today, status: 'open', priority: 'normal', created_at: nowIso(), completed_at: null,
+        });
+        tasksCreated += 1;
+      }
       for (const plan of planned) {
         if (!isCategoryAllowed(plan.category, plan.channel, preferences)) {
           suppressed += 1;
@@ -414,6 +434,8 @@ export const demoNotificationsApi: AppApi['notifications'] = {
           channel: plan.channel,
           scheduledAt: plan.scheduled_for,
           cycleKey: plan.cycle_key,
+          anchor: plan.anchor_date,
+          anchorKind: plan.anchor_kind,
         });
         if (item && !idsBefore.has(item.id)) queued += 1;
         else if (!item) suppressed += 1;
@@ -421,11 +443,11 @@ export const demoNotificationsApi: AppApi['notifications'] = {
     }
 
     addAudit(database, 'notification.scheduler_run', 'notification_outbox', null, {
-      context: { queued, cancelled, suppressed, business_date: today },
+      context: { queued, cancelled, suppressed, tasks_created: tasksCreated, business_date: today },
       profile,
     });
     commit(database);
-    return { queued, cancelled, suppressed };
+    return { queued, cancelled, suppressed, tasks_created: tasksCreated, business_date: today };
   },
 
   async dispatchDue() {

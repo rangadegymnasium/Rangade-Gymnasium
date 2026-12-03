@@ -1,69 +1,308 @@
-import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Suspense, useEffect, useState } from 'react';
+import type React from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import {
+  BadgeCheck,
+  BarChart3,
+  BellRing,
+  ChevronDown,
+  ChevronsLeft,
+  ChevronsRight,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ScrollText,
+  Search,
+  Settings,
+  ShieldCheck,
+  UserCog,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
-import { LogOut } from 'lucide-react';
+import { useDocumentTheme } from '@/hooks/useDocumentTheme';
+import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 
-const nav = [
-  { to: '/admin', label: 'Dashboard', end: true },
-  { to: '/admin/members', label: 'Members' },
-  { to: '/admin/memberships', label: 'Memberships' },
-  { to: '/admin/payments', label: 'Payments' },
-  { to: '/admin/invoices', label: 'Invoices' },
-  { to: '/admin/staff', label: 'Staff' },
-  { to: '/admin/attendance', label: 'Attendance' },
-  { to: '/admin/notifications', label: 'Notifications' },
-  { to: '/admin/reports', label: 'Reports' },
-  { to: '/admin/settings', label: 'Settings' },
-  { to: '/admin/audit', label: 'Audit' },
+interface NavLeaf {
+  to: string;
+  label: string;
+  end?: boolean;
+}
+
+interface NavEntry {
+  label: string;
+  icon: LucideIcon;
+  to?: string;
+  end?: boolean;
+  children?: NavLeaf[];
+}
+
+// DSD 3.1 admin navigation.
+export const adminNav: NavEntry[] = [
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/members', label: 'Members', icon: Users },
+  { to: '/admin/memberships', label: 'Memberships', icon: BadgeCheck },
+  {
+    label: 'Payments & Invoices',
+    icon: Wallet,
+    children: [
+      { to: '/admin/payments', label: 'Payments' },
+      { to: '/admin/invoices', label: 'Invoices' },
+    ],
+  },
+  {
+    label: 'Staff & Attendance',
+    icon: UserCog,
+    children: [
+      { to: '/admin/staff', label: 'Staff' },
+      { to: '/admin/attendance', label: 'Attendance' },
+    ],
+  },
+  { to: '/admin/notifications', label: 'Reminders', icon: BellRing },
+  { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '/admin/privacy-requests', label: 'Privacy requests', icon: ShieldCheck },
+  { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
 ];
 
-export default function AdminLayout() {
+const COLLAPSE_KEY = 'rg:admin-nav-collapsed';
+
+function isActivePath(pathname: string, to: string, end?: boolean) {
+  return end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+}
+
+function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+
+  const linkClass = (active: boolean, nested = false) =>
+    cn(
+      'focus-ring flex min-h-11 items-center gap-3 rounded-xl text-sm font-medium transition-colors lg:min-h-10',
+      nested ? 'pl-11 pr-3' : collapsed ? 'justify-center px-0' : 'px-3',
+      active ? 'bg-brand text-ink' : 'text-muted hover:bg-white/5 hover:text-fg',
+    );
+
+  return (
+    <ul className="space-y-1">
+      {adminNav.map((entry) => {
+        const Icon = entry.icon;
+        if (!entry.children) {
+          const active = isActivePath(pathname, entry.to!, entry.end);
+          return (
+            <li key={entry.label}>
+              <NavLink to={entry.to!} end={entry.end} onClick={onNavigate} className={linkClass(active)} title={collapsed ? entry.label : undefined} aria-label={collapsed ? entry.label : undefined}>
+                <Icon aria-hidden className="size-[18px] shrink-0" />
+                {!collapsed && <span className="truncate">{entry.label}</span>}
+              </NavLink>
+            </li>
+          );
+        }
+        const groupActive = entry.children.some((c) => isActivePath(pathname, c.to, c.end));
+        if (collapsed) {
+          const first = entry.children[0]!;
+          return (
+            <li key={entry.label}>
+              <NavLink to={first.to} onClick={onNavigate} className={linkClass(groupActive)} title={entry.label} aria-label={entry.label}>
+                <Icon aria-hidden className="size-[18px] shrink-0" />
+              </NavLink>
+            </li>
+          );
+        }
+        const expanded = open[entry.label] ?? groupActive;
+        const groupId = `nav-${entry.label.replace(/\W+/g, '-').toLowerCase()}`;
+        return (
+          <li key={entry.label}>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={groupId}
+              onClick={() => setOpen((s) => ({ ...s, [entry.label]: !expanded }))}
+              className={cn(
+                'focus-ring flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-colors lg:min-h-10',
+                groupActive ? 'text-fg' : 'text-muted hover:bg-white/5 hover:text-fg',
+              )}
+            >
+              <Icon aria-hidden className="size-[18px] shrink-0" />
+              <span className="flex-1 truncate">{entry.label}</span>
+              <ChevronDown aria-hidden className={cn('size-4 transition-transform', expanded && 'rotate-180')} />
+            </button>
+            {expanded && (
+              <ul id={groupId} className="mt-1 space-y-1">
+                {entry.children.map((child) => (
+                  <li key={child.to}>
+                    <NavLink to={child.to} end={child.end} onClick={onNavigate} className={linkClass(isActivePath(pathname, child.to, child.end), true)}>
+                      {child.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Brand({ collapsed, gymName }: { collapsed: boolean; gymName: string }) {
+  return (
+    <Link to="/admin" className={cn('focus-ring flex min-h-11 items-center gap-3 rounded-xl', collapsed && 'justify-center')} aria-label={`${gymName} dashboard`}>
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
+      {!collapsed && (
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate font-display text-base font-bold text-fg">Rangade</span>
+          <span className="block truncate text-xs text-muted">Gymnasium Console</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+function GlobalSearch({ className }: { className?: string }) {
+  const navigate = useNavigate();
+  const [q, setQ] = useState('');
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = q.trim();
+    if (!term) return;
+    navigate(`/admin/members?q=${encodeURIComponent(term)}`);
+    setQ('');
+  };
+  return (
+    <form role="search" onSubmit={submit} className={cn('relative', className)}>
+      <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
+      <input
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label="Search members by name, mobile or member ID"
+        placeholder="Search members by name, mobile or ID…"
+        enterKeyHint="search"
+        className="block h-10 w-full rounded-xl border border-line bg-surface-raised pl-10 pr-3 text-sm text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30"
+      />
+    </form>
+  );
+}
+
+function UserMenu() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const selectedPage = [...nav].reverse().find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))?.to ?? '/admin';
   return (
-    <div className="flex h-screen bg-canvas text-adminink">
-      <aside className="hidden w-64 flex-col border-r border-adminline bg-white lg:flex">
-        <div className="px-6 py-5">
-          <div className="font-display text-xl font-bold">Rangade</div>
-          <div className="text-xs text-adminmuted">Gymnasium Console</div>
-        </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3">
-          {nav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `block rounded-xl px-3 py-2 text-sm font-medium transition ${isActive ? 'bg-ink text-white' : 'text-adminink hover:bg-canvas'}`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="border-t border-adminline p-4">
-          <div className="mb-2 text-xs text-adminmuted">{user?.display_name}</div>
-          <button
-            onClick={async () => { await signOut(); navigate('/login'); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-adminmuted hover:bg-canvas"
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" className="focus-ring flex min-h-11 items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-surface-raised" aria-label="Account menu">
+          <Avatar name={user?.display_name} size="sm" />
+          <span className="hidden max-w-[10rem] truncate text-sm font-medium text-fg md:block">{user?.display_name}</span>
+          <ChevronDown aria-hidden className="hidden size-4 text-muted md:block" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={8} className="theme-light z-[70] min-w-56 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in">
+          <div className="px-3 py-2">
+            <p className="truncate text-sm font-semibold">{user?.display_name}</p>
+            <p className="truncate text-xs text-muted">{user?.email}</p>
+            <p className="mt-0.5 text-xs capitalize text-muted">{user?.role}</p>
+          </div>
+          <DropdownMenu.Separator className="my-1 h-px bg-line" />
+          <DropdownMenu.Item onSelect={() => navigate('/admin/settings')} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+            <Settings aria-hidden className="size-4 text-muted" /> Settings
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onSelect={async () => {
+              await signOut();
+              navigate('/login', { replace: true });
+            }}
+            className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm text-danger-fg outline-none data-[highlighted]:bg-surface-raised"
           >
-            <LogOut size={16} /> Sign out
+            <LogOut aria-hidden className="size-4" /> Sign out
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/**
+ * Admin workspace (DSD 7): light dense canvas, dark collapsible sidebar (desktop), drawer navigation on tablet/mobile,
+ * top bar with member search and user menu.
+ */
+export default function AdminLayout() {
+  useDocumentTheme('light', '#1A1A1A');
+  const { gymName } = useAuth();
+  const location = useLocation();
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+  });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch { /* ignore */ }
+  }, [collapsed]);
+
+  useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+
+  return (
+    <div className="theme-light flex min-h-dvh bg-canvas text-fg">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand focus:px-4 focus:py-2 focus:text-ink">
+        Skip to content
+      </a>
+
+      <aside
+        aria-label="Admin navigation"
+        className={cn('theme-dark sticky top-[var(--demo-banner-h,0px)] hidden h-[calc(100dvh_-_var(--demo-banner-h,0px))] shrink-0 flex-col bg-canvas transition-[width] duration-200 lg:flex', collapsed ? 'w-[76px]' : 'w-64')}
+      >
+        <div className={cn('px-4 pb-4 pt-5', collapsed && 'px-3')}>
+          <Brand collapsed={collapsed} gymName={gymName} />
+        </div>
+        <nav aria-label="Primary" className={cn('scrollbar-none flex-1 overflow-y-auto pb-4', collapsed ? 'px-3' : 'px-3')}>
+          <NavItems collapsed={collapsed} />
+        </nav>
+        <div className={cn('border-t border-line p-3', collapsed && 'flex justify-center')}>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+            aria-expanded={!collapsed}
+            className={cn('focus-ring flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-white/5 hover:text-fg', !collapsed && 'w-full')}
+          >
+            {collapsed ? <ChevronsRight aria-hidden className="size-[18px]" /> : <ChevronsLeft aria-hidden className="size-[18px]" />}
+            {!collapsed && 'Collapse'}
           </button>
         </div>
       </aside>
-      <header className="flex items-center justify-between gap-3 border-b border-adminline bg-white px-4 py-3 lg:hidden">
-        <div className="shrink-0"><div className="font-display text-lg font-bold">Rangade</div><div className="text-xs text-adminmuted">Gymnasium Console</div></div>
-        <select aria-label="Admin navigation" value={selectedPage} onChange={(event) => navigate(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-adminline bg-white px-2 py-2 text-sm">
-          {nav.map((item) => <option key={item.to} value={item.to}>{item.label}</option>)}
-        </select>
-        <button aria-label="Sign out" onClick={async () => { await signOut(); navigate('/login'); }} className="shrink-0 text-adminmuted hover:text-adminink"><LogOut size={18} /></button>
-      </header>
-      <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-7xl p-4 lg:p-8">
-          <Outlet />
-        </div>
-      </main>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-[var(--demo-banner-h,0px)] z-30 border-b border-line bg-surface/95 pt-safe backdrop-blur">
+          <div className="flex h-16 items-center gap-3 px-4 lg:px-8">
+            <IconButton className="lg:hidden" label="Open navigation" icon={<Menu aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
+            <div className="lg:hidden">
+              <Brand collapsed gymName={gymName} />
+            </div>
+            <GlobalSearch className="hidden max-w-md flex-1 sm:block" />
+            <div className="ml-auto flex items-center gap-1">
+              <IconButton className="sm:hidden" label="Search members" icon={<Search aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
+              <UserMenu />
+            </div>
+          </div>
+        </header>
+
+        <main id="main" tabIndex={-1} className="flex-1 outline-none">
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:px-8 lg:py-8">
+            <Suspense fallback={<LoadingState className="py-6" />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </main>
+      </div>
+
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} side="left" title="Rangade Gymnasium" className="theme-dark bg-canvas">
+        <GlobalSearch className="mb-4 sm:hidden" />
+        <nav aria-label="Primary">
+          <NavItems collapsed={false} onNavigate={() => setDrawerOpen(false)} />
+        </nav>
+      </Sheet>
     </div>
   );
 }

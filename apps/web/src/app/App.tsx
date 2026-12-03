@@ -1,130 +1,186 @@
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef } from 'react';
+import type React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { Capacitor } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
-import { useQueryClient } from '@tanstack/react-query';
-import { Network } from '@capacitor/network';
 import { useAuth } from '@/app/auth-context';
-import Login from '@/pages/Login';
-import AdminLayout from '@/layouts/AdminLayout';
-import StaffLayout from '@/layouts/StaffLayout';
-import MemberLayout from '@/layouts/MemberLayout';
-import AdminDashboard from '@/pages/admin/Dashboard';
-import AdminMembers from '@/pages/admin/Members';
-import AdminMemberDetail from '@/pages/admin/MemberDetail';
-import AdminMemberships from '@/pages/admin/Memberships';
-import AdminPayments from '@/pages/admin/Payments';
-import AdminInvoices from '@/pages/admin/Invoices';
-import AdminStaff from '@/pages/admin/Staff';
-import AdminAttendance from '@/pages/admin/Attendance';
-import AdminReports from '@/pages/admin/Reports';
-import AdminNotifications from '@/pages/admin/Notifications';
-import AdminSettings from '@/pages/admin/Settings';
-import AdminAudit from '@/pages/admin/Audit';
-import StaffHome from '@/pages/staff/Home';
-import StaffAttendance from '@/pages/staff/Attendance';
-import StaffMembers from '@/pages/staff/Members';
-import StaffTasks from '@/pages/staff/Tasks';
-import MemberHome from '@/pages/member/Home';
-import MemberMembership from '@/pages/member/Membership';
-import MemberPayments from '@/pages/member/Payments';
-import MemberProfile from '@/pages/member/Profile';
-import MemberHealth from '@/pages/member/Health';
-import MemberNotifications from '@/pages/member/Notifications';
-import MemberSupport from '@/pages/member/Support';
-import ResetPassword from '@/pages/ResetPassword';
-import ActivateAccount from '@/pages/ActivateAccount';
+import { InactivityGuard } from '@/app/inactivity';
+import { isNative, useNativeShell } from '@/app/native-shell';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { LoadingState, OfflineBanner } from '@/components/ui';
 import { api } from '@/lib/api/client';
+import type { UserRole } from '@/types/domain';
 
-function Protected({ role, children }: { role: 'admin' | 'staff' | 'member'; children: React.ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="flex h-screen items-center justify-center text-muted">Loading…</div>;
-  if (!user) return <Navigate to="/login" replace />;
-  if (role === 'admin' && user.role !== 'admin') return <Navigate to={user.role === 'staff' ? '/staff' : '/member'} replace />;
+// Route-level code splitting: each screen is its own chunk (layouts load with the first screen of each role).
+const Login = lazy(() => import('@/pages/Login'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
+const ActivateAccount = lazy(() => import('@/pages/ActivateAccount'));
+
+const AdminLayout = lazy(() => import('@/layouts/AdminLayout'));
+const StaffLayout = lazy(() => import('@/layouts/StaffLayout'));
+const MemberLayout = lazy(() => import('@/layouts/MemberLayout'));
+
+const AdminDashboard = lazy(() => import('@/pages/admin/Dashboard'));
+const AdminMembers = lazy(() => import('@/pages/admin/Members'));
+const AdminMemberRegistration = lazy(() => import('@/pages/admin/MemberRegistration'));
+const AdminMemberDetail = lazy(() => import('@/pages/admin/MemberDetail'));
+const AdminMemberships = lazy(() => import('@/pages/admin/Memberships'));
+const AdminPayments = lazy(() => import('@/pages/admin/Payments'));
+const AdminInvoices = lazy(() => import('@/pages/admin/Invoices'));
+const AdminStaff = lazy(() => import('@/pages/admin/Staff'));
+const AdminAttendance = lazy(() => import('@/pages/admin/Attendance'));
+const AdminReports = lazy(() => import('@/pages/admin/Reports'));
+const AdminNotifications = lazy(() => import('@/pages/admin/Notifications'));
+const AdminSettings = lazy(() => import('@/pages/admin/Settings'));
+const AdminPrivacyRequests = lazy(() => import('@/pages/admin/PrivacyRequests'));
+const AdminAudit = lazy(() => import('@/pages/admin/Audit'));
+
+const StaffHome = lazy(() => import('@/pages/staff/Home'));
+const StaffAttendance = lazy(() => import('@/pages/staff/Attendance'));
+const StaffMembers = lazy(() => import('@/pages/staff/Members'));
+const StaffMemberSummary = lazy(() => import('@/pages/staff/MemberSummary'));
+const StaffTasks = lazy(() => import('@/pages/staff/Tasks'));
+const StaffProfile = lazy(() => import('@/pages/staff/Profile'));
+
+const MemberHome = lazy(() => import('@/pages/member/Home'));
+const MemberMembership = lazy(() => import('@/pages/member/Membership'));
+const MemberPayments = lazy(() => import('@/pages/member/Payments'));
+const MemberInvoiceViewer = lazy(() => import('@/pages/member/InvoiceViewer'));
+const MemberProfile = lazy(() => import('@/pages/member/Profile'));
+const MemberHealth = lazy(() => import('@/pages/member/Health'));
+const MemberNotifications = lazy(() => import('@/pages/member/Notifications'));
+const MemberSupport = lazy(() => import('@/pages/member/Support'));
+
+// Service worker + update prompt: web/PWA production builds only, never in the Capacitor shell.
+const PwaUpdatePrompt = lazy(() => import('@/app/pwa'));
+const enablePwa = !isNative && import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+
+export function homeFor(role: UserRole | undefined): string {
+  return role === 'admin' ? '/admin' : role === 'staff' ? '/staff' : role === 'member' ? '/member' : '/login';
+}
+
+function BootScreen() {
+  return (
+    <div className="theme-dark flex min-h-dvh items-center justify-center bg-canvas" role="status" aria-live="polite">
+      <span aria-hidden className="flex size-14 animate-pulse items-center justify-center rounded-2xl bg-brand font-display text-2xl font-bold text-ink">R</span>
+      <span className="sr-only">Loading Rangade Gymnasium…</span>
+    </div>
+  );
+}
+
+/**
+ * Dev-only demo notice. It sits in normal flow, sticks to the top, and publishes its height as
+ * `--demo-banner-h` so sticky headers and the admin sidebar sit below it (never covering the
+ * sidebar's Collapse button or header controls).
+ */
+function DemoBanner() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty('--demo-banner-h', `${el.offsetHeight}px`);
+    update();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--demo-banner-h');
+    };
+  }, []);
+  return (
+    <div ref={ref} role="note" className="sticky top-0 z-50 bg-amber-300 px-4 py-1 pt-[max(0.25rem,env(safe-area-inset-top))] text-center text-[11px] font-semibold leading-tight text-ink">
+      Development demo · data stays in this browser and is not connected to Supabase
+    </div>
+  );
+}
+
+/** Fallback while a route chunk downloads (rendered inside the active layout). */
+export function RouteFallback() {
+  return <LoadingState className="py-6" />;
+}
+
+/** UX-only route guard: the backend (RLS/RPC) is the access-control boundary. */
+function Protected({ role, children }: { role: UserRole; children: React.ReactNode }) {
+  const { user, loading, signedOutReason } = useAuth();
+  if (loading) return <BootScreen />;
+  if (!user) return <Navigate to="/login" replace state={signedOutReason ? { reason: signedOutReason } : undefined} />;
+  if (role === 'admin' && user.role !== 'admin') return <Navigate to={homeFor(user.role)} replace />;
   if (role === 'staff' && user.role !== 'staff' && user.role !== 'admin') return <Navigate to="/member" replace />;
-  if (role === 'member' && user.role !== 'member') return <Navigate to={user.role === 'admin' ? '/admin' : '/staff'} replace />;
+  if (role === 'member' && user.role !== 'member') return <Navigate to={homeFor(user.role)} replace />;
   return <>{children}</>;
 }
 
 export default function App() {
   const { user, loading, refresh } = useAuth();
-  const queryClient = useQueryClient();
-  const [connected, setConnected] = useState(true);
-  useEffect(() => {
-    const onOffline = () => { setConnected(false); queryClient.clear(); };
-    const onOnline = () => setConnected(true);
-    window.addEventListener('offline', onOffline);
-    window.addEventListener('online', onOnline);
-    if (!Capacitor.isNativePlatform()) return () => {
-      window.removeEventListener('offline', onOffline);
-      window.removeEventListener('online', onOnline);
-    };
-    let disposed = false;
-    let removeNetworkListener: (() => Promise<void>) | undefined;
-    let removeAppListener: (() => Promise<void>) | undefined;
-    void Network.getStatus().then((status) => { if (!disposed) setConnected(status.connected); });
-    void Network.addListener('networkStatusChange', (status) => {
-      setConnected(status.connected);
-      if (!status.connected) queryClient.clear();
-    }).then((handle) => {
-      removeNetworkListener = () => handle.remove();
-    });
-    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) void api.auth.refreshSession().then(refresh).catch(() => undefined);
-    }).then((handle) => { removeAppListener = () => handle.remove(); });
-    return () => {
-      disposed = true;
-      void removeNetworkListener?.();
-      void removeAppListener?.();
-      window.removeEventListener('offline', onOffline);
-      window.removeEventListener('online', onOnline);
-    };
-  }, [queryClient, refresh]);
-  if (loading) return <div className="flex h-screen items-center justify-center text-muted">Loading…</div>;
+  const online = useOnlineStatus();
+
+  const onResume = useCallback(() => {
+    void api.auth.refreshSession().then(refresh).catch(() => undefined);
+  }, [refresh]);
+  useNativeShell({ ready: !loading, onResume });
+
+  if (loading) return <BootScreen />;
 
   return (
     <>
-    <Routes>
-      <Route path="/reset-password" element={<ResetPassword />} />
-      <Route path="/activate-account" element={<ActivateAccount />} />
-      <Route path="/login" element={user ? <Navigate to={user.role === 'admin' ? '/admin' : user.role === 'staff' ? '/staff' : '/member'} replace /> : <Login />} />
-      <Route path="/admin/*" element={<Protected role="admin"><AdminLayout /></Protected>}>
-        <Route index element={<AdminDashboard />} />
-        <Route path="members" element={<AdminMembers />} />
-        <Route path="members/:id" element={<AdminMemberDetail />} />
-        <Route path="memberships" element={<AdminMemberships />} />
-        <Route path="payments" element={<AdminPayments />} />
-        <Route path="invoices" element={<AdminInvoices />} />
-        <Route path="staff" element={<AdminStaff />} />
-        <Route path="attendance" element={<AdminAttendance />} />
-        <Route path="reports" element={<AdminReports />} />
-        <Route path="notifications" element={<AdminNotifications />} />
-        <Route path="settings" element={<AdminSettings />} />
-        <Route path="audit" element={<AdminAudit />} />
-      </Route>
-      <Route path="/staff/*" element={<Protected role="staff"><StaffLayout /></Protected>}>
-        <Route index element={<StaffHome />} />
-        <Route path="attendance" element={<StaffAttendance />} />
-        <Route path="members" element={<StaffMembers />} />
-        <Route path="tasks" element={<StaffTasks />} />
-      </Route>
-      <Route path="/member/*" element={<Protected role="member"><MemberLayout /></Protected>}>
-        <Route index element={<MemberHome />} />
-        <Route path="membership" element={<MemberMembership />} />
-        <Route path="payments" element={<MemberPayments />} />
-        <Route path="profile" element={<MemberProfile />} />
-        <Route path="health" element={<MemberHealth />} />
-        <Route path="notifications" element={<MemberNotifications />} />
-        <Route path="support" element={<MemberSupport />} />
-      </Route>
-      <Route path="*" element={<Navigate to={user ? (user.role === 'admin' ? '/admin' : user.role === 'staff' ? '/staff' : '/member') : '/login'} replace />} />
-    </Routes>
-    {api.mode === 'demo' && (
-      <div role="status" className="sticky bottom-0 z-50 border-t border-amber-300/30 bg-amber-300 px-4 py-1.5 text-center text-xs font-semibold text-ink">
-        Development demo · changes are saved only in this browser and are not connected to Supabase
-      </div>
-    )}
-    {!connected && <div role="status" className="fixed bottom-0 z-[60] w-full bg-amber-300 px-4 py-2 text-center text-xs font-semibold text-ink">Offline · changes will not reach the gym system until the connection returns.</div>}
+      {api.mode === 'demo' && <DemoBanner />}
+      {!online && (
+        <OfflineBanner
+          className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[95] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full shadow-lift"
+          message="Offline — nothing can be saved until you reconnect"
+        />
+      )}
+      <Suspense fallback={<BootScreen />}>
+        <Routes>
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/activate-account" element={<ActivateAccount />} />
+          <Route path="/login" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Login />} />
+          <Route path="/admin/*" element={<Protected role="admin"><AdminLayout /></Protected>}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="members" element={<AdminMembers />} />
+            <Route path="members/new" element={<AdminMemberRegistration />} />
+            <Route path="members/:id" element={<AdminMemberDetail />} />
+            <Route path="memberships" element={<AdminMemberships />} />
+            <Route path="payments" element={<AdminPayments />} />
+            <Route path="invoices" element={<AdminInvoices />} />
+            <Route path="staff" element={<AdminStaff />} />
+            <Route path="attendance" element={<AdminAttendance />} />
+            <Route path="reports" element={<AdminReports />} />
+            <Route path="notifications" element={<AdminNotifications />} />
+            <Route path="reminders" element={<Navigate to="/admin/notifications" replace />} />
+            <Route path="settings" element={<AdminSettings />} />
+            <Route path="privacy-requests" element={<AdminPrivacyRequests />} />
+            <Route path="audit" element={<AdminAudit />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Route>
+          <Route path="/staff/*" element={<Protected role="staff"><StaffLayout /></Protected>}>
+            <Route index element={<StaffHome />} />
+            <Route path="attendance" element={<StaffAttendance />} />
+            <Route path="members" element={<StaffMembers />} />
+            <Route path="members/:id" element={<StaffMemberSummary />} />
+            <Route path="tasks" element={<StaffTasks />} />
+            <Route path="profile" element={<StaffProfile />} />
+            <Route path="*" element={<Navigate to="/staff" replace />} />
+          </Route>
+          <Route path="/member/*" element={<Protected role="member"><MemberLayout /></Protected>}>
+            <Route index element={<MemberHome />} />
+            <Route path="membership" element={<MemberMembership />} />
+            <Route path="payments" element={<MemberPayments />} />
+            <Route path="invoices/:id" element={<MemberInvoiceViewer />} />
+            <Route path="profile" element={<MemberProfile />} />
+            <Route path="health" element={<MemberHealth />} />
+            <Route path="notifications" element={<MemberNotifications />} />
+            <Route path="support" element={<MemberSupport />} />
+            <Route path="*" element={<Navigate to="/member" replace />} />
+          </Route>
+          <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/login'} replace />} />
+        </Routes>
+      </Suspense>
+      <InactivityGuard />
+      {enablePwa && (
+        <Suspense fallback={null}>
+          <PwaUpdatePrompt />
+        </Suspense>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@
   "name": "rangade-gymnasium",
   "version": "1.0.0",
   "private": true,
-  "description": "Rangade Gymnasium — role-based gym management application",
+  "description": "Rangade Gymnasium \u2014 role-based gym management application",
   "workspaces": [
     "apps/web"
   ],
@@ -15,7 +15,18 @@
     "test:e2e": "playwright test",
     "cap:sync": "npm run build && cap sync",
     "cap:android": "npm run build && cap sync android && cap open android",
-    "cap:ios": "npm run build && cap sync ios && cap open ios"
+    "cap:ios": "npm run build && cap sync ios && cap open ios",
+    "assets:generate": "node assets/generate-icons.mjs && capacitor-assets generate --android --ios --iconBackgroundColor '#F9C541' --iconBackgroundColorDark '#F9C541' --splashBackgroundColor '#1A1A1A' --splashBackgroundColorDark '#1A1A1A'"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/keyboard": "^8.0.0",
+    "@capacitor/network": "^8.0.0",
+    "@capacitor/preferences": "^8.0.0",
+    "@capacitor/splash-screen": "^8.0.0",
+    "@capacitor/status-bar": "^8.0.0"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.2",

@@ -22,6 +22,9 @@ import {
 import { queueNotification, recordCommunicationConsent } from './notifications';
 import type { DemoDb } from './types';
 
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const PAYMENT_MODES = ['cash', 'upi', 'card', 'bank_transfer', 'other'];
+
 function ensurePreferences(database: DemoDb, memberId: string): NotificationPreferences {
   let preferences = database.preferences.find((candidate) => candidate.member_id === memberId);
   if (!preferences) {
@@ -44,7 +47,7 @@ function validEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 }
 
-export const demoSettingsApi: AppApi['settings'] = {
+export const demoSettingsApi: Omit<AppApi['settings'], 'securityEvents'> = {
   async gym() {
     const database = db();
     requireAdmin(database);
@@ -60,12 +63,24 @@ export const demoSettingsApi: AppApi['settings'] = {
     if (!/^[A-Z0-9]{2,6}$/.test(input.invoice_prefix)) {
       throw new ApiError('VALIDATION', 'Invoice prefix must be 2–6 letters or digits.');
     }
+    const mergedSettings = { ...database.gym.settings, ...input.settings } as unknown as Record<string, unknown>;
     if (input.gst_enabled) {
       if (!input.gstin?.trim()) throw new ApiError('VALIDATION', 'Enter the GSTIN before enabling GST.');
+      if (!GSTIN_PATTERN.test(input.gstin.trim().toUpperCase())) {
+        throw new ApiError('VALIDATION', 'Enter a valid 15-character GSTIN before enabling GST.');
+      }
+      if (!database.gym.gst_enabled && mergedSettings.gst_ca_confirmed !== true) {
+        throw new ApiError('VALIDATION', 'Confirm with your CA that GST registration applies before enabling GST invoices.');
+      }
       if (input.gst_rate_bps <= 0) throw new ApiError('VALIDATION', 'Enter a GST rate greater than zero.');
     }
     if (input.gst_rate_bps < 0 || input.gst_rate_bps > 5000) {
       throw new ApiError('VALIDATION', 'GST rate must be between 0% and 50%.');
+    }
+    if (mergedSettings.payment_modes !== undefined) {
+      const modes = mergedSettings.payment_modes;
+      if (!Array.isArray(modes) || modes.length === 0) throw new ApiError('VALIDATION', 'Keep at least one payment mode enabled.');
+      if (modes.some((mode) => !PAYMENT_MODES.includes(mode as string))) throw new ApiError('VALIDATION', 'Unknown payment mode in settings.');
     }
     const phone = normaliseIndianPhone(input.phone);
     if (!phone.valid) throw new ApiError('VALIDATION', 'Enter a valid Indian gym phone number.');
@@ -137,7 +152,13 @@ export const demoSettingsApi: AppApi['settings'] = {
     requireAdmin(database);
     const query = filters.search?.trim().toLowerCase() ?? '';
     let rows = [...database.audit].sort((a, b) => b.created_at.localeCompare(a.created_at));
-    if (filters.action && filters.action !== 'all') rows = rows.filter((log) => log.action === filters.action);
+    if (filters.action && filters.action !== 'all') {
+      rows = rows.filter((log) => log.action === filters.action || log.action.startsWith(`${filters.action}.`));
+    }
+    if (filters.entity_type && filters.entity_type !== 'all') rows = rows.filter((log) => log.entity_type === filters.entity_type);
+    if (filters.entity_id) rows = rows.filter((log) => log.entity_id === filters.entity_id);
+    if (filters.actor_id) rows = rows.filter((log) => log.actor_id === filters.actor_id);
+    if (filters.actor_id) rows = rows.filter((log) => log.actor_id === filters.actor_id);
     if (filters.from) rows = rows.filter((log) => log.created_at.slice(0, 10) >= filters.from!);
     if (filters.to) rows = rows.filter((log) => log.created_at.slice(0, 10) <= filters.to!);
     if (query) {
@@ -187,7 +208,7 @@ function renewalTask(
   return task;
 }
 
-export const demoMemberPortalApi: AppApi['memberPortal'] = {
+export const demoMemberPortalApi: Omit<AppApi['memberPortal'], 'privacyRequests' | 'submitPrivacyRequest'> = {
   async summary(): Promise<MemberPortalSummary> {
     const database = db();
     const { member } = requireMember(database);
@@ -198,12 +219,6 @@ export const demoMemberPortalApi: AppApi['memberPortal'] = {
     const recentPayment = database.payments
       .filter((payment) => payment.member_id === member.id && payment.status === 'paid')
       .sort((a, b) => b.received_at.localeCompare(a.received_at))[0] ?? null;
-    const currentDeclaration =
-      database.health.find((declaration) => declaration.member_id === member.id && declaration.is_current) ??
-      database.health
-        .filter((declaration) => declaration.member_id === member.id)
-        .sort((a, b) => b.version - a.version)[0] ??
-      null;
     return {
       member,
       membership,
@@ -216,7 +231,6 @@ export const demoMemberPortalApi: AppApi['memberPortal'] = {
         .slice(0, 6),
       recent_payment: recentPayment,
       preferences: ensurePreferences(database, member.id),
-      current_declaration: currentDeclaration,
     };
   },
 

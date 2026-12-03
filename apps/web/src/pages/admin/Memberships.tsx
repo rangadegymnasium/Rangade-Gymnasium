@@ -1,89 +1,185 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
 import { formatDate } from '@/lib/dates';
-import { PageTitle, Card, Button, Input, Label, Select, Empty } from '@/components/ui';
+import {
+  Button,
+  DataTable,
+  FilterBar,
+  ListItem,
+  PageHeader,
+  PermissionDenied,
+  Select,
+  StatusChip,
+  Tabs,
+  type DataTableColumn,
+} from '@/components/ui';
+import type { Membership, MembershipStatus } from '@/types/domain';
+import { useDebouncedUrlSearch, usePermissions, useUrlFilters } from './finance/shared';
+import { PlanCatalogue } from './finance/PlanCatalogue';
+import {
+  ExtendDialog,
+  FreezeDialog,
+  HoldDialog,
+  MembershipPeriodDialog,
+  MembershipSheet,
+  type MembershipAction,
+} from './finance/MembershipDialogs';
+
+const PAGE_SIZE = 25;
+
+const STATUS_OPTIONS: Array<{ value: MembershipStatus; label: string }> = [
+  { value: 'active', label: 'Active' },
+  { value: 'expiring_soon', label: 'Expiring soon' },
+  { value: 'expired', label: 'Expired' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'frozen', label: 'Frozen' },
+  { value: 'on_hold', label: 'On hold' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+function daysLabel(m: Membership) {
+  const s = m.effective_status ?? m.status;
+  if (m.days_remaining === null || s === 'cancelled') return null;
+  if (m.days_remaining < 0) return `${Math.abs(m.days_remaining)} day(s) ago`;
+  if (m.days_remaining === 0) return 'Ends today';
+  return `${m.days_remaining} day(s) left`;
+}
 
 export default function AdminMemberships() {
-  const qc = useQueryClient();
-  const [show, setShow] = useState(false);
-  const [form, setForm] = useState({ member_id: '', plan_id: '', start_date: new Date().toISOString().slice(0, 10), discount_minor: 0 });
+  const perms = usePermissions();
+  const { values, set } = useUrlFilters({ tab: 'periods', q: '', status: 'all', page: '1', new: '' });
+  const [search, setSearch] = useDebouncedUrlSearch(values.q, (q) => set({ q }));
+  const page = Math.max(1, Number(values.page) || 1);
+  const activeCount = (values.q ? 1 : 0) + (values.status !== 'all' ? 1 : 0);
+  const reset = () => set({ q: '', status: 'all' });
 
-  const { data: memberships } = useQuery({ queryKey: ['memberships'], queryFn: () => api.memberships.list({ page_size: 100 }) });
-  const { data: members } = useQuery({ queryKey: ['members-all'], queryFn: () => api.members.list({ page_size: 200 }) });
-  const { data: plans } = useQuery({ queryKey: ['plans'], queryFn: () => api.plans.list() });
+  const [selected, setSelected] = useState<Membership | null>(null);
+  const [action, setAction] = useState<{ kind: MembershipAction; membership: Membership } | null>(null);
+  const creating = values.new === '1';
 
-  const create = useMutation({
-    mutationFn: () => api.memberships.create({
-      member_id: form.member_id,
-      plan_id: form.plan_id,
-      start_date: form.start_date,
-      discount_minor: form.discount_minor,
-      create_invoice: true,
-    }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['memberships'] }); setShow(false); },
+  const list = useQuery({
+    queryKey: ['memberships', 'list', values.q, values.status, page],
+    queryFn: () => api.memberships.list({ search: values.q || undefined, status: values.status === 'all' ? undefined : values.status, page, page_size: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+    enabled: values.tab === 'periods',
   });
+  // Plan details (freeze rules) for the freeze dialog.
+  const plans = useQuery({ queryKey: ['plans', 'catalogue', true], queryFn: () => api.plans.list(true), staleTime: 60_000 });
+
+  if (!perms.isAdmin) {
+    return <PermissionDenied description="Memberships and plans are managed by the gym administrator." backTo="/" />;
+  }
+
+  const columns: DataTableColumn<Membership>[] = [
+    {
+      id: 'member', header: 'Member',
+      cell: (m) => (
+        <div className="min-w-0">
+          <Link to={`/admin/members/${m.member_id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-fg hover:underline">{m.member_name ?? '—'}</Link>
+          <div className="text-xs text-muted tabular">{m.member_code}</div>
+        </div>
+      ),
+    },
+    { id: 'plan', header: 'Plan', hideBelow: 'md', cell: (m) => m.plan_name },
+    { id: 'period', header: 'Period', cell: (m) => <span className="whitespace-nowrap tabular">{formatDate(m.start_date)} – {formatDate(m.end_date)}</span> },
+    { id: 'due', header: 'Fee due', hideBelow: 'lg', cell: (m) => <span className="tabular">{formatDate(m.due_date)}</span> },
+    {
+      id: 'status', header: 'Status',
+      cell: (m) => (
+        <div className="flex flex-col items-start gap-1">
+          <StatusChip status={m.effective_status ?? m.status} kind="membership" />
+          {daysLabel(m) && <span className="text-xs text-muted tabular">{daysLabel(m)}</span>}
+        </div>
+      ),
+    },
+    { id: 'total', header: 'Total', numeric: true, hideBelow: 'lg', cell: (m) => formatINR(m.total_minor) },
+    { id: 'paid', header: 'Paid', numeric: true, hideBelow: 'xl', cell: (m) => formatINR(m.paid_minor) },
+    {
+      id: 'balance', header: 'Balance', numeric: true,
+      cell: (m) => m.outstanding_minor > 0
+        ? <span className="font-semibold text-warn-fg">{formatINR(m.outstanding_minor)}</span>
+        : <StatusChip status="paid" kind="payment" />,
+    },
+    {
+      id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right',
+      cell: (m) => (
+        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setSelected(m); }} aria-label={`Manage membership for ${m.member_name ?? ''}`}>Manage</Button>
+      ),
+    },
+  ];
+
+  const planFor = (m: Membership) => plans.data?.find((p) => p.id === m.plan_id);
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <PageTitle title="Memberships" subtitle="Assign plans and manage periods" />
-        <Button onClick={() => setShow(true)}>New membership</Button>
-      </div>
-      <Card>
-        {!memberships?.rows?.length ? <Empty message="No memberships." /> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b border-adminline text-left text-xs text-adminmuted">
-                <th className="py-2">Member</th><th className="py-2">Plan</th><th className="py-2">Start</th><th className="py-2">End</th><th className="py-2">Status</th><th className="py-2 text-right">Total</th><th className="py-2 text-right">Balance</th>
-              </tr></thead>
-              <tbody>
-                {memberships.rows.map((m) => (
-                  <tr key={m.id} className="border-b border-adminline/60">
-                    <td className="py-2">{m.member_name} <span className="text-xs text-adminmuted">{m.member_code}</span></td>
-                    <td className="py-2">{m.plan_name}</td>
-                    <td className="py-2">{formatDate(m.start_date)}</td>
-                    <td className="py-2">{formatDate(m.end_date)}</td>
-                    <td className="py-2">{m.effective_status}</td>
-                    <td className="py-2 text-right">{formatINR(m.total_minor)}</td>
-                    <td className="py-2 text-right">{formatINR(m.outstanding_minor)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      <PageHeader
+        title="Memberships"
+        description="Plans, membership periods, renewals and approved exceptions"
+        actions={values.tab === 'periods'
+          ? <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => set({ new: '1' })}>New membership</Button>
+          : undefined}
+      />
+      <Tabs
+        label="Membership sections"
+        value={values.tab}
+        onValueChange={(tab) => set({ tab })}
+        items={[{ value: 'periods', label: 'Membership periods' }, { value: 'plans', label: 'Plan catalogue' }]}
+        className="mb-4"
+      />
 
-      {show && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6">
-            <h2 className="mb-4 font-display text-xl font-bold">New membership</h2>
-            <div className="grid gap-3">
-              <div><Label htmlFor="membership-member">Member</Label>
-                <Select id="membership-member" value={form.member_id} onChange={(e) => setForm({ ...form, member_id: e.target.value })}>
-                  <option value="">Select member</option>
-                  {members?.rows.map((m) => <option key={m.id} value={m.id}>{m.full_name} ({m.member_code})</option>)}
-                </Select>
-              </div>
-              <div><Label htmlFor="membership-plan">Plan</Label>
-                <Select id="membership-plan" value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })}>
-                  <option value="">Select plan</option>
-                  {plans?.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatINR(p.price_minor)}</option>)}
-                </Select>
-              </div>
-              <div><Label htmlFor="membership-start-date">Start date</Label><Input id="membership-start-date" type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></div>
-              <div><Label htmlFor="membership-discount">Discount (paise)</Label><Input id="membership-discount" type="number" value={form.discount_minor} onChange={(e) => setForm({ ...form, discount_minor: Number(e.target.value) })} /></div>
-            </div>
-            {create.isError && <div className="mt-3 text-sm text-danger">{(create.error as Error).message}</div>}
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setShow(false)}>Cancel</Button>
-              <Button onClick={() => create.mutate()} disabled={create.isPending || !form.member_id || !form.plan_id}>Create</Button>
-            </div>
-          </div>
+      {values.tab === 'plans' ? (
+        <PlanCatalogue canManage={perms.isAdmin} />
+      ) : (
+        <div className="space-y-4">
+          <FilterBar
+            search={{ value: search, onChange: setSearch, placeholder: 'Member name, mobile or ID', label: 'Search memberships' }}
+            activeCount={activeCount}
+            onClear={() => { reset(); setSearch(''); }}
+          >
+            <Select aria-label="Membership status" value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-48"
+              options={[{ value: 'all', label: 'All statuses' }, ...STATUS_OPTIONS]} />
+          </FilterBar>
+          <DataTable
+            caption="Membership periods"
+            columns={columns}
+            rows={list.data?.rows}
+            getRowId={(m) => m.id}
+            loading={list.isPending}
+            error={list.error}
+            onRetry={() => void list.refetch()}
+            onRowClick={(m) => setSelected(m)}
+            emptyTitle={activeCount > 0 ? 'No memberships match these filters' : 'No memberships yet'}
+            emptyDescription={activeCount > 0 ? 'Try clearing the filters.' : 'Assign a plan to a member to start their first membership period.'}
+            emptyAction={activeCount > 0 ? <Button variant="secondary" onClick={() => { reset(); setSearch(''); }}>Clear filters</Button> : <Button onClick={() => set({ new: '1' })}>New membership</Button>}
+            pagination={{ page, pageSize: PAGE_SIZE, total: list.data?.total ?? 0, onPageChange: (p) => set({ page: String(p) }) }}
+            renderMobileRow={(m) => (
+              <ListItem
+                title={m.member_name ?? '—'}
+                subtitle={<span className="tabular">{m.plan_name} · ends {formatDate(m.end_date)}{m.outstanding_minor > 0 ? ` · due ${formatINR(m.outstanding_minor)}` : ''}</span>}
+                trailing={<StatusChip status={m.effective_status ?? m.status} kind="membership" />}
+                onClick={() => setSelected(m)}
+              />
+            )}
+          />
         </div>
       )}
+
+      {creating && <MembershipPeriodDialog onClose={() => set({ new: '' })} />}
+      {selected && !action && (
+        <MembershipSheet
+          membership={selected}
+          onClose={() => setSelected(null)}
+          onAction={(kind) => setAction({ kind, membership: selected })}
+        />
+      )}
+      {action?.kind === 'renew' && <MembershipPeriodDialog renewFrom={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
+      {action?.kind === 'freeze' && <FreezeDialog membership={action.membership} plan={planFor(action.membership)} onClose={() => { setAction(null); setSelected(null); }} />}
+      {action?.kind === 'extend' && <ExtendDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
+      {action?.kind === 'hold' && <HoldDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
     </div>
   );
 }

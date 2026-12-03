@@ -27,6 +27,7 @@ import {
   newId,
   nowIso,
   paginate,
+  permissionsFor,
   requireAdmin,
   requireRole,
   requireStaffOrAdmin,
@@ -57,18 +58,25 @@ function staffCode(database: DemoDb): string {
   return `RG-ST-${String(highest + 1).padStart(4, '0')}`;
 }
 
-export const demoStaffApi: AppApi['staff'] = {
+export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'resendInvite'> = {
   async list() {
     const database = db();
     requireAdmin(database);
     const todayDate = gymToday();
     return database.staff
-      .map((person) => ({
-        ...person,
-        today_attendance: database.attendance.find(
-          (record) => record.staff_id === person.id && record.attendance_date === todayDate,
-        ) ?? null,
-      }))
+      .map((person) => {
+        const login = database.profiles.find((candidate) => candidate.id === person.user_id);
+        const permissions = login && login.role !== 'member' ? permissionsFor(login) : undefined;
+        return {
+          ...person,
+          role: login && login.role !== 'member' ? login.role : null,
+          permissions,
+          health_access: permissions?.health_access ?? false,
+          today_attendance: database.attendance.find(
+            (record) => record.staff_id === person.id && record.attendance_date === todayDate,
+          ) ?? null,
+        };
+      })
       .sort((a, b) => a.full_name.localeCompare(b.full_name));
   },
 
@@ -158,17 +166,21 @@ export const demoStaffApi: AppApi['staff'] = {
   },
 };
 
-export const demoAttendanceApi: AppApi['attendance'] = {
+export const demoAttendanceApi: Omit<AppApi['attendance'], 'settings' | 'saveSettings' | 'createManual' | 'corrections'> = {
   async today() {
     const database = db();
     const profile = currentProfile(database);
-    if (profile.role !== 'staff') return { record: null, staff: null };
+    if (profile.role !== 'staff') return { record: null, staff: null, shifts: [], can_check_in: false };
     const staff = staffForProfile(database, profile);
-    const record =
-      database.attendance.find(
-        (candidate) => candidate.staff_id === staff.id && candidate.attendance_date === gymToday(),
-      ) ?? null;
-    return { record, staff };
+    const settings = database.attendance_settings;
+    const shifts = database.attendance
+      .filter((candidate) => candidate.staff_id === staff.id && candidate.attendance_date === gymToday())
+      .sort((a, b) => (a.shift_no ?? 1) - (b.shift_no ?? 1));
+    const open = shifts.find((candidate) => candidate.check_in_at && !candidate.check_out_at);
+    const record = open ?? shifts[shifts.length - 1] ?? null;
+    const blocked = shifts.some((candidate) => ['leave', 'absent', 'weekly_off'].includes(candidate.status));
+    const maxShifts = settings.split_shifts_enabled ? 2 : 1;
+    return { record, staff, shifts, can_check_in: !open && !blocked && shifts.length < maxShifts, settings: { ...settings } };
   },
 
   async checkIn() {
@@ -176,18 +188,23 @@ export const demoAttendanceApi: AppApi['attendance'] = {
     const profile = requireRole(database, ['staff']);
     const staff = staffForProfile(database, profile);
     const todayDate = gymToday();
-    const existing = database.attendance.find(
+    const sameDay = database.attendance.filter(
       (candidate) => candidate.staff_id === staff.id && candidate.attendance_date === todayDate,
     );
-    if (existing?.check_in_at && !existing.check_out_at) {
+    if (sameDay.some((candidate) => candidate.check_in_at && !candidate.check_out_at)) {
       throw new ApiError('CONFLICT', 'You are already checked in for today.');
     }
-    if (existing?.check_out_at) throw new ApiError('CONFLICT', 'Today’s shift is already complete.');
-    if (existing && ['leave', 'absent', 'weekly_off'].includes(existing.status)) {
+    if (sameDay.some((candidate) => ['leave', 'absent', 'weekly_off'].includes(candidate.status))) {
       throw new ApiError('CONFLICT', 'Today is marked as leave or an off day. Contact the admin.');
     }
+    const settings = database.attendance_settings;
+    if (sameDay.length >= (settings.split_shifts_enabled ? 2 : 1)) throw new ApiError('CONFLICT', 'Today’s shift is already complete.');
+    const shiftNo = sameDay.length + 1;
     const time = gymTime();
-    const late = time > database.gym.settings.attendance_late_after;
+    const threshold = shiftNo === 1 ? settings.late_after : settings.second_shift_late_after;
+    const toMinutes = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+    const lateMinutes = threshold ? Math.max(0, toMinutes(time) - toMinutes(threshold)) : 0;
+    const late = lateMinutes > 0;
     const record: AttendanceRecord = {
       id: newId(),
       gym_id: database.gym.id,
@@ -202,6 +219,8 @@ export const demoAttendanceApi: AppApi['attendance'] = {
       is_corrected: false,
       correction_note: null,
       notes: null,
+      shift_no: shiftNo,
+      late_minutes: lateMinutes,
     };
     database.attendance.push(record);
     addAudit(database, 'attendance.checked_in', 'attendance_record', record.id, {
@@ -228,7 +247,17 @@ export const demoAttendanceApi: AppApi['attendance'] = {
     record.check_out_at = out.toISOString();
     const minutes = Math.max(0, Math.round((out.getTime() - new Date(record.check_in_at!).getTime()) / 60_000));
     record.worked_minutes = minutes;
-    if (minutes < database.gym.settings.attendance_half_day_hours * 60) record.status = 'half_day';
+    // Half day is judged on the whole day across shifts (attendance_recompute_day).
+    const dayRecords = database.attendance.filter(
+      (candidate) => candidate.staff_id === staff.id && candidate.attendance_date === record.attendance_date
+        && candidate.check_out_at && ['present', 'late', 'half_day'].includes(candidate.status) && !candidate.is_corrected,
+    );
+    const dayMinutes = dayRecords.reduce((total, candidate) => total + (candidate.worked_minutes ?? 0), 0);
+    for (const candidate of dayRecords) {
+      candidate.status = dayMinutes < database.attendance_settings.half_day_hours * 60
+        ? 'half_day'
+        : (candidate.late_minutes ?? 0) > 0 ? 'late' : 'present';
+    }
     addAudit(database, 'attendance.checked_out', 'attendance_record', record.id, {
       context: { check_out_at: record.check_out_at, worked_minutes: minutes, status: record.status },
       profile,
@@ -264,35 +293,17 @@ export const demoAttendanceApi: AppApi['attendance'] = {
   async monthly(month, staffId) {
     const database = db();
     requireAdmin(database);
-    const [year, monthNumber] = month.split('-').map(Number);
-    const totalDays = new Date(Date.UTC(year ?? 2000, monthNumber ?? 1, 0)).getUTCDate();
-    const weeklyOff = database.gym.settings.weekly_off_day;
-    let workingDays = 0;
-    for (let day = 1; day <= totalDays; day += 1) {
-      const date = new Date(Date.UTC(year ?? 2000, (monthNumber ?? 1) - 1, day));
-      if (date.getUTCDay() !== weeklyOff) workingDays += 1;
-    }
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ApiError('VALIDATION', 'Month must be in YYYY-MM format.');
     return database.staff
       .filter((person) => person.employment_status !== 'deactivated' && (!staffId || person.id === staffId))
-      .map((person) => {
-        const records = database.attendance.filter(
-          (record) => record.staff_id === person.id && record.attendance_date.startsWith(month),
-        );
-        const summary: AttendanceMonthSummary = {
-          staff_id: person.id,
-          staff_name: person.full_name,
-          staff_code: person.staff_code,
-          working_days: workingDays,
-          present_days: records.filter((record) => ['present', 'late', 'half_day'].includes(record.status)).length,
-          late_marks: records.filter((record) => record.status === 'late').length,
-          half_days: records.filter((record) => record.status === 'half_day').length,
-          absent_days: records.filter((record) => record.status === 'absent').length,
-          leave_days: records.filter((record) => record.status === 'leave').length,
-          weekly_offs: records.filter((record) => record.status === 'weekly_off').length,
-          recorded_hours: Math.round((records.reduce((total, record) => total + (record.worked_minutes ?? 0), 0) / 60) * 10) / 10,
-        };
-        return summary;
-      });
+      .map((person) => summariseAttendanceMonth(database, person, month));
+  },
+
+  async mySummary(month) {
+    const database = db();
+    const profile = requireRole(database, ['staff']);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ApiError('VALIDATION', 'Month must be in YYYY-MM format.');
+    return summariseAttendanceMonth(database, staffForProfile(database, profile), month);
   },
 
   async correct(input) {
@@ -367,10 +378,12 @@ export const demoTasksApi: AppApi['tasks'] = {
     if (filters?.member_id) rows = rows.filter((task) => task.member_id === filters.member_id);
     if (filters?.assigned_to) rows = rows.filter((task) => task.assigned_to === filters.assigned_to);
     if (filters?.task_type && filters.task_type !== 'all') rows = rows.filter((task) => task.task_type === filters.task_type);
-    return rows.sort((a, b) => {
+    rows.sort((a, b) => {
       const statusRank = (status: TaskStatus) => (status === 'open' ? 0 : status === 'in_progress' ? 1 : 2);
       return statusRank(a.status) - statusRank(b.status) || a.due_date.localeCompare(b.due_date);
     });
+    // Members see their own requests without staff assignment details (matches task_list).
+    return profile.role === 'member' ? rows.map(({ assignee_name: _assignee, ...task }): Task => ({ ...task, assigned_to: null })) : rows;
   },
 
   async create(input) {
@@ -425,7 +438,54 @@ export const demoTasksApi: AppApi['tasks'] = {
     commit(database);
     return task;
   },
+
+  async reschedule(id, dueDate, reason) {
+    const database = db();
+    const { task, profile } = taskForActor(database, id);
+    const text = reason.trim();
+    if (text.length < 5) throw new ApiError('VALIDATION', 'Give a reason of at least 5 characters.');
+    const todayDate = gymToday();
+    if (!dueDate || dueDate < todayDate) throw new ApiError('VALIDATION', 'Choose today or a future date.');
+    if (dueDate > addDaysToDate(todayDate, 90)) throw new ApiError('VALIDATION', 'Follow-ups can be rescheduled up to 90 days ahead.');
+    const old = task.due_date;
+    task.due_date = dueDate;
+    task.description = [task.description, `Rescheduled to ${formatDate(dueDate)}: ${text}`].filter(Boolean).join('\n');
+    addAudit(database, 'task.rescheduled', 'task', task.id, { reason: text, context: { old_due_date: old, new_due_date: dueDate }, profile });
+    commit(database);
+    return task;
+  },
+
+  async escalate(id, reason) {
+    const database = db();
+    const { task, profile } = taskForActor(database, id);
+    const text = reason.trim();
+    if (text.length < 5) throw new ApiError('VALIDATION', 'Give a reason of at least 5 characters.');
+    if (task.status === 'escalated') throw new ApiError('CONFLICT', 'This task is already escalated.');
+    const owner = database.profiles.find((candidate) => candidate.role === 'admin' && candidate.account_status === 'active');
+    task.status = 'escalated';
+    task.priority = 'high';
+    if (owner) {
+      task.assigned_to = owner.id;
+      task.assignee_name = owner.display_name;
+    }
+    task.description = [task.description, `Escalated: ${text}`].filter(Boolean).join('\n');
+    addAudit(database, 'task.escalated', 'task', task.id, { reason: text, context: { assigned_to: task.assigned_to }, profile });
+    commit(database);
+    return task;
+  },
 };
+
+function taskForActor(database: DemoDb, id: string): { task: Task; profile: DemoProfile } {
+  const profile = currentProfile(database);
+  if (profile.role === 'member') throw new ApiError('FORBIDDEN', 'Only gym staff can update follow-up tasks.');
+  const task = database.tasks.find((candidate) => candidate.id === id);
+  if (!task) throw new ApiError('NOT_FOUND', 'Task not found.');
+  if (profile.role === 'staff' && task.assigned_to && task.assigned_to !== profile.id) {
+    throw new ApiError('FORBIDDEN', 'This task is not assigned to you.');
+  }
+  if (['completed', 'cancelled'].includes(task.status)) throw new ApiError('CONFLICT', 'This task is already closed.');
+  return { task, profile };
+}
 
 export const demoDashboardApi = {
   async get(): Promise<DashboardData> {
@@ -520,6 +580,9 @@ export const demoDashboardApi = {
         new_registrations_this_month: newRegistrations,
         staff_present_today: presentToday,
         staff_total: database.staff.filter((person) => person.employment_status === 'active').length,
+        payments_under_review: database.payments.filter((payment) => payment.dispute_status === 'open' || payment.status === 'disputed').length,
+        open_privacy_requests: database.privacy_requests.filter((request) => ['open', 'in_progress'].includes(request.status)).length,
+        failed_notifications: database.outbox.filter((item) => item.status === 'failed').length,
       },
       collection_trend: trend,
       expiry_breakdown: buckets,
@@ -548,4 +611,55 @@ export function formatDashboardDate(date: string): string {
 
 export function dashboardPagination<T>(rows: T[], page = 1) {
   return paginate(rows, page, 10);
+}
+
+/** Same day classification as attendance_monthly() in SQL. */
+export function summariseAttendanceMonth(database: DemoDb, person: StaffProfile, month: string): AttendanceMonthSummary {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const totalDays = new Date(Date.UTC(year ?? 2000, monthNumber ?? 1, 0)).getUTCDate();
+  const weeklyOff = database.attendance_settings.weekly_off_day;
+  const todayDate = gymToday();
+  const counts = { working: 0, present: 0, late: 0, half: 0, absent: 0, leave: 0, off: 0, minutes: 0, open: 0, corrected: 0 };
+  for (let day = 1; day <= totalDays; day += 1) {
+    const iso = `${month}-${String(day).padStart(2, '0')}`;
+    const isOff = new Date(`${iso}T00:00:00Z`).getUTCDay() === weeklyOff;
+    if (iso < person.joining_date) continue;
+    if (!isOff) counts.working += 1;
+    const records = database.attendance.filter((record) => record.staff_id === person.id && record.attendance_date === iso);
+    counts.minutes += records.reduce((total, record) => total + (record.worked_minutes ?? 0), 0);
+    counts.open += records.filter((record) => record.check_in_at && !record.check_out_at).length;
+    counts.corrected += records.filter((record) => record.is_corrected).length;
+    const statuses = records.map((record) => record.status);
+    let status: string;
+    if (!statuses.length) status = isOff ? 'weekly_off' : iso < todayDate ? 'absent' : 'pending';
+    else if (statuses.includes('leave')) status = 'leave';
+    else if (statuses.includes('weekly_off')) status = 'weekly_off';
+    else if (statuses.includes('absent')) status = 'absent';
+    else if (statuses.includes('half_day')) status = 'half_day';
+    else if (statuses.includes('late')) status = 'late';
+    else status = 'present';
+    if (['present', 'late', 'half_day'].includes(status)) counts.present += 1;
+    if (status === 'late') counts.late += 1;
+    if (status === 'half_day') counts.half += 1;
+    if (status === 'absent') counts.absent += 1;
+    if (status === 'leave') counts.leave += 1;
+    if (status === 'weekly_off') counts.off += 1;
+  }
+  return {
+    staff_id: person.id,
+    staff_name: person.full_name,
+    staff_code: person.staff_code,
+    month,
+    working_days: counts.working,
+    present_days: counts.present,
+    late_marks: counts.late,
+    half_days: counts.half,
+    absent_days: counts.absent,
+    leave_days: counts.leave,
+    weekly_offs: counts.off,
+    recorded_minutes: counts.minutes,
+    recorded_hours: Math.round((counts.minutes / 60) * 10) / 10,
+    open_shifts: counts.open,
+    corrected_records: counts.corrected,
+  };
 }
