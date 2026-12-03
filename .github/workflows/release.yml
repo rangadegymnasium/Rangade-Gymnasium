@@ -127,8 +127,13 @@ jobs:
       - name: Verify APK signature and write checksum
         working-directory: dist-release
         run: |
-          apksigner="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name apksigner | sort -V | tail -n1)"
-          "$apksigner" verify --print-certs rangade-gymnasium.apk | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          apksigner="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$apksigner" ]; then echo "::error::apksigner not found under $sdk/build-tools"; ls "$sdk" || true; exit 1; fi
+          echo "Using $apksigner"
+          "$apksigner" verify --print-certs rangade-gymnasium.apk > signer.txt
+          grep -E '^Signer #1 certificate (DN|SHA-256 digest):' signer.txt
+          rm -f signer.txt
           sha256sum rangade-gymnasium.apk > rangade-gymnasium.apk.sha256
           cat rangade-gymnasium.apk.sha256
 
