@@ -127,6 +127,9 @@ jobs:
     name: Edge Functions (deno check, lint, test)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Edge Functions are deployed standalone; don't resolve the web app's package.json.
+      DENO_NO_PACKAGE_JSON: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -137,9 +140,13 @@ jobs:
       - run: deno test --allow-env supabase/functions/_tests
 
   e2e:
-    name: Playwright e2e (demo mode, Chromium)
+    name: Playwright e2e (demo mode, Chromium) ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       CI: 'true'
     steps:
@@ -152,13 +159,13 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run e2e
-        run: npx playwright test --reporter=list,html
+        run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report
             test-results

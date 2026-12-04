@@ -88,7 +88,11 @@ export default async function setup() {
     VITE_SUPABASE_PUBLISHABLE_KEY: anonKey,
   });
 
+  child.on('exit', (code, signal) => { output += `\n[postgrest exited: code=${code} signal=${signal}]\n`; });
+
   return async () => {
+    // In CI, always show PostgREST's own log so backend failures are diagnosable.
+    if (process.env.CI) console.log(`----- PostgREST log (last 4000 chars) -----\n${output.slice(-4000)}\n-----`);
     child.kill('SIGTERM');
     if (!process.env.RANGADE_IT_KEEP_DB) {
       try { execFileSync('dropdb', ['--if-exists', '--force', db], { stdio: 'ignore' }); } catch { /* best effort */ }
