@@ -170,7 +170,7 @@ export function MembershipPlanForm({
       )}
 
       {submitLabel && (
-        <div className="flex justify-between gap-3">
+        <div className="flex flex-wrap justify-between gap-3">
           {footerStart ?? <span />}
           <Button type="submit" loading={saving} loadingText="Saving…" disabled={!active.length}>{submitLabel}</Button>
         </div>

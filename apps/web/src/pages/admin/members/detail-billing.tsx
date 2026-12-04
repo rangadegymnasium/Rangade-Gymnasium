@@ -98,7 +98,7 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MetricCard label="Total paid" value={formatINR(totals?.paid_minor ?? member.total_paid_minor)} tone="positive" hint={totals ? `${totals.count} payment records` : undefined} loading={payments.isPending} />
         <MetricCard label="Outstanding" value={formatINR(member.outstanding_minor)} tone={member.outstanding_minor > 0 ? 'danger' : 'default'} />
         <MetricCard
@@ -108,7 +108,7 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
           hint={totals ? (totals.under_review_count > 0 ? `${totals.under_review_count} under review` : 'None under review') : undefined}
           loading={payments.isPending}
         />
-        <div className="flex items-center justify-center rounded-card border border-dashed border-line p-4">
+        <div className="col-span-2 flex items-center justify-center rounded-card border border-dashed border-line p-4 lg:col-span-1">
           {canRecord ? (
             <Button leftIcon={<Plus aria-hidden className="size-4" />} disabled={!payable} onClick={() => setRecordOpen(true)}>
               {payable ? 'Record payment' : 'Nothing to pay'}

@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from './cn';
 import { EmptyState, ErrorState } from './feedback';
-import { Button } from './button';
+import { Button, IconButton } from './button';
 
 export type SortDirection = 'asc' | 'desc';
 export interface SortState {
@@ -27,6 +29,24 @@ export interface DataTableColumn<T> {
   className?: string;
   headerClassName?: string;
   width?: string;
+  /** Marks the column used as the card title in the phone card layout (default: the first column). */
+  primary?: boolean;
+  /**
+   * Role of this column in the phone card layout (< md): 'title' (card heading), 'field' (label + value row, default),
+   * 'actions' (button row at the bottom of the card; default for a column with id "actions"), 'hidden' (omitted).
+   */
+  mobile?: 'title' | 'field' | 'actions' | 'hidden';
+  /** Card-layout label when `header` is not plain text. */
+  mobileLabel?: string;
+}
+
+/** Item of a row's overflow (⋯) menu, see DataTableProps.rowActions. */
+export interface DataTableRowAction {
+  label: string;
+  onSelect: () => void;
+  icon?: React.ReactNode;
+  destructive?: boolean;
+  disabled?: boolean;
 }
 
 export interface DataTablePagination {
@@ -62,8 +82,20 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   /** Row link (keyboard accessible: Enter opens). */
   rowHref?: (row: T) => string;
-  /** Optional mobile rendering (< md) as a list instead of a table. */
+  /** Optional custom phone rendering (< md) as a list instead of a table. Takes precedence over `mobileLayout`. */
   renderMobileRow?: (row: T) => React.ReactNode;
+  /**
+   * Phone layout (< md) when `renderMobileRow` is not given. 'cards' (default): every row becomes a stacked card
+   * (title column, label/value rows, action row). 'table': keep the table; it scrolls sideways inside its frame.
+   */
+  mobileLayout?: 'cards' | 'table';
+  /**
+   * Minimum table width for genuinely wide tables (e.g. '56rem'). The table then scrolls sideways inside its frame
+   * (keyboard-focusable region with edge shadows) instead of squeezing columns.
+   */
+  minWidth?: string;
+  /** Per-row overflow menu (⋯): last column on ≥ md, next to the card title on phones. */
+  rowActions?: (row: T) => DataTableRowAction[];
   /** Max height for the scroll area (sticky header scrolls within). */
   maxHeight?: string;
   dense?: boolean;
@@ -101,12 +133,19 @@ export function DataTable<T>({
   onRowClick,
   rowHref,
   renderMobileRow,
+  mobileLayout = 'cards',
+  minWidth,
+  rowActions,
   maxHeight,
   dense,
   className,
   loadingRows = 6,
 }: DataTableProps<T>) {
   const navigate = useNavigate();
+  // JS (not CSS) switch so only one layout is in the DOM: no duplicate text for tests / find-in-page.
+  // Unknown (no matchMedia) → table, the pre-existing behaviour.
+  const isPhone = useMediaQuery('(max-width: 767.98px)');
+  const cardMode = !renderMobileRow && mobileLayout === 'cards' && isPhone;
   const [localSort, setLocalSort] = useState<SortState | null>(defaultSort ?? null);
   const [localPage, setLocalPage] = useState(1);
   const sort = controlledSort !== undefined ? controlledSort : localSort;
@@ -148,6 +187,31 @@ export function DataTable<T>({
   }
 
   const isEmpty = !loading && sortedRows.length === 0;
+  const scrollRegion = Boolean(maxHeight || minWidth);
+
+  if (cardMode) {
+    return (
+      <div className={cn('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
+        <ul className="divide-y divide-line" aria-label={caption} aria-busy={loading || undefined} data-layout="cards">
+          {loading
+            ? Array.from({ length: Math.min(loadingRows, 4) }, (_, i) => (
+                <li key={i} className="space-y-2 p-4" aria-hidden>
+                  <div className="skeleton h-4 w-2/3 rounded" />
+                  <div className="skeleton h-3 w-1/2 rounded" />
+                  <div className="skeleton h-3 w-1/3 rounded" />
+                </li>
+              ))
+            : clientPaged.map((row, index) => (
+                <li key={getRowId(row)}>
+                  <RowCard row={row} index={index} columns={columns} interactive={interactive} onActivate={activate} actions={rowActions?.(row)} />
+                </li>
+              ))}
+        </ul>
+        {isEmpty && <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} compact />}
+        {pageInfo && pageInfo.total > pageInfo.pageSize && <Pagination {...pageInfo} />}
+      </div>
+    );
+  }
 
   return (
     <div className={cn('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
@@ -163,8 +227,14 @@ export function DataTable<T>({
             : clientPaged.map((row) => <li key={getRowId(row)}>{renderMobileRow(row)}</li>)}
         </ul>
       )}
-      <div className={cn('overflow-auto', renderMobileRow && 'hidden md:block')} style={maxHeight ? { maxHeight } : undefined} tabIndex={maxHeight ? 0 : undefined} role={maxHeight ? 'region' : undefined} aria-label={maxHeight ? caption : undefined}>
-        <table aria-busy={loading || undefined} className="w-full min-w-full border-separate border-spacing-0 text-left text-sm">
+      <div
+        className={cn('overflow-auto overscroll-x-contain', minWidth && 'scroll-shadow-x', renderMobileRow && 'hidden md:block')}
+        style={maxHeight ? { maxHeight } : undefined}
+        tabIndex={scrollRegion ? 0 : undefined}
+        role={scrollRegion ? 'region' : undefined}
+        aria-label={scrollRegion ? caption : undefined}
+      >
+        <table aria-busy={loading || undefined} className="w-full min-w-full border-separate border-spacing-0 text-left text-sm" style={minWidth ? { minWidth } : undefined}>
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
@@ -179,7 +249,8 @@ export function DataTable<T>({
                     aria-sort={ariaSort}
                     style={col.width ? { width: col.width } : undefined}
                     className={cn(
-                      'sticky top-0 z-10 whitespace-nowrap border-b border-line bg-surface-raised text-xs font-semibold uppercase tracking-wide text-muted',
+                      // Sticky only where the table has room; on phones a sticky header just covers rows.
+                      'whitespace-nowrap border-b md:sticky md:top-0 md:z-10 border-line bg-surface-raised text-xs font-semibold uppercase tracking-wide text-muted',
                       cellPad,
                       align === 'right' && 'text-right',
                       align === 'center' && 'text-center',
@@ -191,7 +262,8 @@ export function DataTable<T>({
                       <button
                         type="button"
                         onClick={() => toggleSort(col)}
-                        className={cn('focus-ring -mx-1 inline-flex items-center gap-1 rounded px-1 uppercase hover:text-fg', active && 'text-fg')}
+                        // 44px tall hit area on touch without making the header row taller on desktop (negative margin).
+                        className={cn('focus-ring -mx-1 -my-2 inline-flex min-h-11 items-center gap-1 rounded px-1 uppercase hover:text-fg lg:min-h-8 coarse:min-h-11', active && 'text-fg')}
                       >
                         {col.header}
                         {active ? (
@@ -206,6 +278,11 @@ export function DataTable<T>({
                   </th>
                 );
               })}
+              {rowActions && (
+                <th scope="col" className={cn('w-12 border-b border-line bg-surface-raised md:sticky md:top-0 md:z-10', cellPad)}>
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -217,6 +294,7 @@ export function DataTable<T>({
                       <div className="skeleton h-4 w-full max-w-[10rem] rounded" />
                     </td>
                   ))}
+                  {rowActions && <td className={cn('border-b border-line', cellPad)} />}
                 </tr>
               ))}
             {!loading &&
@@ -243,10 +321,15 @@ export function DataTable<T>({
                           col.className,
                         )}
                       >
-                        {col.cell ? col.cell(row, index) : String((row as Record<string, unknown>)[col.id] ?? '—')}
+                        {renderCell(col, row, index)}
                       </td>
                     );
                   })}
+                  {rowActions && (
+                    <td className={cn('border-b border-line py-1 pl-1 pr-2 text-right align-middle group-last:border-b-0')}>
+                      <RowActionsMenu actions={rowActions(row)} />
+                    </td>
+                  )}
                 </tr>
               ))}
           </tbody>
@@ -255,6 +338,95 @@ export function DataTable<T>({
       {isEmpty && <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} compact />}
       {pageInfo && pageInfo.total > pageInfo.pageSize && <Pagination {...pageInfo} />}
     </div>
+  );
+}
+
+function renderCell<T>(col: DataTableColumn<T>, row: T, index: number): React.ReactNode {
+  return col.cell ? col.cell(row, index) : String((row as Record<string, unknown>)[col.id] ?? '—');
+}
+
+function mobileRole<T>(col: DataTableColumn<T>): NonNullable<DataTableColumn<T>['mobile']> {
+  if (col.mobile) return col.mobile;
+  if (col.primary) return 'title';
+  return col.id === 'actions' ? 'actions' : 'field';
+}
+
+/** Phone layout of one row: title, label/value rows, action row. Same click/keyboard behaviour as a table row. */
+function RowCard<T>({ row, index, columns, interactive, onActivate, actions }: {
+  row: T;
+  index: number;
+  columns: DataTableColumn<T>[];
+  interactive: boolean;
+  onActivate: (row: T) => void;
+  actions?: DataTableRowAction[];
+}) {
+  const titleCol = columns.find((c) => mobileRole(c) === 'title') ?? columns.find((c) => mobileRole(c) === 'field');
+  const fields = columns.filter((c) => c !== titleCol && mobileRole(c) === 'field');
+  const actionCols = columns.filter((c) => mobileRole(c) === 'actions');
+  // Clicks on controls inside the card (buttons, links, inputs) do their own thing.
+  const fromControl = (target: EventTarget | null) =>
+    target instanceof Element && Boolean(target.closest('a,button,input,select,textarea,label,[role="menuitem"]'));
+  return (
+    <div
+      data-row-card=""
+      onClick={interactive ? (e) => { if (!fromControl(e.target)) onActivate(row); } : undefined}
+      onKeyDown={interactive ? (e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onActivate(row); } } : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      className={cn('flex min-w-0 flex-col gap-2 p-4', interactive && 'cursor-pointer outline-none hover:bg-surface-raised focus-visible:bg-surface-raised focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus')}
+    >
+      {(titleCol || (actions && actions.length > 0)) && (
+        <div className="flex min-w-0 items-start gap-2">
+          <div className="min-w-0 flex-1 break-words text-[15px] font-semibold text-fg [overflow-wrap:anywhere]">{titleCol ? renderCell(titleCol, row, index) : null}</div>
+          {actions && actions.length > 0 && <RowActionsMenu actions={actions} className="-mr-2 -mt-2" />}
+        </div>
+      )}
+      {fields.length > 0 && (
+        <dl className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1.5 text-sm">
+          {fields.map((col) => (
+            <React.Fragment key={col.id}>
+              <dt className="min-w-0 break-words text-xs font-medium leading-5 text-muted">{col.mobileLabel ?? col.header}</dt>
+              <dd className={cn('min-w-0 break-words text-fg [overflow-wrap:anywhere]', col.numeric && 'tabular')}>{renderCell(col, row, index)}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+      {actionCols.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {actionCols.map((col) => <React.Fragment key={col.id}>{renderCell(col, row, index)}</React.Fragment>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Overflow (⋯) menu for row actions. The menu is portaled, so it reads the active theme from the document. */
+function RowActionsMenu({ actions, className }: { actions: DataTableRowAction[]; className?: string }) {
+  if (actions.length === 0) return null;
+  const theme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'theme-light' : 'theme-dark';
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <IconButton label="More actions" icon={<MoreHorizontal aria-hidden className="size-5" />} size="sm" className={className} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(theme, 'z-[70] min-w-48 max-w-[calc(100vw-1rem)] rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in')}>
+          {actions.map((a) => (
+            <DropdownMenu.Item
+              key={a.label}
+              disabled={a.disabled}
+              onSelect={a.onSelect}
+              className={cn(
+                'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-raised data-[disabled]:opacity-50 lg:min-h-10',
+                a.destructive && 'text-danger-fg',
+              )}
+            >
+              {a.icon}
+              {a.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 

@@ -27,17 +27,22 @@ export function PageHeader({ title, description, actions, backTo, backLabel = 'B
   return (
     <header className={cn('mb-5 lg:mb-6', className)}>
       {backTo && (
-        <Link to={backTo} className="focus-ring -ml-2 mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-muted hover:text-fg lg:min-h-8">
+        <Link to={backTo} className="focus-ring -ml-2 mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-muted hover:text-fg lg:min-h-8 coarse:min-h-11">
           <ChevronLeft aria-hidden className="size-4" /> {backLabel}
         </Link>
       )}
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav aria-label="Breadcrumb" className="mb-1 text-xs text-muted">
-          <ol className="flex flex-wrap items-center gap-1">
+        <nav aria-label="Breadcrumb" className="mb-1 min-w-0 text-xs text-muted">
+          {/* One line; long crumbs (member names) truncate instead of wrapping or overflowing. Full text stays in title. */}
+          <ol className="flex min-w-0 items-center gap-1">
             {breadcrumbs.map((b, i) => (
-              <li key={`${b.label}-${i}`} className="flex items-center gap-1">
-                {i > 0 && <span aria-hidden>/</span>}
-                {b.to ? <Link to={b.to} className="focus-ring rounded hover:text-fg hover:underline">{b.label}</Link> : <span aria-current="page">{b.label}</span>}
+              <li key={`${b.label}-${i}`} className="flex min-w-0 items-center gap-1">
+                {i > 0 && <span aria-hidden className="shrink-0">/</span>}
+                {b.to ? (
+                  <Link to={b.to} title={b.label} className="focus-ring block truncate rounded hover:text-fg hover:underline">{b.label}</Link>
+                ) : (
+                  <span aria-current="page" title={b.label} className="block truncate">{b.label}</span>
+                )}
               </li>
             ))}
           </ol>
@@ -45,11 +50,12 @@ export function PageHeader({ title, description, actions, backTo, backLabel = 'B
       )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-fg sm:text-[1.75rem]">{title}</h1>
+          <h1 className="break-words font-display text-2xl font-bold leading-tight tracking-tight text-fg sm:text-[1.75rem]">{title}</h1>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}
           {meta && <div className="mt-2 flex flex-wrap items-center gap-2">{meta}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {/* Phones: actions grow to fill the row (a single primary action is full width) and wrap; from sm they sit beside the title. */}
+        {actions && <div data-page-actions="" className="flex flex-wrap items-center gap-2 [&>*]:flex-1 sm:justify-end sm:[&>*]:flex-none">{actions}</div>}
       </div>
     </header>
   );

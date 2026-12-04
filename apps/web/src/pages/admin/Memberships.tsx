@@ -220,7 +220,8 @@ function RenewalFollowUps() {
   const today = gymToday();
   const tasks = useQuery({
     queryKey: ['tasks', 'renewal-follow-ups'],
-    queryFn: () => api.tasks.list({ status: 'all', task_type: 'renewal_follow_up' }),
+    // Open work only (closed follow-ups are filtered out below anyway); the server caps the list.
+    queryFn: () => api.tasks.list({ status: 'active', task_type: 'renewal_follow_up', limit: 1000 }),
   });
   const complete = useMutation({
     mutationFn: (id: string) => api.tasks.updateStatus(id, 'completed'),

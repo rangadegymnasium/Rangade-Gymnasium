@@ -66,7 +66,7 @@ export default function MemberPayments() {
       {tab === 'payments' ? <PaymentTimeline query={payments} /> : <InvoiceList query={invoices} />}
 
       <Notice tone="info" title="Something doesn’t look right?">
-        Payments are recorded by the gym and can’t be changed in the app. <Link to="/member/support" className="font-semibold text-info-fg underline-offset-4 hover:underline">Contact the gym</Link> and they will check it for you.
+        Payments are recorded by the gym and can’t be changed in the app. <Link to="/member/support" className="focus-ring inline-flex min-h-11 items-center rounded font-semibold text-info-fg underline-offset-4 hover:underline">Contact the gym</Link> and they will check it for you.
       </Notice>
     </div>
   );
@@ -78,7 +78,7 @@ function PaymentTimeline({ query }: { query: UseQueryResult<Payment[]> }) {
   if (query.data.length === 0) return <EmptyState icon={<Receipt />} title="No payments yet" description="When the gym records a payment, your receipt will appear here." />;
 
   return (
-    <ol aria-label="Payment history" className="relative space-y-3">
+    <ol aria-label="Payment history" className="relative grid grid-cols-1 gap-3 lg:grid-cols-2">
       {query.data.map((p) => <PaymentRow key={p.id} payment={p} />)}
     </ol>
   );
@@ -131,7 +131,7 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
           </dl>
           {reversed && p.reversal_reason && <p className="mt-2 text-xs text-muted">This payment was reversed by the gym on <span className="tabular">{formatDate(p.reversed_at)}</span>.</p>}
           {p.receipt_no && !reversed && (
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" className="flex-1 rounded-full" loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-4" />} onClick={() => void run('download')}>
                 Receipt PDF
               </Button>

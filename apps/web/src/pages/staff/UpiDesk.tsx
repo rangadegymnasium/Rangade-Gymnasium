@@ -19,7 +19,7 @@ export default function StaffUpiDesk() {
   const orders = useQuery({ queryKey: upiKeys.list({ staff: true }), queryFn: () => api.upi.list({ page_size: 30 }) });
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader
         title="UPI desk payments"
         description="Show a QR for the exact amount; the owner verifies the payment."

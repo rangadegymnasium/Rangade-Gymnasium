@@ -104,6 +104,7 @@ export default function StaffTasks() {
             <h2 id={`group-${g.key}`} className={cn('font-display text-base font-semibold', g.key === 'overdue' && 'text-danger-fg')}>
               {g.title} <span className="text-sm font-medium text-muted tabular">({g.items.length})</span>
             </h2>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {g.items.map((t) => (
               <TaskCard
                 key={t.id}
@@ -115,6 +116,7 @@ export default function StaffTasks() {
                 onEscalate={() => setPending({ task: t, action: 'escalate' })}
               />
             ))}
+            </div>
           </section>
         ))
       )}
@@ -174,8 +176,8 @@ function TaskCard({
     <Card as="article" className="rounded-3xl" aria-label={`${t.member_name ?? 'Member'}: ${t.title}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to={`/staff/members/${t.member_id}`} className="focus-ring block truncate rounded font-display text-base font-semibold hover:underline">
-            {t.member_name ?? 'Member'}
+          <Link to={`/staff/members/${t.member_id}`} className="focus-ring flex min-h-11 items-center rounded font-display text-base font-semibold hover:underline">
+            <span className="truncate">{t.member_name ?? 'Member'}</span>
           </Link>
           {t.member_code && <p className="text-xs text-muted tabular">{t.member_code}</p>}
         </div>

@@ -1,4 +1,5 @@
-import { errorResponse, handleOptions, jsonResponse, ResponseError, serviceClient, supabaseSecretKeys, verifyGymAdmin } from '../_shared/http.ts';
+import { errorResponse, isServiceKeyRequest, jsonResponse, readJson, ResponseError, serve, serviceClient, verifyGymAdmin } from '../_shared/http.ts';
+import { describeError } from '../_shared/security.ts';
 
 type Template = {
   channel: 'whatsapp' | 'email';
@@ -172,22 +173,13 @@ async function loadWhatsappModes(service: ReturnType<typeof serviceClient>, item
   return modes;
 }
 
-async function isServiceRoleRequest(request: Request): Promise<boolean> {
-  const bearer = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim();
-  const apiKey = request.headers.get('apikey')?.trim();
-  const suppliedKeys = [apiKey, bearer].filter((key): key is string => Boolean(key));
-  const secretKeys = supabaseSecretKeys();
-  return suppliedKeys.some((key) => secretKeys.includes(key));
-}
-
-Deno.serve(async (request) => {
-  const options = handleOptions(request);
-  if (options) return options;
+serve(async (request) => {
   try {
     if (request.method !== 'POST') throw new ResponseError(405, 'Method not allowed.');
-    const scheduledRun = await isServiceRoleRequest(request);
+    // pg_cron calls with a project secret key; people must be an active admin.
+    const scheduledRun = isServiceKeyRequest(request);
     if (!scheduledRun) await verifyGymAdmin(request);
-    const body = await request.json().catch(() => ({})) as { schedule?: boolean };
+    const body = await readJson(request) as { schedule?: boolean };
     const service = serviceClient();
     // The daily schedule normally runs inside Postgres (pg_cron). A service
     // caller may still ask for it explicitly, e.g. when pg_cron is unavailable.
@@ -212,7 +204,7 @@ Deno.serve(async (request) => {
       // notification_claim_due already routes such rows; this is a safety net.
       if (item.channel === 'whatsapp' && (item.provider === 'own_whatsapp' || whatsappModes.get(item.gym_id) !== 'cloud_api')) {
         const { error: returnError } = await service.rpc('whatsapp_outbox_return_to_queue', { p_outbox_id: item.id });
-        if (returnError) console.error('Could not return a WhatsApp message to the own-number queue', returnError.message);
+        if (returnError) console.error('Could not return a WhatsApp message to the own-number queue', describeError(returnError));
         else result.queued_manual += 1;
         continue;
       }
@@ -275,7 +267,7 @@ Deno.serve(async (request) => {
           p_error_code: errorCode,
           p_error_message: message.slice(0, 500),
         });
-        if (completeError) console.error('Could not record provider failure', completeError);
+        if (completeError) console.error('Could not record provider failure', describeError(completeError));
         result.failed += 1;
       }
     }

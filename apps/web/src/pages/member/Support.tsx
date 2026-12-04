@@ -10,6 +10,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { displayPhone, whatsappRecipient } from '@/lib/phone';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { Button, Card, Input, Notice, PageHeader, RadioGroup, SectionHeader, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
 import { RequestList, hasOpenRenewal } from './requests';
 import { memberKeys, useGymContact, useMemberRequests, usePortalSummary } from './shared';
@@ -30,6 +31,7 @@ type Values = z.infer<typeof schema>;
 export default function MemberSupport() {
   const [params] = useSearchParams();
   const qc = useQueryClient();
+  const once = useSingleFlight();
   const summary = usePortalSummary();
   const gym = useGymContact();
   const requests = useMemberRequests();
@@ -65,6 +67,9 @@ export default function MemberSupport() {
     <div className="space-y-6">
       <PageHeader title="Renewal & support" description="Ask the gym for a renewal or help with anything" />
 
+      {/* lg+: request form on the left; plan, contact options and request status on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="min-w-0 space-y-6 lg:order-2">
       {/* Expiry context */}
       {summary.isPending ? (
         <Skeleton className="h-24 rounded-[28px]" />
@@ -93,11 +98,12 @@ export default function MemberSupport() {
         )}
       </section>
 
+      </div>
       {/* Request form */}
-      <section aria-labelledby="send-request">
+      <section aria-labelledby="send-request" className="min-w-0 lg:order-1 lg:row-span-2">
         <SectionHeader title={<span id="send-request">Send a request</span>} description="This creates a follow-up for the gym team. Payments are made at the gym." />
         <Card className="rounded-[28px] border-white/5">
-          <form noValidate onSubmit={handleSubmit((v) => send.mutate(v))} className="space-y-4">
+          <form noValidate onSubmit={handleSubmit((v) => once(() => send.mutateAsync(v)))} className="space-y-4">
             <RadioGroup
               name="request-kind"
               label="What do you need?"
@@ -132,12 +138,13 @@ export default function MemberSupport() {
         </Card>
       </section>
 
-      <section aria-labelledby="request-status">
+      <section aria-labelledby="request-status" className="min-w-0 lg:order-3">
         <SectionHeader title={<span id="request-status">Your requests</span>} />
         <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
           <RequestList />
         </Card>
       </section>
+      </div>
     </div>
   );
 }

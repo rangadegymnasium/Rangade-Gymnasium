@@ -36,7 +36,7 @@ export default function MemberBuyMembership() {
   const recent = (orders.data?.rows ?? []).filter((order) => order.status !== 'pending' && order.status !== 'submitted').slice(0, 5);
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-2xl space-y-6">
       {header}
 
       {openOrders.length > 0 && (

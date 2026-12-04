@@ -71,19 +71,26 @@ export default function MemberHome() {
   return (
     <div className="space-y-6 pb-2">
       <GreetingHeader name={firstName(name)} subtitle={statusLine(data)} className="mb-0" />
-      <MembershipHero membership={data.membership} daysRemaining={data.days_remaining} />
-      <PaymentCard summary={data} />
-      <BuyMembershipCta hasMembership={Boolean(data.membership)} />
-      <section aria-labelledby="quick-actions">
-        <h2 id="quick-actions" className="sr-only">Quick actions</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <QuickAction to="/member/membership" icon={<CreditCard />} label="Membership" tone="accent" />
-          <QuickAction to="/member/payments" icon={<Receipt />} label="Receipts" tone="positive" />
-          <QuickAction to="/member/health" icon={<ClipboardPen />} label="Update declaration" tone="info" />
-          <QuickAction to="/member/support" icon={<LifeBuoy />} label="Contact gym" />
+      {/* Phones: one column. Tablets/desktop (lg+): membership + payment on the left, actions + activity on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="min-w-0 space-y-6">
+          <MembershipHero membership={data.membership} daysRemaining={data.days_remaining} />
+          <PaymentCard summary={data} />
+          <BuyMembershipCta hasMembership={Boolean(data.membership)} />
         </div>
-      </section>
-      <RecentActivity summary={data} />
+        <div className="min-w-0 space-y-6">
+          <section aria-labelledby="quick-actions">
+            <h2 id="quick-actions" className="sr-only">Quick actions</h2>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-2">
+              <QuickAction to="/member/membership" icon={<CreditCard />} label="Membership" tone="accent" />
+              <QuickAction to="/member/payments" icon={<Receipt />} label="Receipts" tone="positive" />
+              <QuickAction to="/member/health" icon={<ClipboardPen />} label="Update declaration" tone="info" />
+              <QuickAction to="/member/support" icon={<LifeBuoy />} label="Contact gym" />
+            </div>
+          </section>
+          <RecentActivity summary={data} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -115,13 +122,12 @@ function PaymentCard({ summary }: { summary: MemberPortalSummary }) {
   return (
     <Link
       to="/member/payments"
-      aria-label="Payments: nothing due"
       className="focus-ring flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5 transition-colors hover:bg-surface-raised"
     >
       <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-mint/20 text-positive-fg"><CheckCircle2 className="size-6" /></span>
       <span className="min-w-0 flex-1">
         <span className="block font-display text-lg font-semibold">All paid up</span>
-        <span className="block truncate text-sm text-muted">
+        <span className="block text-sm text-muted">
           {last ? <>Last payment <span className="tabular">{formatINR(last.amount_minor)}</span> on <span className="tabular">{formatDate(last.received_at)}</span></> : 'No payments recorded yet'}
         </span>
       </span>

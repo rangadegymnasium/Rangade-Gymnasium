@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Toaster as SonnerToaster, toast } from 'sonner';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 
 function subscribeTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange);
@@ -21,14 +22,18 @@ export { toast };
 export function Toaster({ theme: forced }: { theme?: 'light' | 'dark' }) {
   const documentTheme = useDocumentThemeValue();
   const theme = forced ?? documentTheme;
+  // Touch screens: toasts are swipe-to-dismiss and auto-hide; Sonner's 20px close button is too small a target there.
+  // Mouse/keyboard: keep it, with a 44px hit area (pseudo-element) around the small visual.
+  const coarse = useMediaQuery('(pointer: coarse)');
   return (
     <SonnerToaster
       theme={theme}
       richColors
-      closeButton
+      closeButton={!coarse}
       position="top-center"
       offset="calc(env(safe-area-inset-top) + 12px)"
-      toastOptions={{ className: 'font-sans', duration: 4500 }}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 8px)', left: 'max(0.75rem, env(safe-area-inset-left))', right: 'max(0.75rem, env(safe-area-inset-right))' }}
+      toastOptions={{ className: 'font-sans', duration: 4500, classNames: { closeButton: "before:absolute before:-inset-3 before:content-['']" } }}
       containerAriaLabel="Notifications"
     />
   );

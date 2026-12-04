@@ -84,6 +84,9 @@ export default function StaffHome() {
     <div className="space-y-6">
       <GreetingHeader name={firstName(user?.display_name)} subtitle={todayLine()} right={<Avatar name={user?.display_name} size="lg" />} />
 
+      {/* lg+: attendance, search and shortcuts on the left; follow-ups and notices on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="min-w-0 space-y-6">
       <AttendanceHeroCard />
 
       <section aria-labelledby="quick-search-title">
@@ -98,19 +101,21 @@ export default function StaffHome() {
             label="Search members"
             placeholder="Name, mobile or member ID"
           />
-          <Button type="submit" variant="secondary" aria-label="Search members" leftIcon={<Search aria-hidden className="size-4" />}>
+          <Button type="submit" variant="secondary" aria-label="Find members" leftIcon={<Search aria-hidden className="size-4" />}>
             Find
           </Button>
         </form>
       </section>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-3">
         <QuickAction to="/staff/members" icon={<Users />} label="Members" tone="info" />
         <QuickAction to="/staff/tasks" icon={<ListChecks />} label="Tasks" tone="positive" />
         <QuickAction to="/staff/attendance" icon={<ClipboardList />} label="History" />
       </div>
       <StaffUpiLink />
       <WhatsappQueueMetric to="/staff/whatsapp" />
+      </div>
+      <div className="min-w-0 space-y-6">
 
       <section aria-labelledby="tasks-title">
         <SectionHeader
@@ -185,6 +190,8 @@ export default function StaffHome() {
           </Notice>
         ))}
       </section>
+      </div>
+      </div>
     </div>
   );
 }

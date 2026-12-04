@@ -9,6 +9,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, timeAgo } from '@/lib/dates';
 import { Button, EmptyState, ErrorState, ListItem, IconBubble, Notice, Sheet, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
 import type { Task } from '@/types/domain';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { memberKeys, requestStatusLabel, requestTypeLabel, useMemberRequests } from './shared';
 
 export const renewalSchema = z.object({
@@ -45,6 +46,7 @@ export function RenewalRequestSheet({ open, onOpenChange, context }: { open: boo
     reset();
     onOpenChange(false);
   });
+  const once = useSingleFlight();
   return (
     <Sheet
       open={open}
@@ -60,7 +62,7 @@ export function RenewalRequestSheet({ open, onOpenChange, context }: { open: boo
         </>
       }
     >
-      <form id="renewal-form" noValidate onSubmit={handleSubmit((v) => renewal.mutate(v.message.trim()))} className="space-y-4 pb-2">
+      <form id="renewal-form" noValidate onSubmit={handleSubmit((v) => once(() => renewal.mutateAsync(v.message.trim())))} className="space-y-4 pb-2">
         {context}
         <Textarea
           label="Message to the gym"

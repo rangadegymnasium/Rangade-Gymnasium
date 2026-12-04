@@ -60,7 +60,7 @@ export default function MemberNotifications() {
   const chips: Filter[] = ['all', ...(['due', 'expiry', 'receipt', 'renewal', 'service'] as const).filter((g) => present.has(g))];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader
         title="Notifications"
         description="Reminders, receipts and updates sent to you"

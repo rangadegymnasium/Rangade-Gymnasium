@@ -31,6 +31,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      # Runtime dependencies ship to users: block on high/critical advisories. Build tooling (devDependencies)
+      # is reported but not blocking here; Dependabot (.github/dependabot.yml) raises update PRs for both.
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all dependencies (report only)
+        continue-on-error: true
+        run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -75,6 +82,60 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
       - run: bash supabase/tests/run_sql_tests.sh
 
+  integration:
+    name: Real-backend integration (Postgres 17 + PostgREST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      RANGADE_IT_DB: rangade_it_ci
+      PGRST_VERSION: v16.6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Install PostgREST
+        run: |
+          curl -fsSL -o /tmp/postgrest.tar.xz "https://github.com/PostgREST/postgrest/releases/download/${PGRST_VERSION}/postgrest-${PGRST_VERSION}-linux-static-x86-64.tar.xz"
+          sudo tar -xJf /tmp/postgrest.tar.xz -C /usr/local/bin postgrest
+          postgrest --version
+      - run: npm run test:integration
+
+  edge-functions:
+    name: Edge Functions (deno check, lint, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/*/index.ts
+      - run: deno lint supabase/functions
+      - run: deno test --allow-env supabase/functions/_tests
+
   e2e:
     name: Playwright e2e (demo mode, Chromium)
     runs-on: ubuntu-latest
@@ -105,7 +166,7 @@ jobs:
 
   android:
     name: Android debug build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: web
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -132,3 +193,29 @@ jobs:
           name: android-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+  ios:
+    name: iOS simulator build (unsigned)
+    # Compile check only: no Apple account or signing needed. Free on public repositories (macOS runner).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: web
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run version:native
+      - run: npx cap sync ios
+      - name: xcodebuild (iphonesimulator, Debug, no signing)
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/ios-dd" build CODE_SIGNING_ALLOWED=NO | tail -n 40
+      - name: Privacy manifest is bundled
+        run: test -f "$RUNNER_TEMP/ios-dd/Build/Products/Debug-iphonesimulator/App.app/PrivacyInfo.xcprivacy"

@@ -150,12 +150,12 @@ export default function WhatsappQueuePage() {
           {data.mode === 'cloud_api'
             ? 'The gym uses the WhatsApp Business Platform, so reminders are sent without this queue. Anything listed here was prepared before the switch.'
             : 'No new WhatsApp messages are prepared.'}
-          {settingsLink && <> <Link className="font-semibold underline" to={settingsLink}>Change in Settings</Link></>}
+          {settingsLink && <> <Link className="inline-flex min-h-11 items-center font-semibold underline" to={settingsLink}>Change in Settings</Link></>}
         </Notice>
       )}
       {data && data.mode === 'own_click' && !data.own_number && (
         <Notice tone="warn" title="Gym WhatsApp number not set">
-          Messages open in whichever WhatsApp account is signed in on this device. {settingsLink ? <Link className="font-semibold underline" to={settingsLink}>Add the gym’s number in Settings</Link> : 'Ask the owner to add the gym’s number in Settings.'}
+          Messages open in whichever WhatsApp account is signed in on this device. {settingsLink ? <Link className="inline-flex min-h-11 items-center font-semibold underline" to={settingsLink}>Add the gym’s number in Settings</Link> : 'Ask the owner to add the gym’s number in Settings.'}
         </Notice>
       )}
       {data?.own_number && (
@@ -165,7 +165,7 @@ export default function WhatsappQueuePage() {
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone={counts && counts.overdue > 0 ? 'warn' : 'neutral'}>Overdue <span className="tabular">{counts?.overdue ?? 0}</span></Chip>
         <Chip tone="info">Today <span className="tabular">{counts?.today ?? 0}</span></Chip>
-        <div className="ml-auto flex w-full flex-wrap gap-2 sm:w-auto">
+        <div className="ml-auto grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto">
           <SearchInput value={search} onChange={setSearch} label="Search the WhatsApp queue" placeholder="Name, member ID or mobile" className="sm:w-64" />
           <Select
             aria-label="Message type"
@@ -303,7 +303,8 @@ function RowActions({ link, opened, onOpen, onSent, onSkip, sending, disabled, n
           target="_blank"
           rel="noopener noreferrer"
           onClick={onOpen}
-          aria-label={`Open WhatsApp to message ${name}`}
+          // Accessible names start with the visible text (WCAG 2.5.3 label in name).
+          aria-label={opened ? `Open again — open WhatsApp to message ${name}` : `Open WhatsApp to message ${name}`}
           className={buttonStyles({ variant: opened ? 'secondary' : 'primary', size })}
         >
           <ExternalLink aria-hidden className="size-4" /> {opened ? 'Open again' : 'Open WhatsApp'}
@@ -311,7 +312,7 @@ function RowActions({ link, opened, onOpen, onSent, onSkip, sending, disabled, n
       ) : (
         <span className="text-xs text-danger-fg">This mobile number can’t be used for WhatsApp. Skip it.</span>
       )}
-      <Button size={size} variant={opened ? 'primary' : 'secondary'} loading={sending} disabled={disabled} leftIcon={<Check aria-hidden className="size-4" />} onClick={onSent} aria-label={`Mark the message to ${name} as sent`}>
+      <Button size={size} variant={opened ? 'primary' : 'secondary'} loading={sending} disabled={disabled} leftIcon={<Check aria-hidden className="size-4" />} onClick={onSent} aria-label={`Mark sent: the message to ${name}`}>
         Mark sent
       </Button>
       <Button size={size} variant="ghost" disabled={disabled} leftIcon={<SkipForward aria-hidden className="size-4" />} onClick={onSkip} aria-label={`Skip the message to ${name}`}>

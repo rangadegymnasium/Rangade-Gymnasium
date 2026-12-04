@@ -91,7 +91,7 @@ function WebsiteForm({ settings }: { settings: PublicSiteSettings }) {
       </div>
 
       <p className="text-xs text-muted">
-        Only https:// links are accepted. <a href="/" target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-fg underline-offset-4 hover:underline">
+        Only https:// links are accepted. <a href="/" target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex min-h-11 items-center gap-1 rounded font-semibold text-fg underline-offset-4 hover:underline">
           Preview the website <ExternalLink aria-hidden className="size-3" /></a>
       </p>
 

@@ -1,23 +1,36 @@
-import { errorResponse, handleOptions, jsonResponse, requestOrigin, ResponseError, serviceClient, verifyGymAdmin } from '../_shared/http.ts';
+import { errorResponse, jsonResponse, readJson, requestOrigin, ResponseError, serve, verifyGymAdmin } from '../_shared/http.ts';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Account ids come from the request body: refuse anything that is not a UUID. */
+function accountId(value: unknown, message = 'Account ID is required.'): string {
+  const id = String(value ?? '').trim();
+  if (!UUID.test(id)) throw new ResponseError(400, message);
+  return id;
+}
 
 type InviteRole = 'staff' | 'member';
 
-Deno.serve(async (request) => {
-  const options = handleOptions(request);
-  if (options) return options;
+serve(async (request) => {
   try {
     if (request.method !== 'POST') throw new ResponseError(405, 'Method not allowed.');
     const { client, profile } = await verifyGymAdmin(request);
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJson(request);
+    // Audit rows written here name the verified admin (service-role inserts).
+    const audit = (action: string, entityId: string, context?: Record<string, unknown>) =>
+      client.from('audit_logs').insert({
+        gym_id: profile.gym_id, actor_id: profile.id, actor_role: 'admin',
+        action, entity_type: 'profile', entity_id: entityId, context: context ?? null,
+      }).then(({ error }) => { if (error) console.error('Audit write failed', action); });
     const action = body.action;
 
     if (action === 'invite') {
       const role = body.role as InviteRole;
       const email = String(body.email ?? '').trim().toLowerCase();
-      const displayName = String(body.display_name ?? '').trim();
-      const phone = String(body.phone ?? '').trim();
+      const displayName = String(body.display_name ?? '').trim().slice(0, 120);
+      const phone = String(body.phone ?? '').trim().slice(0, 20);
       if (!['staff', 'member'].includes(role)) throw new ResponseError(400, 'Only staff and member accounts can be invited here.');
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ResponseError(400, 'Enter a valid email address.');
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ResponseError(400, 'Enter a valid email address.');
       if (displayName.length < 2) throw new ResponseError(400, 'Enter the account holder’s name.');
 
       const { data: invited, error: inviteError } = await client.auth.admin.inviteUserByEmail(email, {
@@ -35,15 +48,18 @@ Deno.serve(async (request) => {
         account_status: 'invited',
       });
       if (profileError) {
-        throw new ResponseError(500, 'The invitation could not be linked to a gym profile. Check Auth and Profiles before retrying.');
+        // Do not leave an orphan Auth user that could later be invited into another gym.
+        await client.auth.admin.deleteUser(invited.user.id).catch(() => undefined);
+        throw new ResponseError(500, 'The invitation could not be linked to a gym profile. Retry the invitation.');
       }
+      await audit('account.invited', invited.user.id, { role });
       return jsonResponse({ user_id: invited.user.id });
     }
 
     if (action === 'activate') {
-      const userId = String(body.user_id ?? '');
+      const userId = accountId(body.user_id, 'Account activation details are invalid.');
       const role = body.role as InviteRole;
-      if (!userId || !['staff', 'member'].includes(role)) throw new ResponseError(400, 'Account activation details are invalid.');
+      if (!['staff', 'member'].includes(role)) throw new ResponseError(400, 'Account activation details are invalid.');
       const { data: target, error: targetError } = await client.from('profiles')
         .select('id, gym_id, account_status').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle();
       if (targetError || !target || target.account_status !== 'invited') throw new ResponseError(404, 'The invited account was not found.');
@@ -58,12 +74,12 @@ Deno.serve(async (request) => {
       if (roleError) throw new ResponseError(500, 'The account role could not be activated.');
       const { error: activateError } = await client.from('profiles').update({ account_status: 'active' }).eq('id', userId);
       if (activateError) throw new ResponseError(500, 'The account profile could not be activated.');
+      await audit('account.activated', userId, { role });
       return jsonResponse({ user_id: userId, activated: true });
     }
 
     if (action === 'delete_unlinked') {
-      const userId = String(body.user_id ?? '');
-      if (!userId) throw new ResponseError(400, 'Account ID is required.');
+      const userId = accountId(body.user_id);
       const [{ data: target }, { data: member }, { data: staff }, { data: role }] = await Promise.all([
         client.from('profiles').select('id, gym_id, account_status').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle(),
         client.from('members').select('id').eq('auth_user_id', userId).maybeSingle(),
@@ -74,14 +90,15 @@ Deno.serve(async (request) => {
       if (member || staff || role) throw new ResponseError(409, 'The account is already linked to a gym record and cannot be removed.');
       const { error: deleteError } = await client.auth.admin.deleteUser(userId);
       if (deleteError) throw new ResponseError(500, 'The unlinked invitation could not be removed.');
+      await audit('account.invite_removed', userId);
       return jsonResponse({ user_id: userId, deleted: true });
     }
 
     if (action === 'set_status') {
-      const userId = String(body.user_id ?? '');
+      const userId = accountId(body.user_id, 'Account status details are invalid.');
       const status = String(body.status ?? '');
-      const reason = String(body.reason ?? '').trim();
-      if (!userId || !['active', 'suspended', 'deactivated'].includes(status)) throw new ResponseError(400, 'Account status details are invalid.');
+      const reason = String(body.reason ?? '').trim().slice(0, 500);
+      if (!['active', 'suspended', 'deactivated'].includes(status)) throw new ResponseError(400, 'Account status details are invalid.');
       if (reason.length < 5) throw new ResponseError(400, 'Give a reason of at least 5 characters.');
       // The RPC enforces tenant, self-suspension and last-admin rules and
       // writes the audit entry naming the verified admin.
@@ -97,31 +114,26 @@ Deno.serve(async (request) => {
       let sessionsRevoked = false;
       if (status !== 'active') {
         const { data: revoked, error: revokeError } = await client.rpc('auth_revoke_sessions', { p_user_id: userId });
-        if (revokeError) console.error('Session revocation failed', revokeError);
+        if (revokeError) console.error('Session revocation failed', revokeError.code ?? 'unknown');
         sessionsRevoked = revoked === true;
       }
       return jsonResponse({ ...(result as Record<string, unknown>), sessions_revoked: sessionsRevoked });
     }
 
     if (action === 'revoke_sessions') {
-      const userId = String(body.user_id ?? '');
-      if (!userId) throw new ResponseError(400, 'Account ID is required.');
+      const userId = accountId(body.user_id);
       const { data: target } = await client.from('profiles').select('id').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle();
       if (!target) throw new ResponseError(404, 'Account not found.');
       const { data: revoked, error: revokeError } = await client.rpc('auth_revoke_sessions', { p_user_id: userId });
       if (revokeError) throw new ResponseError(500, 'Sessions could not be revoked.');
-      await client.from('audit_logs').insert({
-        gym_id: profile.gym_id, actor_id: profile.id, actor_role: 'admin',
-        action: 'account.sessions_revoked', entity_type: 'profile', entity_id: userId,
-      });
+      await audit('account.sessions_revoked', userId);
       return jsonResponse({ user_id: userId, sessions_revoked: revoked === true });
     }
 
     if (action === 'invite_member_login') {
       // Invites a login for an existing member. Auth sends the invitation to the
       // member's stored email, so the address is verified when they accept it.
-      const memberId = String(body.member_id ?? '');
-      if (!memberId) throw new ResponseError(400, 'Member ID is required.');
+      const memberId = accountId(body.member_id, 'Member ID is required.');
       const { data: member } = await client.from('members')
         .select('id, gym_id, full_name, phone, email, auth_user_id').eq('id', memberId).eq('gym_id', profile.gym_id).maybeSingle();
       if (!member) throw new ResponseError(404, 'Member record not found.');
@@ -154,24 +166,22 @@ Deno.serve(async (request) => {
     }
 
     if (action === 'resend_invite') {
-      const userId = String(body.user_id ?? '');
-      if (!userId) throw new ResponseError(400, 'Account ID is required.');
+      const userId = accountId(body.user_id);
       const { data: target } = await client.from('profiles')
         .select('id, email, display_name, account_status').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle();
       if (!target) throw new ResponseError(404, 'Account not found.');
       const { data: authUser } = await client.auth.admin.getUserById(userId);
-      if (target.account_status !== 'invited' && authUser?.user?.email_confirmed_at) {
-        throw new ResponseError(409, 'This login is already activated.');
-      }
+      // Only a pending invitation can be re-sent: never re-open a suspended or
+      // deactivated login, or one whose owner already set a password.
+      const pending = target.account_status === 'invited'
+        || (target.account_status === 'active' && !authUser?.user?.email_confirmed_at && !authUser?.user?.last_sign_in_at);
+      if (!pending) throw new ResponseError(409, 'This login is already activated or is not active.');
       const { error: resendError } = await client.auth.admin.inviteUserByEmail(target.email, {
         redirectTo: `${requestOrigin(request).replace(/\/$/, '')}/activate-account`,
         data: { display_name: target.display_name, gym_id: profile.gym_id },
       });
       if (resendError) throw new ResponseError(409, resendError.message || 'The invitation could not be re-sent.');
-      await client.from('audit_logs').insert({
-        gym_id: profile.gym_id, actor_id: profile.id, actor_role: 'admin',
-        action: 'account.invite_resent', entity_type: 'profile', entity_id: userId,
-      });
+      await audit('account.invite_resent', userId);
       return jsonResponse({ user_id: userId, resent: true });
     }
 

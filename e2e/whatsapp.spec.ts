@@ -41,7 +41,7 @@ test.describe('WhatsApp (own number)', () => {
 
     // 2) Mark sent (recorded with who/when; leaves the queue).
     const sentName = ((await first.getByRole('paragraph').first().textContent()) ?? '').replace(/\s+RG-.*$/, '').trim();
-    await first.getByRole('button', { name: /as sent$/i }).click();
+    await first.getByRole('button', { name: /^mark sent: the message to/i }).click();
     await expect(page.getByText(`Marked sent: ${sentName}`)).toBeVisible();
     await expect(items).toHaveCount(before - 1);
 

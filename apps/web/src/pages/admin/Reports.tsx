@@ -71,8 +71,11 @@ const PAYMENT_MODES = [
   { value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI' }, { value: 'card', label: 'Card' }, { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'other', label: 'Other' },
 ];
 
+/** Rows rendered on screen. Undated registers run to tens of thousands of rows at 5,000 members. */
+const REPORT_VIEW_LIMIT = 500;
+
 function formatCell(column: ReportColumn, value: string | number | null | undefined) {
-  if (value === null || value === undefined || value === '') return <span className="text-subtle">—</span>;
+  if (value === null || value === undefined || value === '') return <span className="text-muted">—</span>;
   switch (column.format) {
     case 'money': return <span className="tabular">{formatINR(Number(value))}</span>;
     case 'date': return <span className="tabular">{formatDate(String(value))}</span>;
@@ -113,7 +116,8 @@ export default function AdminReports() {
 
   const report = useQuery({
     queryKey: ['report', def.type, filters],
-    queryFn: () => api.reports.run(def.type, filters),
+    // The screen shows the first REPORT_VIEW_LIMIT rows; totals and exports cover every row.
+    queryFn: () => api.reports.run(def.type, { ...filters, limit: REPORT_VIEW_LIMIT }),
     enabled: canView,
     placeholderData: keepPreviousData,
   });
@@ -214,6 +218,14 @@ export default function AdminReports() {
         </div>
       )}
 
+      {result && typeof result.total_rows === 'number' && result.total_rows > result.rows.length && (
+        <Notice tone="info" className="mb-4">
+          Showing the first <span className="tabular">{result.rows.length.toLocaleString('en-IN')}</span> of{' '}
+          <span className="tabular">{result.total_rows.toLocaleString('en-IN')}</span> rows. The totals above cover all of them;
+          narrow the filters to see the rest here, or export CSV/PDF for every row.
+        </Notice>
+      )}
+
       <DataTable
         caption={result?.title ?? def.label}
         columns={columns}
@@ -228,7 +240,7 @@ export default function AdminReports() {
         maxHeight="65vh"
         dense
       />
-      {result && <p className="mt-2 text-xs text-muted">Generated <span className="tabular">{formatDateTime(result.generated_at)}</span> · {result.rows.length} rows · times in IST</p>}
+      {result && <p className="mt-2 text-xs text-muted">Generated <span className="tabular">{formatDateTime(result.generated_at)}</span> · {result.total_rows !== undefined && result.total_rows > result.rows.length ? `${result.rows.length} of ${result.total_rows}` : result.rows.length} rows · times in IST</p>}
     </div>
   );
 }

@@ -12,7 +12,7 @@ export function PhoneMockup({ variant = 'home' }: { variant?: 'home' | 'payments
       <div
         aria-hidden
         className={cn(
-          'relative w-[17.5rem] rounded-[2.75rem] border border-white/10 bg-ink-950 p-2.5 shadow-phone sm:w-[19rem]',
+          'relative w-[17.5rem] max-w-full rounded-[2.75rem] border border-white/10 bg-ink-950 p-2.5 shadow-phone sm:w-[19rem]',
           variant === 'home' ? 'motion-safe:lg:rotate-[2deg]' : 'motion-safe:lg:-rotate-[2deg]',
         )}
       >

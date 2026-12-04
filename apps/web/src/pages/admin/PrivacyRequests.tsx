@@ -131,6 +131,7 @@ export default function AdminPrivacyRequests() {
       id: 'action',
       header: <span className="sr-only">Actions</span>,
       align: 'right',
+      mobile: 'actions',
       cell: (r) =>
         r.status === 'open' || r.status === 'in_progress' ? (
           <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setResolving(r); }}>
@@ -339,6 +340,9 @@ function CreateRequestDialog({ open, onOpenChange, defaultMemberId }: { open: bo
     mutationFn: (v: CreateValues) => api.privacy.create(v.member_id, v.type, v.details),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['privacy-requests'] });
+      // The dashboard counts open requests and logging one also creates a follow-up task.
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
       toast.success('Privacy request logged', { description: 'The 30-day response period has started.' });
       reset();
       setMemberSearch('');

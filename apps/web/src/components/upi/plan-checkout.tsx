@@ -6,6 +6,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { computeInvoiceTotals, formatINR } from '@/lib/money';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { CouponField } from '@/components/coupon-field';
 import { Button, EmptyState, ErrorState, Notice, RadioGroup, Skeleton, toast } from '@/components/ui';
 import type { CouponQuote } from '@/types/coupons';
@@ -37,6 +38,9 @@ export function PlanCheckout({ memberId, kind, startHint, onCreated, submitLabel
   const [planId, setPlanId] = useState<string>('');
   const [quote, setQuote] = useState<CouponQuote | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const once = useSingleFlight();
 
   const activePlans = useMemo(() => (plans.data ?? []).filter((plan) => plan.is_active), [plans.data]);
   useEffect(() => {
@@ -83,7 +87,11 @@ export function PlanCheckout({ memberId, kind, startHint, onCreated, submitLabel
       onSubmit={(event) => {
         event.preventDefault();
         if (!planId) { setPlanError('Choose a plan'); return; }
-        create.mutate();
+        // A typed coupon must be settled first: submitting during the 400 ms debounce (or with a code the server
+        // rejected) used to create the order silently at full price.
+        if (couponCode && !quote) { setCouponError('The coupon hasn’t been confirmed yet. Wait for the check to finish, or clear it to pay the full price.'); return; }
+        if (couponCode && !quote?.valid) { setCouponError('This coupon can’t be used. Clear it to pay the full price, or enter a different code.'); return; }
+        once(() => create.mutateAsync());
       }}
     >
       <RadioGroup
@@ -102,7 +110,9 @@ export function PlanCheckout({ memberId, kind, startHint, onCreated, submitLabel
       />
       {startHint ? <p className="text-sm text-muted">{startHint}</p> : null}
 
-      <CouponField planId={planId || null} memberId={memberId ?? null} kind={kind} onQuote={setQuote} disabled={disabled} />
+      <CouponField planId={planId || null} memberId={memberId ?? null} kind={kind} onQuote={setQuote}
+        onCodeChange={(code) => { setCouponCode(code); setCouponError(null); }} disabled={disabled} />
+      {couponError ? <Notice tone="warn">{couponError}</Notice> : null}
 
       {plan && totals && (
         <section aria-label="Order summary" className="rounded-2xl bg-surface-sunken p-4">

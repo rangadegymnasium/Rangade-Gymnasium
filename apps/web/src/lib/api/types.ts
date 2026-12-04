@@ -86,6 +86,22 @@ export interface ReportFilters {
   mode?: string;
   month?: string;
   staff_id?: string;
+  /** Page the rows in the database (1-5000); totals and total_rows still cover every matching row. */
+  limit?: number;
+  offset?: number;
+}
+
+export interface TaskListFilters {
+  /** 'active' = open, in progress or escalated. */
+  status?: TaskStatus | 'all' | 'active';
+  member_id?: string;
+  assigned_to?: string;
+  task_type?: TaskType | 'all';
+  /** With status 'all': closed tasks from the last N days (server default 90). */
+  closed_days?: number;
+  /** Server default 500, at most 1000. */
+  limit?: number;
+  offset?: number;
 }
 
 export interface PdfResult {
@@ -285,12 +301,8 @@ export interface AppApi {
     corrections(attendanceId: string): Promise<AttendanceCorrectionEntry[]>;
   };
   tasks: {
-    list(filters?: {
-      status?: TaskStatus | 'all';
-      member_id?: string;
-      assigned_to?: string;
-      task_type?: TaskType | 'all';
-    }): Promise<Task[]>;
+    /** Bounded: open work plus recently closed tasks, at most `limit` rows (see TaskListFilters). */
+    list(filters?: TaskListFilters): Promise<Task[]>;
     create(input: TaskInput): Promise<Task>;
     updateStatus(id: string, status: TaskStatus): Promise<Task>;
     /** Staff (assigned/unassigned tasks) or admin; reason required, audited. */

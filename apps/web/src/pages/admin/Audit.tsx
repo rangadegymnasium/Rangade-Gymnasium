@@ -125,8 +125,8 @@ export default function AdminAudit() {
   const columns: DataTableColumn<AuditLog>[] = [
     { id: 'when', header: 'When', cell: (r) => <span className="tabular whitespace-nowrap">{formatDateTime(r.created_at)}</span> },
     { id: 'actor', header: 'Actor', cell: (r) => <div><div className="font-medium text-fg">{r.actor_name ?? 'System'}</div>{r.actor_role && <div className="text-xs text-muted">{r.actor_role}</div>}</div> },
-    { id: 'action', header: 'Action', cell: (r) => <div><div className="text-fg">{humaniseAction(r.action)}</div><div className="tabular text-xs text-subtle">{r.action}</div></div> },
-    { id: 'entity', header: 'Record', hideBelow: 'md', cell: (r) => <div><Chip>{r.entity_type.replace(/_/g, ' ')}</Chip>{r.entity_id && <div className="tabular mt-1 text-xs text-subtle">{r.entity_id.slice(0, 8)}</div>}</div> },
+    { id: 'action', header: 'Action', cell: (r) => <div><div className="text-fg">{humaniseAction(r.action)}</div><div className="tabular text-xs text-muted">{r.action}</div></div> },
+    { id: 'entity', header: 'Record', hideBelow: 'md', cell: (r) => <div><Chip>{r.entity_type.replace(/_/g, ' ')}</Chip>{r.entity_id && <div className="tabular mt-1 text-xs text-muted">{r.entity_id.slice(0, 8)}</div>}</div> },
     { id: 'reason', header: 'Reason', hideBelow: 'lg', cell: (r) => <span className="line-clamp-2 text-muted">{r.reason ?? '—'}</span> },
   ];
 

@@ -12,6 +12,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday, daysBetween } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
 import { memberProfileSchema } from '@/lib/validation';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import {
   Avatar,
   Button,
@@ -36,6 +37,13 @@ import type { NotificationPreferenceInput } from '@/lib/api/types';
 import { memberKeys, usePortalSummary } from './shared';
 
 type ProfileValues = z.infer<typeof memberProfileSchema>;
+
+/** Email can only be the preferred channel when an email address is saved with it. */
+export const contactFormSchema = memberProfileSchema.superRefine((v, ctx) => {
+  if (v.preferred_channel === 'email' && !v.email?.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['email'], message: 'Add an email address, or choose another preferred channel' });
+  }
+});
 
 export default function MemberProfile() {
   const summary = usePortalSummary();
@@ -67,12 +75,19 @@ export default function MemberProfile() {
     <ScrollToHash />
     <div className="space-y-7">
       {header}
-      <IdentityCard member={member} />
-      <ContactForm member={member} />
-      <PreferencesCard member={member} preferences={preferences} />
-      <PrivacySection />
-      <MoreLinks />
-      <SignOut />
+      {/* lg+: details and contact form on the left, messages and privacy on the right. */}
+      <div className="space-y-7 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="min-w-0 space-y-7">
+          <IdentityCard member={member} />
+          <ContactForm member={member} />
+        </div>
+        <div className="min-w-0 space-y-7">
+          <PreferencesCard member={member} preferences={preferences} />
+          <PrivacySection />
+          <MoreLinks />
+          <SignOut />
+        </div>
+      </div>
     </div>
     </>
   );
@@ -107,7 +122,7 @@ function IdentityCard({ member }: { member: Member }) {
       <div className="relative flex items-center gap-4">
         <Avatar name={member.full_name} size="xl" />
         <div className="min-w-0">
-          <p className="truncate font-display text-2xl font-bold leading-tight">{member.full_name}</p>
+          <p className="break-words font-display text-2xl font-bold leading-tight">{member.full_name}</p>
           <p className="text-sm text-muted tabular">{member.member_code}</p>
           <div className="mt-1.5"><StatusChip status={member.status} kind="member" /></div>
         </div>
@@ -158,7 +173,7 @@ function profileDefaults(member: Member): ProfileValues {
 function ContactForm({ member }: { member: Member }) {
   const qc = useQueryClient();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<ProfileValues>({
-    resolver: zodResolver(memberProfileSchema),
+    resolver: zodResolver(contactFormSchema),
     defaultValues: profileDefaults(member),
   });
 
@@ -322,6 +337,7 @@ type PrivacyValues = z.infer<typeof privacySchema>;
 
 function PrivacyRequestSheet({ open, onOpenChange, initialType = 'correction' }: { open: boolean; onOpenChange: (o: boolean) => void; initialType?: PrivacyRequestType }) {
   const qc = useQueryClient();
+  const once = useSingleFlight();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<PrivacyValues>({
     resolver: zodResolver(privacySchema),
     defaultValues: { type: initialType, details: '' },
@@ -355,7 +371,7 @@ function PrivacyRequestSheet({ open, onOpenChange, initialType = 'correction' }:
         </>
       }
     >
-      <form id="privacy-form" noValidate onSubmit={handleSubmit((v) => submit.mutate(v))} className="space-y-4 pb-2">
+      <form id="privacy-form" noValidate onSubmit={handleSubmit((v) => once(() => submit.mutateAsync(v)))} className="space-y-4 pb-2">
         <RadioGroup
           name="privacy-type"
           label="What would you like to do?"

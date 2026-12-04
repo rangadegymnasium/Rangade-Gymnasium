@@ -637,9 +637,13 @@ export const demoReportsApi: AppApi['reports'] = {
   async run(type, filters) {
     const database = db();
     requireAdmin(database);
-    const result = buildReport(database, type, filters);
+    const { limit, offset = 0, ...rest } = filters;
+    const result = buildReport(database, type, rest);
     commit(database);
-    return result;
+    // Same paging contract as report_run (11.3.4): totals cover every row, rows may be one page.
+    const start = Math.max(0, offset);
+    const rows = limit === undefined ? result.rows.slice(start) : result.rows.slice(start, start + Math.min(5000, Math.max(1, limit)));
+    return { ...result, rows, total_rows: result.rows.length, offset: start, limit: limit ?? null };
   },
 
   async exportCsv(type, filters) {

@@ -368,7 +368,14 @@ export default function AdminMemberRegistration() {
 function Stepper({ current }: { current: number }) {
   return (
     <nav aria-label="Registration progress">
-      <ol className="scrollbar-none flex gap-2 overflow-x-auto pb-1">
+      {/* Phones: one compact line instead of seven step bubbles wrapping over three rows. */}
+      <p className="text-sm font-semibold text-fg sm:hidden" aria-current="step">
+        <span className="tabular text-muted">Step {current + 1} of {STEPS.length} · </span>{STEPS[current]}
+      </p>
+      <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken sm:hidden">
+        <div className="h-full rounded-full bg-brand" style={{ width: `${((current + 1) / STEPS.length) * 100}%` }} />
+      </div>
+      <ol className="hidden flex-wrap gap-2 pb-1 sm:flex">
         {STEPS.map((label, i) => {
           const done = i < current;
           const active = i === current;
@@ -384,7 +391,7 @@ function Stepper({ current }: { current: number }) {
               >
                 {done ? <Check aria-hidden className="size-4" /> : i + 1}
               </span>
-              <span className={cn('text-sm', active ? 'font-semibold text-fg' : 'text-muted', !active && 'hidden md:inline')}>
+              <span className={cn('text-sm', active ? 'font-semibold text-fg' : 'text-muted', !active && 'sr-only md:not-sr-only')}>
                 {label}
                 {done && <span className="sr-only"> (completed)</span>}
               </span>

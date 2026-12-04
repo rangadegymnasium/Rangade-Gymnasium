@@ -221,7 +221,7 @@ export default function AdminAttendance() {
               <ul className="mt-1 flex flex-wrap gap-2">
                 {notCheckedIn.map((s) => (
                   <li key={s.id}>
-                    <Button size="sm" variant="outline" onClick={() => setManual({ staffId: s.id })} aria-label={`Add entry for ${s.full_name}`}>{s.full_name} · add entry</Button>
+                    <Button size="sm" variant="outline" onClick={() => setManual({ staffId: s.id })}>{s.full_name} · add entry</Button>
                   </li>
                 ))}
               </ul>

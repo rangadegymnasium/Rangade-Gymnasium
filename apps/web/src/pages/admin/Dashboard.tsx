@@ -114,7 +114,7 @@ export default function AdminDashboard() {
           </section>
 
           <section aria-label="Needs review" className="mt-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
               <MetricCard label="Payments under review" value={t?.payments_under_review ?? reviewQueue.data?.length ?? 0} icon={<ShieldAlert />} tone={(t?.payments_under_review ?? 0) > 0 ? 'danger' : 'default'} hint="Disputed or reversed payments" to="/admin/payments?review=under_review" linkLabel="Review payments" loading={loading} />
               <MetricCard label="Open privacy requests" value={t?.open_privacy_requests ?? privacyQueue.data?.length ?? 0} icon={<ShieldCheck />} tone={(t?.open_privacy_requests ?? 0) > 0 ? 'warn' : 'default'} hint="Respond within 30 days" to="/admin/privacy-requests?status=pending" linkLabel="View requests" loading={loading} />
               <MetricCard label="Failed reminders" value={t?.failed_notifications ?? dashboard.data?.failed_notifications.length ?? 0} icon={<MailWarning />} tone={(t?.failed_notifications ?? 0) > 0 ? 'danger' : 'default'} hint="Could not be delivered" to="/admin/notifications?status=failed" linkLabel="Open message log" loading={loading} />
@@ -123,7 +123,7 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          <div className="mt-6 grid gap-4 xl:grid-cols-5">
+          <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-5">
             <PriorityQueue className="xl:col-span-3" data={dashboard.data} loading={loading} expiring={expiring} reviewQueue={reviewQueue} privacyQueue={privacyQueue} />
             <CollectionOverview className="xl:col-span-2" data={dashboard.data} loading={loading} />
           </div>
@@ -339,7 +339,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           <h2 id="priority-queue-title" className="font-display text-lg font-semibold">Priority queue</h2>
           <p className="text-sm text-muted">Items that need attention today.</p>
         </div>
-        <Link to={current.to} className="focus-ring shrink-0 rounded text-sm font-semibold text-info-fg hover:underline">
+        <Link to={current.to} className="focus-ring inline-flex min-h-11 shrink-0 items-center rounded text-sm font-semibold text-info-fg hover:underline">
           {current.label}
         </Link>
       </div>
@@ -383,7 +383,7 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
               role="radio"
               aria-checked={period === option.value}
               onClick={() => setPeriod(option.value)}
-              className={`focus-ring min-h-9 rounded-full px-3 text-xs font-semibold ${period === option.value ? 'bg-brand text-ink' : 'text-muted hover:text-fg'}`}
+              className={`focus-ring min-h-11 rounded-full px-3 text-xs font-semibold ${period === option.value ? 'bg-brand text-ink' : 'text-muted hover:text-fg'}`}
             >
               {option.label}
             </button>
@@ -391,16 +391,17 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
         </div>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-3">
+      {/* Links can't be <dl> children (axe definition-list), so the label/value pairs are plain blocks. */}
+      <div className="mt-4 grid grid-cols-2 gap-3">
         <Link to="/admin/reports?type=fee_collection" className="focus-ring rounded-2xl bg-mint/15 p-3 hover:bg-mint/25">
-          <dt className="text-xs font-medium text-muted">Collected</dt>
-          <dd className="font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalCollected)}</dd>
+          <span className="block text-xs font-medium text-muted">Collected</span>
+          <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalCollected)}</span>
         </Link>
         <Link to="/admin/reports?type=outstanding_fees" className="focus-ring rounded-2xl bg-danger/10 p-3 hover:bg-danger/15">
-          <dt className="text-xs font-medium text-muted">Unpaid of billed</dt>
-          <dd className="font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalOutstanding)}</dd>
+          <span className="block text-xs font-medium text-muted">Unpaid of billed</span>
+          <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalOutstanding)}</span>
         </Link>
-      </dl>
+      </div>
 
       <div className="mt-4 h-60" aria-hidden={loading}>
         {loading ? (

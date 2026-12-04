@@ -20,12 +20,43 @@ enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173/reset-password", "http://localhost:5173/activate-account"]
 enable_signup = false
+# Mirrors the production Auth settings (Dashboard → Authentication). Local only
+# unless someone runs `supabase config push`.
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+minimum_password_length = 10
 
+[auth.email]
+# Changing a password needs a recent sign-in (the reset link counts).
+secure_password_change = true
+
+[auth.mfa.totp]
+# Owner/admin TOTP is available at project level; the app does not enforce it yet.
+enroll_enabled = true
+verify_enabled = true
+
+[auth.rate_limit]
+# Per IP, per 5 minutes (sign-in attempts) / per hour (emails, built-in mailer).
+sign_in_sign_ups = 30
+token_verifications = 30
+email_sent = 2
+
+# Optional attempt limit (plan-dependent): public.hook_password_verification_attempt
+# rejects sign-ins after 10 failed password checks in 15 minutes.
+[auth.hook.password_verification_attempt]
+enabled = false
+uri = "pg-functions://postgres/public/hook_password_verification_attempt"
+
+# Browser-facing functions: Supabase verifies the JWT at the gateway, then the
+# handler re-checks it with Auth and requires an ACTIVE admin of the same gym
+# before any service-role access (verifyGymAdmin).
 [functions.admin-user]
 verify_jwt = true
 
 [functions.dispatch-notifications]
-# The handler validates an admin JWT or an exact Supabase secret API key.
+# Called by pg_cron with a project secret key (not a JWT): the handler accepts an
+# exact secret API key (constant-time) or an active admin JWT, nothing else.
 verify_jwt = false
 
 [functions.integration-status]
@@ -35,4 +66,6 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.provider-webhook]
+# Called by Meta / Resend: no JWT. Every POST must carry a valid HMAC signature
+# (X-Hub-Signature-256 or Svix) over the raw body before anything is read.
 verify_jwt = false

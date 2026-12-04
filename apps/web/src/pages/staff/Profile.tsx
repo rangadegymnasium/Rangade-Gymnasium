@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { HelpCircle, Lock, LogOut, Mail, Phone } from 'lucide-react';
 import { api } from '@/lib/api/client';
@@ -18,6 +18,11 @@ export default function StaffProfile() {
   const staff = today.data?.staff ?? session.data?.staff ?? null;
   const settings = session.data?.gym?.settings;
   const loadingProfile = today.isPending && session.isPending;
+  // "Help" in the account menu links to /staff/profile#help; the SPA router does not scroll to hashes itself.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [hash]);
 
   const handleSignOut = async () => {
     if (busy) return;
@@ -33,7 +38,7 @@ export default function StaffProfile() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader title="Profile" />
 
       <section aria-label="Your account" className="flex items-center gap-4 rounded-3xl border border-line bg-surface p-5">
@@ -99,7 +104,7 @@ export default function StaffProfile() {
               </a>
             )}
             {settings.support_email && (
-              <a href={`mailto:${settings.support_email}`} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold">
+              <a href={`mailto:${settings.support_email}`} className="focus-ring inline-flex min-h-11 max-w-full items-center gap-2 break-all rounded-xl border border-line px-3 text-sm font-semibold">
                 <Mail aria-hidden className="size-4" /> {settings.support_email}
               </a>
             )}

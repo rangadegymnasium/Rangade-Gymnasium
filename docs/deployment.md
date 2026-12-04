@@ -135,6 +135,7 @@ npm run build
 
 - **Root Directory = `apps/web`.** Vercel then reads `apps/web/vercel.json` (the effective config: `outputDirectory: "dist"`, SPA rewrite, security headers, cache headers). The repo-root `vercel.json` is kept equivalent for a project whose Root Directory is the repo root; change both together.
 - The build script also copies `dist/index.html` to `dist/404.html` as a config-free SPA fallback for deep links.
+- The SPA rewrite skips `/assets/`: a hashed chunk that no longer exists returns 404 instead of `index.html`. Otherwise an old open tab would receive HTML for a missing chunk with the one-year `immutable` cache header of `/assets/*`. Check after a deploy: `curl -sI https://YOUR_DOMAIN/assets/missing.js` → 404, `curl -sI https://YOUR_DOMAIN/member/payments` → 200. `apps/web/src/app/platform-config.test.ts` guards both `vercel.json` files (rewrite, cache and security headers, files identical).
 - Public variables come from `apps/web/.env.production` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_APP_ENV=production`). Variables with the same name set in Vercel → Settings → Environment Variables override the file. Optional: `VITE_SENTRY_DSN` (error reporting, see below), `VITE_IDLE_TIMEOUT_ADMIN_MINUTES`, `VITE_IDLE_TIMEOUT_MOBILE_MINUTES`. Never put a secret/service-role key in any `VITE_` variable: the app refuses to start if it detects one.
 - If the Supabase variables are missing or still placeholders, the production app shows a "not set up yet" configuration page instead of a broken sign-in.
 
@@ -177,14 +178,14 @@ versionCode/CFBundleVersion = `X*1000000 + Y*1000 + Z`, so every store upload ne
 
 **Android signing.** Create an upload key once (`keytool -genkeypair -v -keystore rangade-upload.jks -alias rangade-upload -keyalg RSA -keysize 4096 -validity 10000`), keep the `.jks` and both passwords in the owner's password manager plus an offline backup, copy `android/keystore.properties.example` to `android/keystore.properties` and fill it in. Both files are gitignored. In CI use `RG_KEYSTORE_FILE`, `RG_KEYSTORE_PASSWORD`, `RG_KEY_ALIAS`, `RG_KEY_PASSWORD`. Without them release builds are produced unsigned. Enrol in Play App Signing so Google holds the app signing key. Release builds use R8 (`minifyEnabled`, `shrinkResources`) with Capacitor keep rules in `android/app/proguard-rules.pro`; smoke-test a release build on a real device (sign-in, PDF share, back button, offline banner) before each upload.
 
-**iOS.** Set the team and signing in Xcode. The plugins in use (App, Haptics, Keyboard, Network, Preferences, SplashScreen, StatusBar, Secure Storage) need no privacy usage strings; `ITSAppUsesNonExemptEncryption=false` is set (HTTPS only). If a future screen adds a photo/camera picker, add `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` first. The app requests no location, camera, contacts or push permission.
+**iOS.** Set the team and signing in Xcode. The plugins in use (App, Haptics, Keyboard, Network, Preferences, SplashScreen, StatusBar, Secure Storage) need no privacy usage strings; `ITSAppUsesNonExemptEncryption=false` is set (HTTPS only, default App Transport Security, no exceptions). `ios/App/App/PrivacyInfo.xcprivacy` is the app's privacy manifest (required by App Store Connect): it declares no tracking, the NSUserDefaults required-reason API (CA92.1, used by `@capacitor/preferences`) and the data the app collects; Capacitor core ships its own manifest. Update it if a plugin that uses another required-reason API is added. CI builds the app for the simulator without signing on every push to `main` (`ios` job); locally: `npm run ios:sync`, then `cd ios/App && xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO`. If a future screen adds a photo/camera picker, add `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` first. The app requests no location, camera, contacts or push permission.
 
 ## Release checklist
 
 - Confirm business policies in [the admin guide](admin-guide.md) and configure plans, tax, consent and reminder templates.
 - Confirm the Auth redirect URLs and first-owner sign-in.
 - Run the SQL harness locally (`RANGADE_TEST_DB=rangade_test_$(date +%s) bash supabase/tests/run_sql_tests.sh`: applies the master file to a throwaway Postgres and runs `supabase/tests/rls_tests.sql`). It is not a substitute for testing on a staging Supabase project.
-- Run web unit/E2E tests and validate Android/iOS builds.
+- Run web unit/E2E tests and validate Android/iOS builds (CI does all of these on `main`; the release APK flow is in [releasing.md](releasing.md)).
 - Verify provider test messages, webhook events, duplicate suppression and retries using approved sandbox/test recipients.
 - Enable live providers only after those checks and written business approval.
 - Schedule encrypted backups and complete a restore drill before onboarding production data.

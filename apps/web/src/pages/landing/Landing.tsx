@@ -76,10 +76,11 @@ function Header({ showPlans }: { showPlans: boolean }) {
         scrolled || open ? 'border-white/10 bg-canvas/85 backdrop-blur-md' : 'border-transparent bg-transparent',
       )}
     >
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-5 sm:px-8">
-        <a href="#top" className="focus-ring flex items-center gap-2.5 rounded-xl" aria-label={`${GYM_FACTS.name} — back to top`}>
+      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 sm:px-8">
+        {/* Name from content, not aria-label, so it always contains the visible text (WCAG 2.5.3). */}
+        <a href="#top" className="focus-ring flex min-h-11 items-center gap-2.5 rounded-xl">
           <span aria-hidden className="flex size-9 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
-          <span className="font-display text-base font-bold tracking-tight text-fg">Rangade <span className="hidden text-muted sm:inline">Gymnasium</span></span>
+          <span className="font-display text-base font-bold tracking-tight text-fg">Rangade <span className="sr-only text-muted sm:not-sr-only sm:inline">Gymnasium</span><span className="sr-only">, back to top</span></span>
         </a>
         <nav aria-label="Sections" className="ml-auto hidden items-center gap-1 lg:flex">
           {nav.map((item) => (
@@ -125,36 +126,36 @@ function Hero({ phone }: { phone: string }) {
     <section aria-labelledby="hero-title" className="relative overflow-hidden px-5 pb-16 pt-10 sm:px-8 sm:pb-24 sm:pt-16">
       <div aria-hidden className="pointer-events-none absolute -right-32 -top-40 size-[34rem] rounded-full bg-brand/[0.12] blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -left-40 top-40 size-[28rem] rounded-full bg-teal/[0.10] blur-3xl" />
-      <div className="relative mx-auto grid w-full max-w-6xl items-center gap-12 lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 md:grid-cols-[1.15fr_0.85fr] md:gap-8 lg:gap-12">
         <div className="motion-safe:animate-fade-up">
-          <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted">
+          <p className="mb-5 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted">
             <MapPin aria-hidden className="size-3.5 text-brand" /> Damodar Nagar · Nalasopara East
           </p>
-          <h1 id="hero-title" className="font-display text-[2.6rem] font-bold leading-[1.02] tracking-tight text-fg sm:text-6xl lg:text-[4.25rem]">
+          <h1 id="hero-title" className="break-words font-display text-[2.6rem] font-bold leading-[1.02] tracking-tight text-fg sm:text-6xl lg:text-[4.25rem]">
             Train stronger, <span className="text-brand">right here</span> in Nalasopara East.
           </h1>
           <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
             Rangade Gymnasium is your neighbourhood gym in Vasai-Virar. Walk in, call us to join, and keep your membership,
             payments and receipts in the Rangade app.
           </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a href={telLink(phone)} className={buttonClass('primary', 'px-6 py-3 text-base')}>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <a href={telLink(phone)} className={buttonClass('primary', 'whitespace-nowrap px-6 py-3 text-base')}>
               <Phone aria-hidden className="size-5" /> Join — call us
             </a>
             {user ? (
-              <Link to={roleHome(user.role)} className={buttonClass('secondary', 'px-6 py-3 text-base')}>Open app <ArrowRight aria-hidden className="size-5" /></Link>
+              <Link to={roleHome(user.role)} className={buttonClass('secondary', 'whitespace-nowrap px-6 py-3 text-base')}>Open app <ArrowRight aria-hidden className="size-5" /></Link>
             ) : (
-              <Link to="/login" className={buttonClass('secondary', 'px-6 py-3 text-base')}><LogIn aria-hidden className="size-5" /> Member login</Link>
+              <Link to="/login" className={buttonClass('secondary', 'whitespace-nowrap px-6 py-3 text-base')}><LogIn aria-hidden className="size-5" /> Member login</Link>
             )}
           </div>
           <p className="mt-5 text-sm text-muted">
             Prefer chat?{' '}
-            <a href={whatsappLink(GYM_FACTS.whatsappDigits)} target="_blank" rel="noopener noreferrer" className="focus-ring rounded font-semibold text-mint underline-offset-4 hover:underline">
+            <a href={whatsappLink(GYM_FACTS.whatsappDigits)} target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex min-h-11 items-center rounded font-semibold text-mint underline-offset-4 hover:underline">
               Message us on WhatsApp
             </a>
           </p>
         </div>
-        <div className="flex justify-center lg:justify-end">
+        <div className="flex justify-center md:justify-end">
           <PhoneMockup />
         </div>
       </div>
@@ -177,7 +178,7 @@ function WhySection() {
   return (
     <Section id="why" labelledBy="why-title">
       <SectionHeading id="why-title" eyebrow="Why Rangade" title="Focus on training. We keep the paperwork simple." intro="A local gym with a modern membership experience — everything about your membership in one place." />
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {REASONS.map((reason, index) => (
           <li key={reason.title}>
             <Reveal delay={(index % 3) * 80} className="h-full">
@@ -205,7 +206,7 @@ function PlansSection({ profile, loading }: { profile: PublicSiteProfile | undef
     <Section id="plans" labelledBy="plans-title" className="bg-ink-900/60">
       <SectionHeading id="plans-title" eyebrow="Membership" title="Simple plans, clear prices" intro="Current membership fees. Visit or message us to join — the front desk will set up your membership and app sign-in." />
       {loading ? (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading plans">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading plans">
           {[0, 1, 2].map((i) => (
             <li key={i} className="h-44 rounded-[24px] border border-white/[0.06] bg-surface p-6">
               <div className="skeleton h-4 w-24 rounded" /><div className="skeleton mt-6 h-9 w-32 rounded" /><div className="skeleton mt-4 h-3 w-20 rounded" />
@@ -213,13 +214,13 @@ function PlansSection({ profile, loading }: { profile: PublicSiteProfile | undef
           ))}
         </ul>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {plans.map((plan, index) => (
             <li key={`${plan.name}-${index}`}>
               <Reveal delay={(index % 3) * 80} className="h-full">
                 <div className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6">
                   <p className="text-sm font-semibold text-muted">{plan.name}</p>
-                  <p className="mt-4 font-display text-4xl font-bold tracking-tight text-fg tabular">{formatINR(plan.price_minor)}</p>
+                  <p className="mt-4 break-words font-display text-4xl font-bold tracking-tight text-fg tabular">{formatINR(plan.price_minor)}</p>
                   <p className="mt-1 text-sm text-muted">
                     for {plan.duration_label}{plan.tax_inclusive ? '' : ' · + GST'}
                   </p>
@@ -251,11 +252,11 @@ const APP_POINTS = [
 function AppSection() {
   return (
     <Section id="app" labelledBy="app-title">
-      <div className="grid items-center gap-12 lg:grid-cols-2">
-        <Reveal className="order-2 flex justify-center lg:order-1">
+      <div className="grid grid-cols-1 items-center gap-12 md:grid-cols-2 md:gap-8 lg:gap-12">
+        <Reveal className="order-2 flex justify-center md:order-1">
           <PhoneMockup variant="payments" />
         </Reveal>
-        <div className="order-1 lg:order-2">
+        <div className="order-1 min-w-0 md:order-2">
           <SectionHeading id="app-title" eyebrow="Member app" title="Your membership, in your pocket" intro="When you join, the gym creates your account and sends you a sign-in link. Then everything is one tap away." />
           <ul className="space-y-3">
             {APP_POINTS.map((point) => (
@@ -264,7 +265,7 @@ function AppSection() {
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-sm text-muted">Already a member? <Link to="/login" className="focus-ring rounded font-semibold text-brand underline-offset-4 hover:underline">Sign in</Link></p>
+          <p className="mt-6 text-sm text-muted">Already a member? <Link to="/login" className="focus-ring inline-flex min-h-11 items-center rounded font-semibold text-brand underline-offset-4 hover:underline">Sign in</Link></p>
         </div>
       </div>
     </Section>
@@ -284,8 +285,8 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
   return (
     <Section id="contact" labelledBy="contact-title" className="bg-ink-900/60">
       <SectionHeading id="contact-title" eyebrow="Visit us" title="Come say hello" intro="Drop in, call or message — we’ll help you choose a plan and get started." />
-      <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-        <Reveal>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[1.1fr_0.9fr]">
+        <Reveal className="min-w-0">
           <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6 not-italic">
             <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand text-ink"><MapPin className="size-6" /></span>
             <p className="font-display text-xl font-bold text-fg">{c.name}</p>
@@ -301,9 +302,9 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
             </a>
           </address>
         </Reveal>
-        <ul className="grid gap-4">
+        <ul className="grid min-w-0 grid-cols-1 gap-4">
           {tiles.map((tile, index) => (
-            <li key={tile.label}>
+            <li key={tile.label} className="min-w-0">
               <Reveal delay={index * 80}>
                 <a
                   href={tile.href}
@@ -354,11 +355,12 @@ function Footer({ contact }: { contact: ReturnType<typeof contactFrom> }) {
           </div>
           <p className="mt-3 max-w-xs text-sm text-muted">{[contact.line1, contact.line2, contact.city].filter(Boolean).join(', ')}, {contact.state} {contact.postal}</p>
         </div>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
-          <Link to="/login" className="focus-ring rounded font-semibold text-fg hover:text-brand">Member login</Link>
-          <a href="#download" className="focus-ring rounded text-muted hover:text-fg">Download the app</a>
-          <button type="button" onClick={() => setDoc('privacy')} className="focus-ring rounded text-muted hover:text-fg">Privacy notice</button>
-          <button type="button" onClick={() => setDoc('terms')} className="focus-ring rounded text-muted hover:text-fg">Terms of use</button>
+        {/* min-h-touch: footer links are stand-alone tap targets on phones (44px). */}
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <Link to="/login" className="focus-ring inline-flex min-h-touch items-center rounded font-semibold text-fg hover:text-brand">Member login</Link>
+          <a href="#download" className="focus-ring inline-flex min-h-touch items-center rounded text-muted hover:text-fg">Download the app</a>
+          <button type="button" onClick={() => setDoc('privacy')} className="focus-ring inline-flex min-h-touch items-center rounded text-muted hover:text-fg">Privacy notice</button>
+          <button type="button" onClick={() => setDoc('terms')} className="focus-ring inline-flex min-h-touch items-center rounded text-muted hover:text-fg">Terms of use</button>
         </nav>
       </div>
       <p className="mx-auto mt-10 w-full max-w-6xl text-xs text-subtle">© {year} {GYM_FACTS.legalName}. All rights reserved.</p>

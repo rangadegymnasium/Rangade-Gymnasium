@@ -1,8 +1,6 @@
-import { errorResponse, handleOptions, jsonResponse, ResponseError, supabaseSecretKey, verifyGymAdmin } from '../_shared/http.ts';
+import { errorResponse, jsonResponse, ResponseError, serve, supabaseSecretKey, verifyGymAdmin } from '../_shared/http.ts';
 
-Deno.serve(async (request) => {
-  const options = handleOptions(request);
-  if (options) return options;
+serve(async (request) => {
   try {
     if (request.method !== 'GET' && request.method !== 'POST') throw new ResponseError(405, 'Method not allowed.');
     const { client, profile } = await verifyGymAdmin(request);

@@ -26,7 +26,7 @@ function StoreButton({ model, onAction }: { model: DownloadButtonModel; onAction
         <Icon className="size-6" />
       </span>
       <span className="flex min-w-0 flex-col text-left leading-tight">
-        <span className={cn('text-[11px] font-medium uppercase tracking-wider', model.recommended ? 'text-ink/70' : 'text-muted')}>{model.eyebrow}</span>
+        <span className={cn('text-[11px] font-medium uppercase tracking-wider', model.recommended ? 'text-ink/70' : 'text-muted')}>{model.eyebrow}</span>{' '}
         <span className="font-display text-lg font-bold">{model.title}</span>
       </span>
     </>
@@ -35,16 +35,16 @@ function StoreButton({ model, onAction }: { model: DownloadButtonModel; onAction
     'focus-ring flex min-h-[4.25rem] w-full items-center gap-3 rounded-2xl px-4 py-3 transition-colors duration-200 sm:w-auto sm:min-w-[15rem]',
     model.recommended ? 'bg-brand text-ink hover:bg-brand-400' : 'border border-white/15 bg-white/[0.04] text-fg hover:border-white/30 hover:bg-white/[0.08]',
   );
-  const label = `${model.eyebrow} ${model.title}`;
   return (
     <div className="flex flex-col gap-2">
       {model.action.type === 'link' ? (
-        <a href={model.action.href} target="_blank" rel="noopener noreferrer" className={className} aria-label={`${label} (opens in a new tab)`}>{inner}</a>
+        // Names come from the visible text (WCAG 2.5.3 label-in-name); no aria-label that could drift from it.
+        <a href={model.action.href} target="_blank" rel="noopener noreferrer" className={className}>{inner}<span className="sr-only"> (opens in a new tab)</span></a>
       ) : (
-        <button type="button" className={className} onClick={() => onAction(model)} aria-label={label} data-testid={`download-${model.id}`}>{inner}</button>
+        <button type="button" className={className} onClick={() => onAction(model)} data-testid={`download-${model.id}`}>{inner}</button>
       )}
       {model.secondary && (
-        <a href={model.secondary.href} target="_blank" rel="noopener noreferrer" className="focus-ring self-start rounded text-sm font-medium text-muted underline-offset-4 hover:text-fg hover:underline">
+        <a href={model.secondary.href} target="_blank" rel="noopener noreferrer" className="focus-ring inline-flex min-h-touch items-center self-start rounded text-sm font-medium text-muted underline-offset-4 hover:text-fg hover:underline">
           {model.secondary.label}
         </a>
       )}
@@ -121,7 +121,7 @@ export function DownloadsSection({ profile }: { profile: PublicSiteProfile | und
         <div className="relative overflow-hidden rounded-[32px] border border-white/10 bg-surface p-6 sm:p-10">
           <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 size-72 rounded-full bg-teal/15 blur-3xl" />
           <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 size-72 rounded-full bg-brand/10 blur-3xl" />
-          <div className="relative grid items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
+          <div className="relative grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
             <div>
               <SectionHeading
                 id="download-title"

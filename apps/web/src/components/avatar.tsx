@@ -2,12 +2,23 @@ import { cn } from './cn';
 
 const palette = ['bg-brand text-ink', 'bg-mint text-ink', 'bg-teal text-ink', 'bg-[#E9DCC9] text-ink', 'bg-[#C9D6E9] text-ink'];
 
+/** First letter/digit of a word, keeping combining marks (Devanagari vowel signs, viramas) with it. */
+function leadingGrapheme(word: string): string {
+  const m = /[\p{L}\p{N}][\p{M}]*/u.exec(word);
+  return m ? m[0] : '';
+}
+
+/**
+ * Up to two initials from the first and last words that contain a letter or digit. Bracketed notes and punctuation are
+ * skipped ("Aarav D. (enquiry)" → "AD", never "A("); Unicode-aware (combining marks kept); "?" if none.
+ */
 export function initials(name: string | null | undefined): string {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  const first = parts[0]?.[0] ?? '';
-  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
-  return (first + last).toUpperCase();
+  // Bracketed notes ("(enquiry)", "[old]") are annotations, not part of the name.
+  const words = (name ?? '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').trim().split(/\s+/).map(leadingGrapheme).filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = words[0]!;
+  const last = words.length > 1 ? words[words.length - 1]! : '';
+  return (first + last).toLocaleUpperCase('en-IN');
 }
 
 function hash(s: string) {

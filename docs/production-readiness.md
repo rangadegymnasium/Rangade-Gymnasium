@@ -1,33 +1,52 @@
 # Production readiness and launch checklist
 
-Scope: one gym, about 2,000 members, a handful of staff, one owner (super admin). Supabase project `quapwfsbeywznoyvuvqu` (Mumbai), web on Vercel, Android/iOS via Capacitor. Tick every box before inviting members; keep this file updated as the record of what was done and by whom.
+Scope: one gym, 2,000–5,000 members, about 20 staff, one owner (super admin). Supabase project `quapwfsbeywznoyvuvqu` (Mumbai), web on Vercel, Android/iOS via Capacitor. Tick every box before inviting members; keep this file updated as the record of what was done and by whom.
 
 Related: [deployment.md](deployment.md), [backup-recovery.md](backup-recovery.md), [monitoring-and-incidents.md](monitoring-and-incidents.md), [privacy-and-compliance.md](privacy-and-compliance.md).
 
-## Sizing (why the defaults are enough)
+## Status on 2026-12-04 (live project)
 
-- 2,000 members × ~1 check-in a day ≈ 60k attendance rows a month; invoices/payments a few thousand a year. The database stays well under 1 GB for years: Supabase **Pro** (8 GB disk, daily backups, PITR add-on available) is ample. The Free plan pauses inactive projects and has no backups — do not run production on it.
-- Peak load is the morning/evening rush (tens of requests per second at most). No read replicas, no connection pooler tuning needed beyond the default Supavisor.
-- Vercel Hobby is for non-commercial use; a business app belongs on **Vercel Pro** (or another static host with the same headers).
+| Item | State | Action |
+| --- | --- | --- |
+| Custom SMTP for Auth emails | **Not set: built-in mailer (a few emails per hour)** | **Launch blocker.** Set up Resend SMTP (§2) before inviting staff or members in bulk; password resets also depend on it. |
+| Leaked-password protection | Off | Turn on (§1) if the plan offers it. |
+| Public sign-up | Disabled | Keep. |
+| Minimum password length | 10 | Keep. |
+| Refresh-token rotation | On | Keep. |
+| Security advisors | Only expected findings (security-definer RPCs that check the caller's role themselves; three anon RPCs: `auth_login_failure_record`, `invoice_public_get`, `public_site_profile`) | Re-check after every SQL change. |
+| Web headers (CSP, HSTS, frame, cache) | Verified with `curl -sI` on `/`, `/login`, `/sw.js`, `/assets/*` | Re-check after a header change. |
+
+## Sizing for 2,000–5,000 members
+
+Load model: up to 5,000 members × at most one check-in a day ≈ 150k attendance rows a month (under 2M a year); invoices and payments a few thousand a month; ~20 staff/admin sessions that poll a few small queries once a minute (UPI queue, WhatsApp queue). The browser and apps talk to Supabase only over HTTPS (PostgREST RPCs, Auth, Edge Functions; no Realtime), so the number of members does not translate into Postgres connections: PostgREST and Auth keep their own small pools.
+
+- **Database plan:** Supabase **Pro** (or higher) is required: the Free plan pauses inactive projects and has no downloadable backups. The smallest Pro compute size is enough for this load; move up one compute size only if Reports → Database shows sustained high CPU or memory during the morning/evening rush, or the connection count approaches the limit for the size. Compute sizes, their connection limits and prices: <https://supabase.com/docs/guides/platform/compute-and-disk> and <https://supabase.com/pricing>.
+- **Disk:** the data stays in the low gigabytes for years. Turn on disk-usage email alerts (Settings → Billing / Usage) and check the size quarterly with `select pg_size_pretty(pg_database_size(current_database()));`.
+- **Backups:** daily backups come with Pro; the **PITR** add-on (restore to any second in the window) is recommended once real payments are recorded. Retention per plan: <https://supabase.com/docs/guides/platform/backups>. Storage files are not in database backups (see [backup-recovery.md](backup-recovery.md)).
+- **Auth emails:** at 5,000 members, invitations and resets need a real SMTP provider (§2). Send member invitations in batches (§10) to stay inside the provider's and Supabase's per-hour email limits (Authentication → Rate Limits).
+- **Web hosting:** static files and headers only (no server functions on Vercel). Vercel Hobby is for non-commercial use; a business app belongs on **Vercel Pro** or another static host that can send the same headers. Plans and limits: <https://vercel.com/pricing>, <https://vercel.com/docs/limits>.
+- **Edge Functions:** used for admin user management, notification dispatch (every 15 minutes) and webhooks: far below plan quotas at this size (<https://supabase.com/docs/guides/functions/limits>).
 
 ## 1. Supabase Auth
 
 - [ ] Authentication → URL Configuration: **Site URL** = `https://YOUR_DOMAIN`; Redirect URLs include `https://YOUR_DOMAIN/reset-password`, `https://YOUR_DOMAIN/activate-account` (and the Vercel preview pattern only if previews are used against production — prefer not).
 - [ ] Public sign-ups **disabled** (staff and members are invited by the admin).
-- [ ] Email confirmations on; secure email change on; minimum password length ≥ 8 with the leaked-password check (HIBP) enabled if the plan includes it.
+- [ ] Email confirmations on; secure email change on; minimum password length 10 (current setting; keep ≥ 10).
+- [ ] **Leaked-password protection** on (Auth password settings, "prevent use of leaked passwords": rejects passwords found in HaveIBeenPwned). Supabase offers it on the Pro plan and above: <https://supabase.com/docs/guides/auth/password-security>.
 - [ ] JWT expiry 3600 s (default) with refresh-token rotation and reuse detection on. Sessions end by inactivity in the app (admin 15 min, staff/member 30 min) and when the account is suspended (the app re-checks and signs out with a message).
 - [ ] Rate limits (Auth → Rate Limits): keep defaults; lower "emails per hour" is fine for 2k members.
 - [ ] Optional: Password verification attempt hook → `public.hook_password_verification_attempt` (plan-dependent).
-- [ ] MFA (TOTP) for the owner account if offered in the UI; at minimum, a unique 16+ character password in a password manager.
+- [ ] Admin account protection: the app has no in-app MFA screen yet, so the owner/admin accounts use a unique 16+ character password from a password manager, and the email inbox that receives their password resets has 2-step verification on (the inbox is the real second factor for a reset). Turn on **MFA for the Supabase and Vercel dashboards, GitHub, Resend and the domain registrar** for every person with access: those accounts can read or change everything. In-app TOTP for admins (<https://supabase.com/docs/guides/auth/auth-mfa>) is a product decision for the owner.
 
 ## 2. Auth emails through Resend (custom SMTP)
 
-Supabase's built-in mailer is limited to a few emails per hour and is for testing only. Invitations, password resets and activation links must go through your own SMTP.
+**Launch blocker (not done on the live project yet).** Supabase's built-in mailer is limited to a few emails per hour and is for testing only. Invitations, password resets and activation links must go through your own SMTP. Supabase guide: <https://supabase.com/docs/guides/auth/auth-smtp>; Resend guide: <https://resend.com/docs/send-with-supabase-smtp>. The owner creates the Resend account and API key; the key is pasted only into the Supabase SMTP form, never into the repository or a `VITE_*` variable.
 
 - [ ] Resend: add and verify the sending domain (e.g. `mail.YOUR_DOMAIN`): SPF, DKIM (CNAMEs) and a DMARC record (`v=DMARC1; p=quarantine; rua=mailto:dmarc@YOUR_DOMAIN`).
 - [ ] Create a Resend API key limited to **sending** on that domain.
 - [ ] Supabase → Authentication → Emails → SMTP Settings: host `smtp.resend.com`, port `465`, user `resend`, password = the API key, sender `no-reply@mail.YOUR_DOMAIN`, sender name "Rangade Gymnasium".
 - [ ] Edit the Invite, Reset password, Magic link and Change email templates: gym name, plain language, no marketing; links use `{{ .ConfirmationURL }}`.
+- [ ] Authentication → Rate Limits: after SMTP is on, raise "emails sent per hour" to what the Resend plan allows (Resend limits: <https://resend.com/docs/api-reference/rate-limit>), so a batch of invitations is not cut off.
 - [ ] Send a test invite and a reset to two real inboxes (Gmail + Outlook); confirm they arrive in the inbox, not spam.
 - [ ] The same Resend account may serve app notifications (`RESEND_*` Edge Function secrets) only after the messaging approval in deployment.md §4.
 
@@ -53,17 +72,18 @@ Supabase's built-in mailer is limited to a few emails per hour and is for testin
 
 ## 5. Monitoring and alerting
 
-- [ ] **Uptime:** a free external monitor (UptimeRobot / Better Stack) every 5 min on `https://YOUR_DOMAIN/login` (expect 200) and on `https://quapwfsbeywznoyvuvqu.supabase.co/auth/v1/health` (expect 200 with the `apikey` header = publishable key). Alerts to the owner's phone + email.
+- [ ] **Uptime:** a free external monitor (for example UptimeRobot or Better Stack) every 5 min on three checks, alerts to the owner's phone and email (details in [monitoring-and-incidents.md](monitoring-and-incidents.md#2-what-to-monitor)): the web app `https://YOUR_DOMAIN/` (200), Supabase Auth `…/auth/v1/health` (200 with the `apikey` header), and the database through the API with `POST …/rest/v1/rpc/public_site_profile` (200; exercises PostgREST and Postgres).
 - [ ] **Errors:** Sentry project (free tier is enough), DSN in `VITE_SENTRY_DSN`, alert rule "new issue" → email. Data scrubbing on, IP storage off, 30-day retention. The app already strips user identity, query strings, breadcrumbs other than navigation, and numbers/emails/UTRs/tokens from messages.
 - [ ] **Scheduled jobs:** a weekly look at `cron.job_run_details` (or the admin Notifications screen) for failed `rangade-*` jobs; dispatch failures appear in the notification outbox.
 - [ ] **Supabase:** Reports → API/Database; set a usage/spend cap and billing alerts; enable email alerts for disk usage > 80%.
 - [ ] **Security advisors:** Supabase → Advisors (security + performance) shows no errors after every SQL change.
-- [ ] CI (`.github/workflows/ci.yml`) green on `main` before every deploy; branch protection requires it.
+- [ ] CI (`.github/workflows/ci.yml`) green on `main` before every deploy; branch protection requires the `web`, `sql` and `e2e` jobs. CI also blocks on high/critical advisories in runtime dependencies (`npm audit --omit=dev`) and builds Android and iOS (simulator, unsigned) on `main`. Dependabot (`.github/dependabot.yml`) opens grouped weekly update PRs: merge them only when CI is green.
+- [ ] **Log retention:** Supabase keeps API, Postgres, Auth and Edge Function logs for a plan-dependent number of days (<https://supabase.com/docs/guides/telemetry/logs>); Vercel keeps runtime logs briefly. When investigating an incident, export what you need on the same day. Sentry: set retention to 30 days.
 
 ## 6. Data retention and privacy (DPDP Act 2023)
 
 - [ ] Privacy notice version published in Settings and shown at registration; consent captured for messaging.
-- [ ] Retention decided and written down by the owner (suggested): financial records (invoices, payments, receipts) **8 years** (Income-tax/GST requirement); attendance 2 years; health declarations for the membership period + 1 year, then deleted on request or by review; notification logs 1 year; audit log 3 years; error reports 30 days (Sentry).
+- [ ] Retention decided and written down by the owner in [privacy-and-compliance.md §5](privacy-and-compliance.md#5-retention-schedule-ownercalawyer-to-confirm-every-period) (suggested, to be confirmed by the owner/CA): financial records (invoices, payments, receipts) **8 years** (Income-tax/GST requirement); attendance 2 years; health declarations for the membership period + 1 year, then deleted on request or by review; notification logs 1 year; audit log 3 years; error reports 30 days (Sentry).
 - [ ] Privacy requests (access, correction, erasure) handled through Admin → Privacy requests within 30 days; erasure anonymises members while keeping invoices required by law.
 - [ ] Health data: only admins/authorised staff, never in messages, exports, error reports or WhatsApp texts.
 - [ ] Staff leaving: deactivate their account the same day (sessions are revoked).
@@ -80,13 +100,14 @@ Supabase's built-in mailer is limited to a few emails per hour and is for testin
 **Google Play**
 - [ ] Play Console developer account (organisation account needs a D-U-N-S number); app created with package `com.rangadegymnasium.app`.
 - [ ] Upload key created and backed up; `android/keystore.properties` filled locally (never committed); Play App Signing enabled.
-- [ ] `npm version X.Y.Z --no-git-tag-version && npm run android:release` → upload `android/app/build/outputs/bundle/release/app-release.aab` to Internal testing, test on 2–3 real phones (low-end Android included), then Production with staged rollout (20% → 100%).
+- [ ] Release process for the GitHub APK (tag `vX.Y.Z` → `.github/workflows/release.yml`): [releasing.md](releasing.md). For Play: `npm version X.Y.Z --no-git-tag-version && npm run android:release` → upload `android/app/build/outputs/bundle/release/app-release.aab` to Internal testing, test on 2–3 real phones (low-end Android included), then Production with staged rollout (20% → 100%).
 - [ ] Store listing: privacy policy URL, Data safety form (collects name, email, phone, health info, payment info; encrypted in transit; deletion on request; no data sold or shared for ads), content rating, target audience 18+, app access instructions with a demo reviewer account (a dedicated test member, not a real person).
 
 **Apple App Store**
 - [ ] Apple Developer Program (organisation), bundle id `com.rangadegymnasium.app`, signing in Xcode.
 - [ ] `npm run ios:sync`, archive in Xcode, upload, TestFlight internal test, then submit.
-- [ ] App Privacy questionnaire matching the Play Data safety form; export compliance answered by `ITSAppUsesNonExemptEncryption=false`; reviewer demo account and notes ("accounts are created by the gym; use this demo member").
+- [ ] The app ships `ios/App/App/PrivacyInfo.xcprivacy` (no tracking; NSUserDefaults reason CA92.1 for `@capacitor/preferences`; collected data: name, email, phone, health, purchase history, user id, all linked to the user for app functionality). The owner confirms it matches reality before the first upload.
+- [ ] App Privacy questionnaire matching the Play Data safety form and the privacy manifest; export compliance answered by `ITSAppUsesNonExemptEncryption=false`; reviewer demo account and notes ("accounts are created by the gym; use this demo member").
 - [ ] Note: Apple may reject apps that are only a website wrapper; the native shell (secure storage, offline handling, haptics, share sheet) and member-only features should be described in the review notes.
 
 ## 9. Incident contacts

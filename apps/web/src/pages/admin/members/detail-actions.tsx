@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
@@ -145,6 +145,7 @@ export function DeactivateDialog({ member, open, onOpenChange }: { member: Membe
  */
 export function MergeDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const invalidate = useInvalidateMember(member.id);
   const [search, setSearch] = useState('');
   const term = useDebouncedValue(search, 300).trim();
@@ -170,6 +171,11 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
     mutationFn: () => api.members.merge(member.id, target!.id, reason.trim()),
     onSuccess: () => {
       invalidate();
+      // History moved to the kept record: drop every cached member-scoped query (the kept record may have been
+      // viewed in the last 30 s and would otherwise open without the merged memberships, notes or health data).
+      for (const key of ['member', 'member-notes', 'member-preferences', 'member-duplicates', 'health', 'health-access-log', 'notifications', 'privacy-requests', 'audit']) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
       toast.success('Records merged', { description: `History moved to ${target!.member_code}` });
       onOpenChange(false);
       navigate(`/admin/members/${target!.id}`);

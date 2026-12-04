@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import { buildUpiNote, buildUpiUri, canOpenUpiApps, formatCountdown, isValidUtr, normalizeUtr, secondsUntil } from '@/lib/upi';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { Button, ConfirmDialog, Input, Notice, StatusChip, Timeline, buttonStyles, cn, toast } from '@/components/ui';
 import type { TimelineItem } from '@/components/ui';
 import type { UpiOrder, UpiOrderStatus } from '@/types/upi';
@@ -104,7 +105,7 @@ export function OrderSummary({ order, className }: { order: UpiOrder; className?
       {rows.map((row, index) => (
         <div key={index} className="flex items-center justify-between gap-3 py-2 text-sm">
           <dt className={row.strong ? 'font-semibold text-fg' : 'text-muted'}>{row.label}</dt>
-          <dd className={row.strong ? 'font-display text-lg font-bold text-fg' : 'text-right text-fg'}>{row.value}</dd>
+          <dd className={row.strong ? 'font-display text-lg font-bold text-fg' : 'break-anywhere min-w-0 text-right text-fg'}>{row.value}</dd>
         </div>
       ))}
     </dl>
@@ -141,7 +142,7 @@ export function OrderTimeline({ order, invoiceHref }: { order: UpiOrder; invoice
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {order.receipt_no && <span>Receipt <span className="tabular">{order.receipt_no}</span></span>}
           {order.invoice_no && invoiceHref ? (
-            <Link to={invoiceHref} className="inline-flex items-center gap-1 font-medium text-info-fg underline-offset-2 hover:underline">
+            <Link to={invoiceHref} className="focus-ring inline-flex min-h-11 items-center gap-1 rounded font-medium text-info-fg underline-offset-2 hover:underline">
               <FileText aria-hidden className="size-4" /> Invoice {order.invoice_no}
             </Link>
           ) : order.invoice_no ? <span>Invoice <span className="tabular">{order.invoice_no}</span></span> : null}
@@ -177,6 +178,7 @@ const utrSchema = z.object({
 function UtrForm({ order, onSaved, audience }: { order: UpiOrder; onSaved: (order: UpiOrder) => void; audience: 'member' | 'desk' }) {
   const online = useOnlineStatus();
   const qc = useQueryClient();
+  const once = useSingleFlight();
   const { register, handleSubmit, formState: { errors } } = useForm<{ utr: string }>({ resolver: zodResolver(utrSchema), defaultValues: { utr: '' } });
   const submit = useMutation({
     mutationFn: (utr: string) => api.upi.submitUtr(order.id, normalizeUtr(utr)),
@@ -184,13 +186,14 @@ function UtrForm({ order, onSaved, audience }: { order: UpiOrder; onSaved: (orde
     onSuccess: (next) => {
       qc.setQueryData(upiKeys.order(next.id), next);
       void qc.invalidateQueries({ queryKey: upiKeys.all });
-      toast.success('UTR sent to the gym', { description: 'Your payment will be confirmed after the gym verifies it.' });
+      if (audience === 'desk') toast.success('UTR saved', { description: 'Not paid yet: the admin verifies it against the gym’s UPI account before the payment is recorded.' });
+      else toast.success('UTR sent to the gym', { description: 'Your payment will be confirmed after the gym verifies it.' });
       onSaved(next);
     },
   });
   const formId = `utr-form-${order.id}`;
   return (
-    <form id={formId} noValidate onSubmit={handleSubmit((values) => submit.mutate(values.utr))} className="space-y-3">
+    <form id={formId} noValidate onSubmit={handleSubmit((values) => once(() => submit.mutateAsync(values.utr)))} className="space-y-3">
       <Input
         label="UTR / UPI reference number"
         required
@@ -299,7 +302,7 @@ export function UpiOrderPanel({ order, audience, onChanged, onExpired, invoiceHr
           <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
             <span className="text-muted">UPI ID</span>
             <span className="font-medium tabular">{order.vpa}</span>
-            <Button size="sm" variant="ghost" aria-label="Copy UPI ID" onClick={() => void copyText(order.vpa, 'UPI ID')}><Copy aria-hidden className="size-4" /></Button>
+            <Button size="sm" variant="ghost" className="min-w-11" aria-label="Copy UPI ID" onClick={() => void copyText(order.vpa, 'UPI ID')}><Copy aria-hidden className="size-4" /></Button>
           </div>
 
           <Notice tone="info" title="After you pay">
@@ -346,7 +349,7 @@ export function UpiOrderPanel({ order, audience, onChanged, onExpired, invoiceHr
         <Notice tone="positive" icon={<CheckCircle2 />} title="Payment verified">
           {amount} received. {audience === 'member' ? 'Your' : 'The'} membership{order.end_date ? <> runs <span className="tabular">{formatDate(order.start_date)} – {formatDate(order.end_date)}</span></> : ' is updated'}.
           {invoiceHref && (
-            <Link to={invoiceHref} className="ml-1 inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline">
+            <Link to={invoiceHref} className="focus-ring ml-1 inline-flex min-h-11 items-center gap-1 rounded font-medium underline-offset-2 hover:underline">
               View invoice <ExternalLink aria-hidden className="size-3.5" />
             </Link>
           )}

@@ -8,6 +8,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { addDaysToDate, gymToday } from '@/lib/dates';
 import { Button, DateInput, Dialog, Select, Textarea, notify } from '@/components/ui';
 import type { TaskType } from '@/types/domain';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { TASK_TYPE_LABEL, staffKeys } from './shared';
 
 /**
@@ -48,6 +49,7 @@ export function FollowUpDialog({
   memberName: string;
 }) {
   const qc = useQueryClient();
+  const once = useSingleFlight();
   const defaults: FormValues = { task_type: 'renewal_follow_up', title: '', due_date: addDaysToDate(gymToday(), 1), priority: 'normal', description: '' };
   const {
     register,
@@ -102,7 +104,7 @@ export function FollowUpDialog({
         </>
       }
     >
-      <form id="staff-followup-form" noValidate className="space-y-4 pb-2" onSubmit={handleSubmit((v) => { if (!create.isPending) create.mutate(v); })}>
+      <form id="staff-followup-form" noValidate className="space-y-4 pb-2" onSubmit={handleSubmit((v) => once(() => create.mutateAsync(v)))}>
         <Select
           label="Category"
           required

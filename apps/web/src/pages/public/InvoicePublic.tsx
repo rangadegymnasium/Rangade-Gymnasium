@@ -118,9 +118,9 @@ function InvoiceSummary({ data, busy, onRun }: { data: PublicInvoice; busy: 'dow
   return (
     <>
       <header className="text-center">
-        <p className="font-display text-2xl font-bold">{gym.display_name}</p>
+        <h1 className="font-display text-2xl font-bold">{gym.display_name}</h1>
         <p className="text-xs text-muted">{[gym.address_line1, gym.address_line2, gym.city, gym.state, gym.postal_code].filter(Boolean).join(', ')}</p>
-        <p className="text-xs text-muted tabular">{gym.phone} · {gym.email}{gym.gst_enabled && gym.gstin ? ` · GSTIN ${gym.gstin}` : ''}</p>
+        <p className="break-anywhere text-xs text-muted tabular">{gym.phone} · {gym.email}{gym.gst_enabled && gym.gstin ? ` · GSTIN ${gym.gstin}` : ''}</p>
       </header>
       {inv.status === 'cancelled' && (
         <Notice tone="danger" title="This invoice was cancelled">{inv.cancellation_reason ?? 'It is kept for your records only.'}</Notice>

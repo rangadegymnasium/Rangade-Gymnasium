@@ -222,19 +222,19 @@ export default function CouponsPage() {
       ),
     },
     { id: 'status', header: 'Status', cell: (c) => <StatusChip status={STATUS_TONE[c.status].status} kind="generic" label={STATUS_TONE[c.status].label} /> },
-    {
-      id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right',
-      cell: (c) => (
-        <div className="flex justify-end gap-1">
+    { id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right', cell: (c) => couponActions(c) },
+  ];
+  function couponActions(c: Coupon) {
+    return (
+        <div className="flex flex-wrap justify-end gap-1">
           <Button size="sm" variant="ghost" leftIcon={<History aria-hidden className="size-4" />} onClick={() => setHistory(c)} aria-label={`Redemption history for ${c.code}`}>History</Button>
           <Button size="sm" variant="ghost" leftIcon={<Pencil aria-hidden className="size-4" />} onClick={() => setEditing(c)} aria-label={`Edit ${c.code}`}>Edit</Button>
           <Button size="sm" variant="ghost" leftIcon={<Power aria-hidden className="size-4" />} onClick={() => setToggling(c)} aria-label={`${c.active ? 'Deactivate' : 'Activate'} ${c.code}`}>
             {c.active ? 'Deactivate' : 'Activate'}
           </Button>
         </div>
-      ),
-    },
-  ];
+    );
+  }
 
   const activeFilters = (search ? 1 : 0) + (status !== 'all' ? 1 : 0);
 

@@ -15987,3 +15987,3202 @@ grant execute on function public_site_url_is_valid(text) to authenticated, servi
 grant execute on function public_site_settings_get() to authenticated, service_role;
 grant execute on function public_site_settings_save(jsonb) to authenticated, service_role;
 
+
+-- ===========================================================================
+-- 11. PRODUCTION AUDIT FIXES (idempotent; also applied as a delta to live)
+--     11.1 security -> 11.2 business correctness -> 11.3 scale/performance
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 11.1 Security: authorization fixes, search_path, policies, rate limits
+-- ---------------------------------------------------------------------------
+
+-- ===========================================================================
+-- 11.1 v3: security hardening (auth, privileges, RLS, search_path, rate limits)
+-- ===========================================================================
+-- Idempotent: applied after section 10 on fresh installs and as a delta to the
+-- live database. Found by the 11.1 RPC authorization catalogue test, which calls
+-- every function executable by `authenticated` as anon / member / staff /
+-- admin-of-another-gym / suspended admin / owner and checks for denials, data
+-- leaks (victim sentinels) and cross-tenant writes.
+--
+--   1. health_list: a member could read the full health-declaration history of
+--      any other member of the gym who has no linked login (auth_user_id NULL
+--      made the ownership test NULL, and `not (NULL or false)` does not raise).
+--      Fixed with null-safe ownership.
+--   2. member_get: a suspended/deactivated admin or staff account (JWT still
+--      valid until expiry) could read full member records including the health
+--      declaration, because member_get_base reads user_roles without the
+--      account-status check. The wrapper now requires an active role first.
+--   3. hook_password_verification_attempt (optional Auth hook): besides the
+--      audit row it now enforces an attempt limit (SOP 6: attempt limits) -
+--      after 10 failed password checks for an account in 15 minutes further
+--      attempts are rejected until the window passes. Only failures recorded
+--      by the hook itself count (the anon-callable auth_login_failure_record
+--      cannot lock anybody out).
+--   4. request_client_ip: prefer Cloudflare's cf-connecting-ip (set by the edge,
+--      not by the client) over the client-supplied first X-Forwarded-For hop.
+--   5. search_path pinned on every remaining public function (advisor
+--      function_search_path_mutable, 38 functions). Generic and re-runnable.
+--   6. Explicit deny-all policies on the four server-only tables
+--      (rls_enabled_no_policy): health_declaration_reviews, invoice_share_links,
+--      provider_webhook_events, rate_limit_counters. No client grants exist;
+--      the policies document that and keep the advisor quiet.
+--   7. multiple_permissive_policies (17): each table's `*_admin FOR ALL` policy
+--      plus the per-command policies are merged into one permissive policy per
+--      command (USING / WITH CHECK OR-ed), which is exactly the same access.
+--   8. Storage policies: helper calls wrapped in (select ...) so they are
+--      evaluated once per statement, same access (guarded: storage schema).
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 11.1.1 health_list: null-safe "own declaration" test
+-- ---------------------------------------------------------------------------
+create or replace function health_list(p_member_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role;
+  v_member members;
+  v_rows jsonb;
+  v_own boolean;
+begin
+  v_role := current_role_name();
+  if v_role is null then perform app_error('FORBIDDEN', 'You do not have permission to view this health information.'); end if;
+  select * into v_member from members where id = p_member_id and gym_id = current_gym_id();
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  -- auth_user_id is NULL for members without a login: never "own" in that case.
+  v_own := coalesce(v_role = 'member' and v_member.auth_user_id is not null and v_member.auth_user_id = auth.uid(), false);
+  if not (v_own or (v_role in ('admin', 'staff') and coalesce(has_health_access(), false))) then
+    perform app_error('FORBIDDEN', 'You do not have permission to view this health information.');
+  end if;
+  select coalesce(jsonb_agg(
+    case when v_own then to_jsonb(h) else to_jsonb(h) || jsonb_build_object(
+      'requires_owner_review', coalesce(r.requires_owner_review, false),
+      'flag_reason', r.flag_reason, 'flagged_at', r.flagged_at,
+      'reviewed_by', r.reviewed_by, 'reviewed_by_name', rp.display_name,
+      'reviewed_at', r.reviewed_at, 'review_note', r.review_note) end
+    order by h.version desc), '[]'::jsonb) into v_rows
+  from health_declarations h
+  left join health_declaration_reviews r on r.declaration_id = h.id
+  left join profiles rp on rp.id = r.reviewed_by
+  where h.member_id = p_member_id;
+  if not v_own then
+    perform log_health_access(p_member_id, 'history_view');
+    perform write_audit('health_declaration.viewed', 'health_declaration', null, null, jsonb_build_object('member_id', p_member_id));
+  end if;
+  return v_rows;
+end;
+$$;
+revoke all on function health_list(uuid) from public, anon;
+grant execute on function health_list(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.2 member_get: active role required before the base read
+-- ---------------------------------------------------------------------------
+create or replace function member_get(p_member_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_result jsonb;
+  v_role user_role;
+begin
+  -- current_role_name() is NULL for suspended/deactivated/invited accounts.
+  v_role := current_role_name();
+  if v_role is null then perform app_error('FORBIDDEN', 'This account is not active. Contact the gym owner.'); end if;
+  v_result := member_get_base(p_member_id);
+  if v_role in ('admin', 'staff') then
+    if not coalesce(has_health_access(), false) then
+      v_result := v_result || jsonb_build_object('health_declaration', null, 'health_restricted', true);
+    elsif v_result -> 'health_declaration' is not null and jsonb_typeof(v_result -> 'health_declaration') = 'object' then
+      perform log_health_access(p_member_id, 'profile_view');
+    end if;
+  end if;
+  return v_result;
+end;
+$$;
+revoke all on function member_get(uuid) from public, anon;
+grant execute on function member_get(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.3 Password verification hook: audit + attempt limit
+-- ---------------------------------------------------------------------------
+create or replace function hook_password_verification_attempt(event jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile profiles;
+  v_hash text;
+  v_failures integer;
+begin
+  select * into v_profile from profiles where id = nullif(event ->> 'user_id', '')::uuid;
+  if v_profile.id is null then return jsonb_build_object('decision', 'continue'); end if;
+  v_hash := security_email_hash(v_profile.email);
+  if coalesce((event ->> 'valid')::boolean, true) = false then
+    insert into auth_security_events (gym_id, user_id, event_type, email_hash, reason)
+    values (v_profile.gym_id, v_profile.id, 'login_failed', v_hash, 'auth_hook');
+  end if;
+  -- Only failures recorded here (real password checks) count towards the limit.
+  select count(*) into v_failures from auth_security_events
+  where email_hash = v_hash and event_type = 'login_failed' and reason = 'auth_hook'
+    and created_at > now() - interval '15 minutes';
+  if v_failures >= 10 then
+    if v_failures = 10 and coalesce((event ->> 'valid')::boolean, true) = false then
+      insert into auth_security_events (gym_id, user_id, event_type, email_hash, reason)
+      values (v_profile.gym_id, v_profile.id, 'login_rate_limited', v_hash, 'auth_hook');
+    end if;
+    return jsonb_build_object('decision', 'reject',
+      'message', 'Too many failed sign-in attempts. Wait 15 minutes or reset your password.',
+      'should_logout_user', false);
+  end if;
+  return jsonb_build_object('decision', 'continue');
+exception when others then
+  return jsonb_build_object('decision', 'continue');
+end;
+$$;
+revoke all on function hook_password_verification_attempt(jsonb) from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
+    execute 'grant execute on function public.hook_password_verification_attempt(jsonb) to supabase_auth_admin';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.4 Client IP for rate limits: edge-set header first
+-- ---------------------------------------------------------------------------
+create or replace function request_client_ip()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_headers jsonb;
+  v_ip text;
+begin
+  begin
+    v_headers := nullif(current_setting('request.headers', true), '')::jsonb;
+  exception when others then
+    return null;
+  end;
+  -- cf-connecting-ip is written by Cloudflare in front of the Supabase API and
+  -- cannot be supplied by the client; the first X-Forwarded-For hop can.
+  v_ip := coalesce(
+    nullif(trim(coalesce(v_headers ->> 'cf-connecting-ip', '')), ''),
+    nullif(trim(split_part(coalesce(v_headers ->> 'x-forwarded-for', ''), ',', 1)), ''),
+    nullif(trim(coalesce(v_headers ->> 'x-real-ip', '')), '')
+  );
+  return left(v_ip, 64);
+end;
+$$;
+revoke all on function request_client_ip() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.5 Pin search_path on every public function that has none
+-- (re-runnable; run again after any later section that recreates functions)
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.prokind in ('f', 'p')
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+      and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')
+  loop
+    -- extensions: pgcrypto / pg_trgm live there on Supabase
+    execute format('alter function %s set search_path = public, extensions, pg_temp', r.sig);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.6 Server-only tables: explicit deny-all policies
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_table text;
+begin
+  foreach v_table in array array['health_declaration_reviews', 'invoice_share_links', 'provider_webhook_events', 'rate_limit_counters'] loop
+    if to_regclass('public.' || v_table) is not null then
+      execute format('alter table public.%I enable row level security', v_table);
+      execute format('drop policy if exists %I on public.%I', v_table || '_no_client_access', v_table);
+      -- Read and written only by SECURITY DEFINER functions / the service role.
+      execute format('create policy %I on public.%I as restrictive for all to anon, authenticated using (false) with check (false)',
+        v_table || '_no_client_access', v_table);
+    end if;
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.7 One permissive policy per (table, command) for `authenticated`
+-- ---------------------------------------------------------------------------
+-- For every table where more than one permissive policy applies to the same
+-- command (a FOR ALL policy applies to every command), replace them with one
+-- policy per command whose USING / WITH CHECK is the OR of the policies that
+-- applied to that command. Postgres combines
+-- permissive policies with OR, so access is unchanged.
+do $$
+declare
+  t record;
+  v_cmd text;
+  v_using text;
+  v_check text;
+  v_names text[];
+  v_name text;
+begin
+  for t in
+    select distinct a.tablename
+    from pg_policies a
+    join pg_policies b on b.schemaname = a.schemaname and b.tablename = a.tablename and b.policyname <> a.policyname
+    where a.schemaname = 'public' and a.permissive = 'PERMISSIVE' and b.permissive = 'PERMISSIVE'
+      and a.roles = '{authenticated}' and b.roles = '{authenticated}'
+      and (a.cmd = b.cmd or a.cmd = 'ALL' or b.cmd = 'ALL')
+  loop
+    -- every permissive authenticated policy on the table must be one we can merge
+    if exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tablename
+                 and p.permissive = 'PERMISSIVE' and p.roles <> '{authenticated}') then
+      continue;
+    end if;
+    create temp table if not exists rg_policy_merge (tablename text, cmd text, using_expr text, check_expr text);
+    delete from rg_policy_merge;
+    foreach v_cmd in array array['SELECT', 'INSERT', 'UPDATE', 'DELETE'] loop
+      select string_agg('(' || p.qual || ')', ' or ' order by p.policyname)
+        into v_using
+      from pg_policies p
+      where p.schemaname = 'public' and p.tablename = t.tablename and p.permissive = 'PERMISSIVE'
+        and p.roles = '{authenticated}' and p.cmd in ('ALL', v_cmd) and p.qual is not null;
+      select string_agg('(' || coalesce(p.with_check, p.qual) || ')', ' or ' order by p.policyname)
+        into v_check
+      from pg_policies p
+      where p.schemaname = 'public' and p.tablename = t.tablename and p.permissive = 'PERMISSIVE'
+        and p.roles = '{authenticated}' and p.cmd in ('ALL', v_cmd) and coalesce(p.with_check, p.qual) is not null;
+      insert into rg_policy_merge values (t.tablename, v_cmd, v_using, v_check);
+    end loop;
+    select array_agg(p.policyname) into v_names from pg_policies p
+    where p.schemaname = 'public' and p.tablename = t.tablename and p.permissive = 'PERMISSIVE' and p.roles = '{authenticated}';
+    foreach v_name in array v_names loop
+      execute format('drop policy %I on public.%I', v_name, t.tablename);
+    end loop;
+    for v_cmd, v_using, v_check in select m.cmd, m.using_expr, m.check_expr from rg_policy_merge m loop
+      v_name := t.tablename || '_' || lower(v_cmd);
+      if v_cmd = 'SELECT' and v_using is not null then
+        execute format('create policy %I on public.%I for select to authenticated using (%s)', v_name, t.tablename, v_using);
+      elsif v_cmd = 'INSERT' and v_check is not null then
+        execute format('create policy %I on public.%I for insert to authenticated with check (%s)', v_name, t.tablename, v_check);
+      elsif v_cmd = 'UPDATE' and v_using is not null then
+        execute format('create policy %I on public.%I for update to authenticated using (%s) with check (%s)',
+          v_name, t.tablename, v_using, coalesce(v_check, v_using));
+      elsif v_cmd = 'DELETE' and v_using is not null then
+        execute format('create policy %I on public.%I for delete to authenticated using (%s)', v_name, t.tablename, v_using);
+      end if;
+    end loop;
+  end loop;
+  drop table if exists rg_policy_merge;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.1.8 Storage policies (unchanged access; helpers evaluated once per statement)
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('storage.buckets') is null or to_regclass('storage.objects') is null then
+    raise notice 'storage schema not present; skipping storage policy refresh';
+    return;
+  end if;
+  -- Private buckets with size and type limits (no SVG/HTML: never rendered inline).
+  update storage.buckets set public = false where id in ('member-photos', 'documents') and public;
+
+  execute 'drop policy if exists rangade_member_photos_read on storage.objects';
+  execute $p$create policy rangade_member_photos_read on storage.objects for select to authenticated
+    using (bucket_id = 'member-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and ((select public.is_admin()) or (select public.is_staff())
+           or exists (select 1 from public.members m where m.auth_user_id = (select auth.uid())
+                        and m.id::text = (storage.foldername(name))[2])))$p$;
+  execute 'drop policy if exists rangade_member_photos_write on storage.objects';
+  execute $p$create policy rangade_member_photos_write on storage.objects for insert to authenticated
+    with check (bucket_id = 'member-photos' and (select public.is_admin())
+      and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+  execute 'drop policy if exists rangade_member_photos_update on storage.objects';
+  execute $p$create policy rangade_member_photos_update on storage.objects for update to authenticated
+    using (bucket_id = 'member-photos' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)
+    with check (bucket_id = 'member-photos' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+  execute 'drop policy if exists rangade_member_photos_delete on storage.objects';
+  execute $p$create policy rangade_member_photos_delete on storage.objects for delete to authenticated
+    using (bucket_id = 'member-photos' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+  execute 'drop policy if exists rangade_documents_read on storage.objects';
+  execute $p$create policy rangade_documents_read on storage.objects for select to authenticated
+    using (bucket_id = 'documents' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and ((select public.is_admin())
+           or exists (select 1 from public.members m where m.auth_user_id = (select auth.uid())
+                        and m.id::text = (storage.foldername(name))[2])))$p$;
+  execute 'drop policy if exists rangade_documents_write on storage.objects';
+  execute $p$create policy rangade_documents_write on storage.objects for insert to authenticated
+    with check (bucket_id = 'documents' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+end;
+$$;
+
+
+-- ---------------------------------------------------------------------------
+-- 11.2 Business correctness: merge, freeze/extend, locking, reminders policy, attendance
+-- ---------------------------------------------------------------------------
+
+-- ===========================================================================
+-- 11.2 Business correctness (v3 audit)
+-- ===========================================================================
+-- Idempotent: safe to append to the master and to apply as a delta to a live
+-- database that already has sections 1-10 (and 11.1). Owns domain RPC bodies.
+--
+--  11.2.1  Schema: outbox occurrence (overdue cadence), membership freeze days used
+--  11.2.2  Append-only guards accept a member_id-only move during a merge
+--  11.2.3  member_merge moves every child record, locks both rows, refuses
+--          overlapping periods, carries the member login across
+--  11.2.4  member_create serialises on the normalised mobile number
+--  11.2.5  Plans/memberships: GST off means no tax, discount < price, member
+--          row lock against overlapping concurrent periods, one invoice per
+--          membership under concurrency, invoice dated in the current FY
+--  11.2.6  Freeze/extend/hold: cumulative freeze cap, no overlap with a later
+--          period, status from effective dates
+--  11.2.7  Payments: reminder stop / follow-up use the real balance (credit and
+--          debit notes included)
+--  11.2.8  Reminder cancellation also clears the own-WhatsApp manual queue
+--  11.2.9  Scheduler applies settings.reminder_policy (overdue cadence, stop
+--          condition, delivery attempts)
+--  11.2.10 Attendance: check-out after midnight IST, correction validation,
+--          monthly summary keeps staff deactivated later
+--  11.2.11 Health declarations: version allocation serialised per member
+--  11.2.12 Registration welcome reaches the own-WhatsApp queue for an enquiry
+--          (IT-1); scheduler reports skipped_inactive_template (IT-2)
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 11.2.1 Schema
+-- ---------------------------------------------------------------------------
+alter table notification_outbox add column if not exists occurrence integer not null default 1;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'notification_outbox_occurrence_check'
+                 and conrelid = 'notification_outbox'::regclass) then
+    alter table notification_outbox add constraint notification_outbox_occurrence_check check (occurrence between 1 and 50);
+  end if;
+end $$;
+
+alter table memberships add column if not exists freeze_days_used integer not null default 0;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'memberships_freeze_days_used_check'
+                 and conrelid = 'memberships'::regclass) then
+    alter table memberships add constraint memberships_freeze_days_used_check check (freeze_days_used >= 0);
+    -- One-time backfill: before 11.2 only the latest freeze was kept on the row.
+    update memberships set freeze_days_used = (freeze_end - freeze_start) + 1
+    where freeze_start is not null and freeze_end is not null and freeze_days_used = 0;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.2 Append-only guards: allow only a member_id move inside member_merge
+-- (transaction-local flag set by member_merge; API roles cannot write these
+-- tables directly, so they cannot use the flag).
+-- ---------------------------------------------------------------------------
+create or replace function protect_invoice_adjustment()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $fn$
+begin
+  if tg_op = 'UPDATE'
+     and coalesce(current_setting('rangade.member_merge', true), '') = 'on'
+     and (to_jsonb(new) - 'member_id') = (to_jsonb(old) - 'member_id') then
+    return new;
+  end if;
+  raise exception 'Invoice adjustments are append-only.' using errcode = 'check_violation';
+end;
+$fn$;
+
+create or replace function protect_append_only()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $fn$
+begin
+  if tg_op = 'UPDATE' and tg_table_name = 'health_access_log'
+     and coalesce(current_setting('rangade.member_merge', true), '') = 'on'
+     and (to_jsonb(new) - 'member_id') = (to_jsonb(old) - 'member_id') then
+    return new;
+  end if;
+  raise exception '% is append-only.', tg_table_name using errcode = 'check_violation';
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.3 member_merge
+-- ---------------------------------------------------------------------------
+create or replace function member_merge(p_source_id uuid, p_target_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_gym uuid;
+  v_source members;
+  v_target members;
+  v_counts jsonb := '{}'::jsonb;
+  v_count integer;
+  v_max_version integer;
+  v_current uuid;
+  v_login text := 'none';
+begin
+  perform assert_admin();
+  if p_source_id is null or p_target_id is null then perform app_error('VALIDATION', 'Choose two member records.'); end if;
+  if p_source_id = p_target_id then perform app_error('VALIDATION', 'Choose two different member records.'); end if;
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'Add a reason for merging these records.'); end if;
+  v_gym := current_gym_id();
+  -- Lock both rows in a fixed order so two merges (or a merge and a renewal)
+  -- cannot interleave.
+  perform 1 from members where id in (p_source_id, p_target_id) and gym_id = v_gym order by id for update;
+  select * into v_source from members where id = p_source_id and gym_id = v_gym;
+  select * into v_target from members where id = p_target_id and gym_id = v_gym;
+  if v_source.id is null or v_target.id is null then perform app_error('NOT_FOUND', 'One of the member records was not found.'); end if;
+  if v_source.merged_into_member_id is not null or v_target.merged_into_member_id is not null then
+    perform app_error('CONFLICT', 'One of these records has already been merged.');
+  end if;
+  if exists (
+    select 1 from memberships s join memberships t on t.member_id = p_target_id
+    where s.member_id = p_source_id and s.status <> 'cancelled' and t.status <> 'cancelled'
+      and s.start_date <= t.end_date and s.end_date >= t.start_date
+  ) then
+    perform app_error('CONFLICT', 'Both records have memberships covering the same dates. Cancel the duplicate membership before merging.');
+  end if;
+
+  perform set_config('rangade.member_merge', 'on', true);
+
+  update memberships set member_id = p_target_id, updated_by = auth.uid() where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('memberships', v_count);
+  update invoices set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('invoices', v_count);
+  update invoice_adjustments set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('invoice_adjustments', v_count);
+  update payments set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('payments', v_count);
+  update receipts set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('receipts', v_count);
+  update payment_orders set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('payment_orders', v_count);
+  update coupon_redemptions set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('coupon_redemptions', v_count);
+  update notification_outbox set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('notifications', v_count);
+  update tasks set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('tasks', v_count);
+  update member_notes set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('member_notes', v_count);
+  update privacy_requests set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('privacy_requests', v_count);
+  update consent_records set subject_id = p_target_id where subject_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('consent_records', v_count);
+  update health_declaration_reviews set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('health_reviews', v_count);
+  update health_access_log set member_id = p_target_id where member_id = p_source_id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('health_access_log', v_count);
+
+  select coalesce(max(version), 0) into v_max_version from health_declarations where member_id = p_target_id;
+  select id into v_current from health_declarations where member_id = p_target_id and is_current;
+  update health_declarations set is_current = false where member_id = p_source_id;
+  with ranked as (
+    select id, row_number() over (order by version) as rn
+    from health_declarations where member_id = p_source_id
+  )
+  update health_declarations h
+  set member_id = p_target_id, version = v_max_version + ranked.rn
+  from ranked where h.id = ranked.id;
+  get diagnostics v_count = row_count; v_counts := v_counts || jsonb_build_object('health_declarations', v_count);
+  if v_current is null then
+    update health_declarations set is_current = true
+    where id = (select id from health_declarations where member_id = p_target_id order by version desc limit 1);
+  end if;
+
+  perform set_config('rangade.member_merge', '', true);
+
+  -- The member login follows the person: move it when the kept record has
+  -- none; when both have one, the kept record's login wins and the other is
+  -- detached (recorded in the audit context).
+  if v_source.auth_user_id is not null then
+    update members set auth_user_id = null where id = p_source_id;
+    if v_target.auth_user_id is null then
+      update members set auth_user_id = v_source.auth_user_id where id = p_target_id;
+      v_login := 'moved';
+    else
+      v_login := 'detached';
+    end if;
+  end if;
+
+  delete from notification_preferences where member_id = p_source_id;
+  update members set status = 'cancelled', merged_into_member_id = p_target_id, deactivated_at = now(), updated_by = auth.uid()
+  where id = p_source_id;
+  update members set
+    status = case when status = 'enquiry' and exists (
+        select 1 from memberships m where m.member_id = p_target_id and m.status <> 'cancelled')
+      then 'active'::member_status else status end,
+    updated_by = auth.uid()
+  where id = p_target_id;
+  insert into member_merge_log (gym_id, source_member_id, target_member_id, reason, merged_by, moved_records)
+  values (v_gym, p_source_id, p_target_id, trim(p_reason), auth.uid(), v_counts || jsonb_build_object('login', v_login));
+  perform write_audit('member.merged', 'member', p_target_id, p_reason, jsonb_build_object(
+    'source_member_id', p_source_id,
+    'source_member_code', v_source.member_code,
+    'target_member_code', v_target.member_code,
+    'moved', v_counts,
+    'login', v_login,
+    'detached_login_user_id', case when v_login = 'detached' then v_source.auth_user_id end
+  ));
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.4 member_create: two desks registering the same mobile number at the
+-- same moment both passed the duplicate check. Serialise on the gym + number
+-- for the rest of the transaction; the second caller then sees the first
+-- record and gets DUPLICATE_MEMBER (or keeps it with an override reason).
+-- ---------------------------------------------------------------------------
+create or replace function member_create(p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_result jsonb;
+  v_member_id uuid;
+  v_override text := nullif(trim(coalesce(p_payload ->> 'duplicate_override_reason', '')), '');
+  v_notice text := nullif(trim(coalesce(p_payload ->> 'privacy_notice_version', '')), '');
+  v_wording text := nullif(trim(coalesce(p_payload ->> 'consent_wording_version', '')), '');
+  v_phone text;
+begin
+  if v_override is not null and length(v_override) < 5 then
+    perform app_error('VALIDATION', 'Give a reason of at least 5 characters for keeping a duplicate.');
+  end if;
+  begin
+    v_phone := normalise_phone(p_payload ->> 'phone');
+  exception when sqlstate 'P0001' then
+    v_phone := null; -- member_create_base reports the validation error
+  end;
+  if v_phone is not null and current_gym_id() is not null then
+    perform pg_advisory_xact_lock(hashtextextended('member_phone:' || current_gym_id()::text || ':' || v_phone, 0));
+  end if;
+  perform set_config('rangade.consent_wording_version', coalesce(v_wording, ''), true);
+  perform set_config('rangade.privacy_notice_version', coalesce(v_notice, ''), true);
+  v_result := member_create_base(p_payload);
+  perform set_config('rangade.consent_wording_version', '', true);
+  perform set_config('rangade.privacy_notice_version', '', true);
+  v_member_id := (v_result -> 'member' ->> 'id')::uuid;
+  update members set
+    privacy_notice_version = coalesce(v_notice, (select nullif(settings ->> 'privacy_notice_version', '') from gyms where id = members.gym_id)),
+    consent_wording_version = coalesce(v_wording, 'registration-consent-v1'),
+    duplicate_override_reason = case when jsonb_array_length(coalesce(v_result -> 'duplicates', '[]'::jsonb)) > 0 then v_override end
+  where id = v_member_id;
+  if jsonb_array_length(coalesce(v_result -> 'duplicates', '[]'::jsonb)) > 0 then
+    perform write_audit('member.duplicate_override', 'member', v_member_id, v_override,
+      jsonb_build_object('duplicates', v_result -> 'duplicates'));
+  end if;
+  return v_result || jsonb_build_object('member', (select to_jsonb(m) from members m where m.id = v_member_id));
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.5 Plans, memberships and invoices
+-- ---------------------------------------------------------------------------
+-- SOP 7 / 12.3: GST fields must not be applied unless GST is enabled for the
+-- gym. The plan screen hides tax while GST is off but used to resend the stored
+-- rate, so a plan could keep charging tax with GST switched off. While GST is
+-- off a plan is saved with no tax. (Plans that already carry a rate keep it
+-- until re-saved; see the 11.2 report.)
+create or replace function plan_save(p_payload jsonb)
+returns membership_plans
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_before membership_plans;
+  v_plan membership_plans;
+  v_id uuid := nullif(p_payload ->> 'id', '')::uuid;
+  v_type plan_type := (p_payload ->> 'plan_type')::plan_type;
+  v_name text := trim(coalesce(p_payload ->> 'name', ''));
+  v_price integer := (p_payload ->> 'price_minor')::integer;
+  v_months integer := coalesce((p_payload ->> 'duration_months')::integer, 1);
+  v_days integer := nullif(p_payload ->> 'duration_days', '')::integer;
+  v_gst boolean;
+  v_tax integer := coalesce((p_payload ->> 'tax_rate_bps')::integer, 0);
+  v_freeze_days integer := coalesce((p_payload ->> 'max_freeze_days')::integer, 0);
+  v_grace integer := coalesce((p_payload ->> 'grace_days')::integer, 0);
+begin
+  perform assert_admin();
+  if length(v_name) < 2 then perform app_error('VALIDATION', 'Enter a plan name.'); end if;
+  if v_price is null or v_price <= 0 then perform app_error('VALIDATION', 'Plan price must be greater than zero.'); end if;
+  if v_type = 'custom' and (v_days is null or v_days < 1) then
+    perform app_error('VALIDATION', 'Custom plans need a duration in days.');
+  end if;
+  if v_type <> 'custom' and v_months < 1 then
+    perform app_error('VALIDATION', 'Plan duration must be at least one month.');
+  end if;
+  if v_tax < 0 or v_tax > 5000 then perform app_error('VALIDATION', 'Enter a tax rate between 0 and 50 percent.'); end if;
+  if v_freeze_days < 0 or v_freeze_days > 365 then perform app_error('VALIDATION', 'Freeze days must be between 0 and 365.'); end if;
+  if v_grace < 0 or v_grace > 90 then perform app_error('VALIDATION', 'Grace days must be between 0 and 90.'); end if;
+  select gst_enabled into v_gst from gyms where id = current_gym_id();
+  if not coalesce(v_gst, false) then v_tax := 0; end if;
+  if v_id is null then
+    insert into membership_plans (
+      gym_id, name, description, plan_type, duration_months, duration_days,
+      price_minor, tax_rate_bps, tax_inclusive, freeze_allowed, max_freeze_days,
+      grace_days, is_active, created_by, updated_by
+    ) values (
+      current_gym_id(), v_name, nullif(trim(p_payload ->> 'description'), ''), v_type,
+      case when v_type = 'custom' then 0 else v_months end,
+      case when v_type = 'custom' then v_days else null end,
+      v_price, v_tax,
+      coalesce((p_payload ->> 'tax_inclusive')::boolean, false),
+      coalesce((p_payload ->> 'freeze_allowed')::boolean, false),
+      v_freeze_days, v_grace,
+      coalesce((p_payload ->> 'is_active')::boolean, true),
+      auth.uid(), auth.uid()
+    ) returning * into v_plan;
+    perform write_audit('plan.created', 'membership_plan', v_plan.id, null, jsonb_build_object('name', v_plan.name, 'price_minor', v_plan.price_minor));
+  else
+    select * into v_before from membership_plans where id = v_id and gym_id = current_gym_id() for update;
+    if v_before.id is null then perform app_error('NOT_FOUND', 'Membership plan not found.'); end if;
+    update membership_plans set
+      name = v_name,
+      description = nullif(trim(p_payload ->> 'description'), ''),
+      plan_type = v_type,
+      duration_months = case when v_type = 'custom' then 0 else v_months end,
+      duration_days = case when v_type = 'custom' then v_days else null end,
+      price_minor = v_price,
+      tax_rate_bps = v_tax,
+      tax_inclusive = coalesce((p_payload ->> 'tax_inclusive')::boolean, false),
+      freeze_allowed = coalesce((p_payload ->> 'freeze_allowed')::boolean, false),
+      max_freeze_days = v_freeze_days,
+      grace_days = v_grace,
+      is_active = coalesce((p_payload ->> 'is_active')::boolean, true),
+      updated_by = auth.uid()
+    where id = v_id returning * into v_plan;
+    perform write_audit('plan.updated', 'membership_plan', v_plan.id, null, jsonb_build_object('before', to_jsonb(v_before), 'after', to_jsonb(v_plan)));
+  end if;
+  return v_plan;
+end;
+$fn$;
+
+-- membership_create: same contract as 10.1, plus
+--  * locks the member row so two concurrent creates/renewals for one member
+--    cannot both pass the overlap check;
+--  * a manual discount must leave a positive total (was a raw check error).
+create or replace function membership_create(p_payload jsonb)
+returns memberships
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_member members;
+  v_plan membership_plans;
+  v_start date := coalesce(nullif(p_payload ->> 'start_date', '')::date, business_today());
+  v_due date;
+  v_end date;
+  v_discount integer := coalesce((p_payload ->> 'discount_minor')::integer, 0);
+  v_totals record;
+  v_membership memberships;
+  v_id uuid := gen_random_uuid();
+  v_coupon_code text := nullif(upper(trim(coalesce(p_payload ->> 'coupon_code', ''))), '');
+  v_coupon_kind text;
+  v_coupon jsonb;
+begin
+  perform assert_admin();
+  select * into v_member from members where id = (p_payload ->> 'member_id')::uuid and gym_id = current_gym_id() for update;
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  if v_member.status = 'cancelled' then perform app_error('CONFLICT', 'A cancelled member cannot be assigned a membership.'); end if;
+  select * into v_plan from membership_plans where id = (p_payload ->> 'plan_id')::uuid and gym_id = current_gym_id();
+  if v_plan.id is null then perform app_error('NOT_FOUND', 'Membership plan not found.'); end if;
+  if not v_plan.is_active then perform app_error('CONFLICT', 'This membership plan is inactive.'); end if;
+  v_end := membership_end_date(v_start, v_plan.duration_months, v_plan.duration_days);
+  v_due := coalesce(nullif(p_payload ->> 'due_date', '')::date, v_start);
+  if v_due < v_start or v_due > v_end then
+    perform app_error('VALIDATION', 'The due date must fall within the membership period.');
+  end if;
+  if v_discount < 0 or v_discount >= v_plan.price_minor then
+    perform app_error('VALIDATION', 'The discount must be less than the plan price.');
+  end if;
+  perform assert_no_membership_overlap(v_member.id, v_start, v_end, null);
+  if v_coupon_code is not null then
+    if v_discount > 0 then
+      perform app_error('VALIDATION', 'Use either a manual discount or a coupon, not both.');
+    end if;
+    v_coupon_kind := coalesce(nullif(p_payload ->> 'coupon_kind', ''),
+      case when nullif(p_payload ->> 'renewed_from_id', '') is not null then 'renewal' else 'new' end);
+    v_coupon := coupon_redeem_internal(v_coupon_code, v_plan.id, v_member.id, v_coupon_kind,
+      coalesce(nullif(trim(p_payload ->> 'coupon_reference'), ''), 'membership:' || v_id::text));
+    if not coalesce((v_coupon ->> 'valid')::boolean, false) then
+      perform app_error('VALIDATION', coalesce(v_coupon ->> 'reason', 'This coupon cannot be applied.'),
+        jsonb_build_object('reason_code', v_coupon ->> 'reason_code'));
+    end if;
+    v_discount := (v_coupon ->> 'discount_minor')::integer;
+  end if;
+  select * into v_totals from calc_invoice_totals(v_plan.price_minor, v_discount, v_plan.tax_rate_bps, v_plan.tax_inclusive);
+  insert into memberships (
+    id, gym_id, member_id, plan_id, plan_name_snapshot, start_date, end_date, due_date,
+    price_minor, discount_minor, tax_minor, tax_rate_bps, tax_inclusive, total_minor,
+    status, grace_days, renewed_from_id, notes, created_by, updated_by
+  ) values (
+    v_id, v_member.gym_id, v_member.id, v_plan.id, v_plan.name, v_start, v_end, v_due,
+    v_plan.price_minor, v_totals.discount_minor, v_totals.tax_minor, v_plan.tax_rate_bps,
+    v_plan.tax_inclusive, v_totals.total_minor,
+    case when v_start > business_today() then 'upcoming'::membership_status else 'active'::membership_status end,
+    v_plan.grace_days, nullif(p_payload ->> 'renewed_from_id', '')::uuid,
+    nullif(trim(p_payload ->> 'notes'), ''), auth.uid(), auth.uid()
+  ) returning * into v_membership;
+  update members set status = case when status = 'enquiry' then 'active' else status end, updated_by = auth.uid() where id = v_member.id;
+  perform write_audit('membership.created', 'membership', v_membership.id, null, jsonb_build_object(
+    'member_id', v_member.id,
+    'plan_id', v_plan.id,
+    'start_date', v_start,
+    'end_date', v_end,
+    'price_minor', v_plan.price_minor,
+    'discount_minor', v_totals.discount_minor,
+    'total_minor', v_totals.total_minor,
+    'renewed_from_id', v_membership.renewed_from_id,
+    'coupon_code', v_coupon ->> 'code',
+    'coupon_discount_minor', (v_coupon ->> 'discount_minor')::integer
+  ));
+  if coalesce((p_payload ->> 'create_invoice')::boolean, true) then
+    perform invoice_finalize(v_membership.id, business_today());
+  end if;
+  select * into v_membership from memberships where id = v_membership.id;
+  return v_membership;
+end;
+$fn$;
+
+-- invoice_finalize: lock the membership so two callers cannot both pass the
+-- "already invoiced" check and issue two numbers; the invoice date must lie
+-- in the current financial year and not in the future (legacy invoices come in
+-- through the import, which keeps their own numbers).
+create or replace function invoice_finalize(p_membership_id uuid, p_invoice_date date default business_today())
+returns invoices
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_membership memberships;
+  v_member members;
+  v_existing invoices;
+  v_invoice invoices;
+  v_fy text;
+  v_seq bigint;
+  v_prefix text;
+  v_date date := coalesce(p_invoice_date, business_today());
+begin
+  perform assert_admin();
+  select * into v_membership from memberships where id = p_membership_id and gym_id = current_gym_id() for update;
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  if v_membership.status = 'cancelled' then perform app_error('CONFLICT', 'A cancelled membership cannot be invoiced.'); end if;
+  select * into v_existing from invoices where membership_id = p_membership_id and status <> 'cancelled' order by invoice_date desc limit 1;
+  if v_existing.id is not null then return v_existing; end if;
+  if v_date > business_today() or financial_year_for(v_date) <> financial_year_for(business_today()) then
+    perform app_error('VALIDATION', 'An invoice must be dated today or earlier in the current financial year.');
+  end if;
+  select * into v_member from members where id = v_membership.member_id;
+  select invoice_prefix into v_prefix from gyms where id = v_membership.gym_id;
+  v_fy := financial_year_for(v_date);
+  v_seq := next_counter(v_membership.gym_id, 'invoice', v_fy);
+  insert into invoices (
+    gym_id, member_id, membership_id, invoice_no, financial_year, invoice_date, status,
+    member_name_snapshot, member_phone_snapshot, member_address_snapshot, plan_name_snapshot,
+    service_period_start, service_period_end, taxable_minor, discount_minor,
+    tax_rate_bps, tax_minor, total_minor, amount_paid_minor, balance_minor,
+    due_date, finalised_at, created_by
+  ) values (
+    v_membership.gym_id, v_member.id, v_membership.id,
+    v_prefix || '/' || v_fy || '/' || lpad(v_seq::text, greatest(5, length(v_seq::text)), '0'),
+    v_fy, v_date, 'finalised',
+    v_member.full_name, v_member.phone, v_member.address, v_membership.plan_name_snapshot,
+    v_membership.start_date, v_membership.end_date,
+    v_membership.total_minor - v_membership.tax_minor, v_membership.discount_minor,
+    v_membership.tax_rate_bps, v_membership.tax_minor, v_membership.total_minor, 0, v_membership.total_minor,
+    v_membership.due_date, now(), auth.uid()
+  ) returning * into v_invoice;
+  insert into invoice_lines (invoice_id, description, period_start, period_end, amount_minor, sort_order)
+  values (
+    v_invoice.id,
+    v_membership.plan_name_snapshot || ' membership',
+    v_membership.start_date,
+    v_membership.end_date,
+    v_invoice.taxable_minor,
+    1
+  );
+  perform write_audit('invoice.finalised', 'invoice', v_invoice.id, null, jsonb_build_object(
+    'invoice_no', v_invoice.invoice_no,
+    'total_minor', v_invoice.total_minor,
+    'membership_id', v_membership.id
+  ));
+  perform queue_notification(v_member.id, v_membership.id, 'invoice_ready', 'whatsapp', now(), v_membership.id::text || ':' || v_invoice.id::text);
+  perform queue_notification(v_member.id, v_membership.id, 'invoice_ready', 'email', now(), v_membership.id::text || ':' || v_invoice.id::text);
+  return v_invoice;
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.6 Freeze, extension, hold
+-- ---------------------------------------------------------------------------
+-- Before: every freeze could use the plan's full max_freeze_days again (three
+-- 10-day freezes on a 10-day plan), a later freeze overwrote the earlier
+-- dates, and moving end_date did not check the member's next (renewal)
+-- period, leaving two overlapping memberships. The status was set to
+-- 'frozen' even for a freeze starting next month.
+create or replace function membership_freeze(p_membership_id uuid, p_start date, p_end date, p_reason text)
+returns memberships
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_membership memberships;
+  v_plan membership_plans;
+  v_days integer;
+  v_before jsonb;
+  v_new_end date;
+  v_next memberships;
+  v_expiring integer;
+  v_eff membership_status;
+begin
+  perform assert_admin();
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'A reason is required for a freeze.'); end if;
+  if p_start is null or p_end is null or p_end < p_start then perform app_error('VALIDATION', 'Enter a valid freeze period.'); end if;
+  select * into v_membership from memberships where id = p_membership_id and gym_id = current_gym_id() for update;
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  perform 1 from members where id = v_membership.member_id for update;
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_membership.gym_id;
+  v_eff := effective_membership_status(v_membership.start_date, v_membership.end_date, v_membership.grace_days, v_expiring,
+    v_membership.freeze_start, v_membership.freeze_end, false, v_membership.status = 'cancelled');
+  if v_membership.status = 'cancelled' or v_eff = 'expired' then
+    perform app_error('CONFLICT', 'Only an active or upcoming membership can be frozen.');
+  end if;
+  if p_start < v_membership.start_date or p_start > v_membership.end_date then
+    perform app_error('VALIDATION', 'The freeze must start inside the membership period.');
+  end if;
+  if v_membership.freeze_end is not null and p_start <= v_membership.freeze_end then
+    perform app_error('CONFLICT', 'A freeze is already recorded until ' || to_char(v_membership.freeze_end, 'DD Mon YYYY')
+      || '. A new freeze must start after it.');
+  end if;
+  select * into v_plan from membership_plans where id = v_membership.plan_id;
+  if not v_plan.freeze_allowed then perform app_error('CONFLICT', 'Freezing is not allowed on this plan.'); end if;
+  v_days := (p_end - p_start) + 1;
+  if v_membership.freeze_days_used + v_days > v_plan.max_freeze_days then
+    perform app_error('VALIDATION', 'This plan allows at most ' || v_plan.max_freeze_days || ' freeze days per membership; '
+      || greatest(0, v_plan.max_freeze_days - v_membership.freeze_days_used) || ' remain.');
+  end if;
+  v_new_end := v_membership.end_date + v_days;
+  select * into v_next from memberships
+  where member_id = v_membership.member_id and id <> v_membership.id and status <> 'cancelled'
+    and start_date > v_membership.end_date and start_date <= v_new_end
+  order by start_date limit 1;
+  if v_next.id is not null then
+    perform app_error('CONFLICT', 'The member already has a membership starting ' || to_char(v_next.start_date, 'DD Mon YYYY')
+      || '. Freezing would overlap it; move or cancel that membership first.');
+  end if;
+  v_before := to_jsonb(v_membership);
+  update memberships set
+    freeze_start = p_start,
+    freeze_end = p_end,
+    freeze_days_used = freeze_days_used + v_days,
+    end_date = v_new_end,
+    status = case when status = 'on_hold' then 'on_hold'::membership_status
+      else effective_membership_status(start_date, v_new_end, grace_days, v_expiring, p_start, p_end, false, false) end,
+    updated_by = auth.uid()
+  where id = p_membership_id returning * into v_membership;
+  perform cancel_fee_reminders(p_membership_id, 'Membership freeze applied; reminder schedule recalculated.');
+  perform write_audit('membership.frozen', 'membership', p_membership_id, p_reason, jsonb_build_object(
+    'before', v_before, 'after', to_jsonb(v_membership), 'freeze_days', v_days,
+    'freeze_start', p_start, 'freeze_end', p_end, 'freeze_days_used', v_membership.freeze_days_used));
+  return v_membership;
+end;
+$fn$;
+
+create or replace function membership_extend(p_membership_id uuid, p_days integer, p_reason text)
+returns memberships
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_membership memberships;
+  v_before jsonb;
+  v_new_end date;
+  v_next memberships;
+  v_expiring integer;
+begin
+  perform assert_admin();
+  if p_days is null or p_days < 1 or p_days > 365 then perform app_error('VALIDATION', 'Enter an extension between 1 and 365 days.'); end if;
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'A reason is required for an extension.'); end if;
+  select * into v_membership from memberships where id = p_membership_id and gym_id = current_gym_id() for update;
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  if v_membership.status = 'cancelled' then perform app_error('CONFLICT', 'A cancelled membership cannot be extended.'); end if;
+  perform 1 from members where id = v_membership.member_id for update;
+  v_new_end := v_membership.end_date + p_days;
+  select * into v_next from memberships
+  where member_id = v_membership.member_id and id <> v_membership.id and status <> 'cancelled'
+    and start_date > v_membership.end_date and start_date <= v_new_end
+  order by start_date limit 1;
+  if v_next.id is not null then
+    perform app_error('CONFLICT', 'The member already has a membership starting ' || to_char(v_next.start_date, 'DD Mon YYYY')
+      || '. Extending would overlap it; move or cancel that membership first.');
+  end if;
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_membership.gym_id;
+  v_before := to_jsonb(v_membership);
+  update memberships set
+    end_date = v_new_end,
+    extension_days = extension_days + p_days,
+    status = case when status = 'on_hold' then 'on_hold'::membership_status
+      else effective_membership_status(start_date, v_new_end, grace_days, v_expiring, freeze_start, freeze_end, false, false) end,
+    updated_by = auth.uid()
+  where id = p_membership_id returning * into v_membership;
+  perform cancel_fee_reminders(p_membership_id, 'Membership extended; reminder schedule recalculated.');
+  perform write_audit('membership.extended', 'membership', p_membership_id, p_reason, jsonb_build_object('before', v_before, 'after', to_jsonb(v_membership), 'extension_days', p_days));
+  return v_membership;
+end;
+$fn$;
+
+-- Releasing a hold used to set 'active' even for an expired or upcoming
+-- period; the status now follows the dates.
+create or replace function membership_set_hold(p_membership_id uuid, p_on_hold boolean, p_reason text)
+returns memberships
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_membership memberships;
+  v_expiring integer;
+begin
+  perform assert_admin();
+  if p_on_hold is null then perform app_error('VALIDATION', 'Choose whether to place or release the hold.'); end if;
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'A reason is required to change a hold.'); end if;
+  select * into v_membership from memberships where id = p_membership_id and gym_id = current_gym_id() for update;
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  if v_membership.status = 'cancelled' then perform app_error('CONFLICT', 'A cancelled membership cannot be changed.'); end if;
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_membership.gym_id;
+  update memberships set
+    status = case when p_on_hold then 'on_hold'::membership_status
+      else effective_membership_status(start_date, end_date, grace_days, v_expiring, freeze_start, freeze_end, false, false) end,
+    updated_by = auth.uid()
+  where id = p_membership_id returning * into v_membership;
+  if p_on_hold then
+    perform cancel_fee_reminders(p_membership_id, 'Membership placed on hold.');
+  end if;
+  perform write_audit(case when p_on_hold then 'membership.held' else 'membership.hold_released' end, 'membership', p_membership_id, p_reason,
+    jsonb_build_object('status', v_membership.status));
+  return v_membership;
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.7 Payments: decisions use the invoice's real balance
+-- ---------------------------------------------------------------------------
+-- payment_record_base stopped fee reminders only when total - paid <= 0 and
+-- payment_reverse opened a follow-up only when total - paid > 0, ignoring
+-- credit/debit notes: paying the balance left after a credit note kept the
+-- overdue reminders queued, and the audit 'balance_after' was wrong.
+create or replace function payment_record_base(p_payload jsonb)
+returns payments
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_membership memberships;
+  v_member members;
+  v_invoice invoices;
+  v_payment payments;
+  v_amount integer := (p_payload ->> 'amount_minor')::integer;
+  v_mode payment_mode := (p_payload ->> 'mode')::payment_mode;
+  v_reference text := nullif(trim(p_payload ->> 'reference'), '');
+  v_received timestamptz := coalesce(nullif(p_payload ->> 'received_at', '')::timestamptz, now());
+  v_receipt_no text;
+  v_fy text;
+  v_seq bigint;
+  v_prefix text;
+begin
+  perform assert_admin();
+  if v_amount is null or v_amount <= 0 then perform app_error('VALIDATION', 'Payment must be a positive amount.'); end if;
+  if v_mode <> 'cash' and v_reference is null then perform app_error('VALIDATION', 'A transaction or reference ID is required for this payment mode.'); end if;
+  if (v_received at time zone 'Asia/Kolkata')::date > business_today() then perform app_error('VALIDATION', 'Payment date cannot be in the future.'); end if;
+  select * into v_membership from memberships where id = (p_payload ->> 'membership_id')::uuid and gym_id = current_gym_id();
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  if v_membership.member_id <> (p_payload ->> 'member_id')::uuid then perform app_error('VALIDATION', 'The membership does not belong to this member.'); end if;
+  if v_membership.status = 'cancelled' then perform app_error('CONFLICT', 'A cancelled membership cannot receive payments.'); end if;
+  select * into v_invoice from invoices where membership_id = v_membership.id and status = 'finalised' order by invoice_date desc limit 1 for update;
+  if v_invoice.id is null then perform app_error('CONFLICT', 'Issue a membership invoice before recording a payment.'); end if;
+  if v_invoice.balance_minor <= 0 then perform app_error('CONFLICT', 'This invoice is already settled.'); end if;
+  if v_amount > v_invoice.balance_minor then perform app_error('VALIDATION', 'Payment cannot exceed the outstanding balance.'); end if;
+  select * into v_member from members where id = v_membership.member_id for key share; -- lock member before the receipt counter (deadlock fix, 11.3 load test)
+  select invoice_prefix into v_prefix from gyms where id = v_membership.gym_id;
+  v_fy := financial_year_for((v_received at time zone 'Asia/Kolkata')::date);
+  v_seq := next_counter(v_membership.gym_id, 'receipt', v_fy);
+  v_receipt_no := v_prefix || '/RCP/' || v_fy || '/' || lpad(v_seq::text, greatest(5, length(v_seq::text)), '0');
+  insert into payments (gym_id, member_id, membership_id, invoice_id, receipt_no, amount_minor, mode, reference, status, received_at, notes, recorded_by)
+  values (v_membership.gym_id, v_member.id, v_membership.id, v_invoice.id, v_receipt_no, v_amount, v_mode, v_reference, 'paid', v_received, nullif(trim(p_payload ->> 'notes'), ''), auth.uid())
+  returning * into v_payment;
+  insert into payment_allocations (payment_id, invoice_id, amount_minor) values (v_payment.id, v_invoice.id, v_amount);
+  insert into receipts (gym_id, receipt_no, payment_id, member_id, invoice_id, amount_minor, issued_at)
+  values (v_membership.gym_id, v_receipt_no, v_payment.id, v_member.id, v_invoice.id, v_amount, v_received);
+  -- The invoice trigger re-derives paid / balance (payments, credit and debit notes).
+  update invoices set updated_at = now() where id = v_invoice.id returning * into v_invoice;
+  if v_invoice.balance_minor <= 0 then perform cancel_payment_reminders(v_membership.id, 'Payment settled this billing cycle.'); end if;
+  perform queue_notification(v_member.id, v_membership.id, 'payment_receipt', 'whatsapp', now(), v_membership.id::text || ':' || v_payment.id::text);
+  perform queue_notification(v_member.id, v_membership.id, 'payment_receipt', 'email', now(), v_membership.id::text || ':' || v_payment.id::text);
+  perform write_audit('payment.recorded', 'payment', v_payment.id, null, jsonb_build_object(
+    'member_id', v_member.id, 'invoice_id', v_invoice.id, 'amount_minor', v_amount,
+    'mode', v_mode, 'receipt_no', v_receipt_no, 'balance_after', v_invoice.balance_minor
+  ));
+  return v_payment;
+end;
+$fn$;
+
+create or replace function payment_reverse(p_payment_id uuid, p_reason text)
+returns payments
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_payment payments;
+  v_invoice invoices;
+begin
+  perform assert_admin();
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'A reason is required to reverse a payment.'); end if;
+  select * into v_payment from payments where id = p_payment_id and gym_id = current_gym_id() for update;
+  if v_payment.id is null then perform app_error('NOT_FOUND', 'Payment not found.'); end if;
+  if v_payment.status <> 'paid' then perform app_error('CONFLICT', 'Only a completed payment can be reversed.'); end if;
+  select * into v_invoice from invoices where id = v_payment.invoice_id for update;
+  update payments set status = 'reversed', reversed_at = now(), reversal_reason = trim(p_reason), updated_at = now()
+  where id = p_payment_id returning * into v_payment;
+  update invoices set updated_at = now() where id = v_payment.invoice_id returning * into v_invoice;
+  if v_invoice.status = 'finalised' and v_invoice.balance_minor > 0 then
+    if not exists (
+      select 1 from tasks where membership_id = v_invoice.membership_id and task_type = 'payment_follow_up' and status = 'open'
+    ) then
+      insert into tasks (gym_id, member_id, membership_id, task_type, title, description, due_date, priority, created_by)
+      values (
+        v_invoice.gym_id, v_payment.member_id, v_invoice.membership_id, 'payment_follow_up',
+        'Review reversed payment and outstanding balance',
+        'Payment ' || coalesce(v_payment.receipt_no, v_payment.id::text) || ' was reversed. Balance is outstanding again.',
+        business_today() + 1, 'high', auth.uid()
+      );
+    end if;
+  end if;
+  perform write_audit('payment.reversed', 'payment', p_payment_id, p_reason, jsonb_build_object(
+    'amount_minor', v_payment.amount_minor,
+    'receipt_no', v_payment.receipt_no,
+    'invoice_id', v_payment.invoice_id,
+    'balance_after', v_invoice.balance_minor
+  ));
+  return v_payment;
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.8 Cancelling reminders also withdraws rows waiting in the own-WhatsApp
+-- queue (status ready_manual); before, a paid / frozen / held member's
+-- reminder stayed in the staff queue until the next sweep.
+-- ---------------------------------------------------------------------------
+create or replace function cancel_fee_reminders(p_membership_id uuid, p_reason text)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_count integer;
+begin
+  update notification_outbox
+  set status = 'cancelled', cancelled_at = now(), cancel_reason = p_reason
+  where membership_id = p_membership_id
+    and status in ('scheduled', 'ready_manual')
+    and category in (
+      'membership_due_4d', 'membership_due_3d', 'membership_due_date',
+      'membership_overdue', 'membership_expired',
+      'membership_rejoin_7d', 'membership_rejoin_final'
+    );
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$fn$;
+
+create or replace function cancel_payment_reminders(p_membership_id uuid, p_reason text)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare v_count integer;
+begin
+  update notification_outbox
+  set status = 'cancelled', cancelled_at = now(), cancel_reason = p_reason
+  where membership_id = p_membership_id and status in ('scheduled', 'ready_manual')
+    and category in ('membership_due_4d', 'membership_due_3d', 'membership_due_date', 'membership_overdue');
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.9 Reminder policy: overdue cadence, stop condition, delivery attempts
+-- ---------------------------------------------------------------------------
+-- The settings screen stores settings.reminder_policy {overdue_repeat_days,
+-- overdue_max_reminders, overdue_stop, max_delivery_attempts} but the
+-- scheduler sent a single overdue notice and every row kept max_attempts = 3.
+-- An overdue occurrence number keeps repeats idempotent per cycle.
+drop function if exists queue_membership_notice(uuid, uuid, notification_category, notification_channel, timestamptz, text, date);
+create or replace function queue_membership_notice(
+  p_member_id uuid,
+  p_membership_id uuid,
+  p_category notification_category,
+  p_channel notification_channel,
+  p_scheduled_at timestamptz,
+  p_anchor_kind text,
+  p_anchor_date date,
+  p_occurrence integer default 1
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_member members;
+  v_membership memberships;
+  v_prefs notification_preferences;
+  v_template notification_templates;
+  v_key text;
+  v_id uuid;
+begin
+  select * into v_member from members where id = p_member_id;
+  if v_member.id is null then return null; end if;
+  select * into v_membership from memberships where id = p_membership_id and member_id = p_member_id;
+  if v_membership.id is null then return null; end if;
+  select * into v_prefs from notification_preferences where member_id = p_member_id;
+  if v_prefs.member_id is null then return null; end if;
+  if p_channel = 'whatsapp' and (not v_prefs.whatsapp_enabled or v_member.phone is null) then return null; end if;
+  if p_channel = 'email' and (not v_prefs.email_enabled or v_member.email is null) then return null; end if;
+  if notification_is_marketing_category(p_category) and not v_prefs.rejoining_marketing then return null; end if;
+  if p_category = 'membership_expired' and not v_prefs.service_updates then return null; end if;
+  if notification_is_payment_category(p_category) and not v_prefs.payment_reminders then return null; end if;
+  select * into v_template from notification_templates
+  where gym_id = v_member.gym_id and channel = p_channel and template_key = p_category and is_active;
+  if v_template.id is null then return null; end if;
+
+  -- Secondary guard: one message per member + cycle + trigger + anchor +
+  -- channel regardless of template version, so a template edit between two
+  -- scheduler runs on the same day cannot cause a duplicate delivery.
+  if exists (
+    select 1 from notification_outbox o
+    where o.member_id = p_member_id and o.membership_id = p_membership_id
+      and o.category = p_category and o.channel = p_channel
+      and o.anchor_date is not distinct from p_anchor_date
+      and o.occurrence = coalesce(p_occurrence, 1)
+  ) then
+    return null;
+  end if;
+
+  v_key := notification_idempotency_key(v_member.gym_id, p_member_id, p_membership_id,
+    v_membership.start_date, p_category, p_anchor_date, p_channel, v_template.version)
+    || case when coalesce(p_occurrence, 1) > 1 then ':n' || p_occurrence::text else '' end;
+  insert into notification_outbox (
+    gym_id, member_id, membership_id, category, channel, template_key,
+    scheduled_at, status, cycle_key, idempotency_key, anchor_kind, anchor_date, occurrence
+  ) values (
+    v_member.gym_id, p_member_id, p_membership_id, p_category, p_channel,
+    p_channel::text || '_' || p_category::text, p_scheduled_at, 'scheduled',
+    p_membership_id::text || ':' || v_membership.start_date::text, v_key, p_anchor_kind, p_anchor_date, coalesce(p_occurrence, 1)
+  ) on conflict (idempotency_key) do nothing
+  returning id into v_id;
+  return v_id;
+end;
+$fn$;
+revoke execute on function queue_membership_notice(uuid, uuid, notification_category, notification_channel, timestamptz, text, date, integer) from public, anon, authenticated;
+
+create or replace function reminder_schedule(p_today date default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_today date;
+  v_gym uuid;
+  v_expiring integer;
+  v_membership memberships;
+  v_member members;
+  v_prefs notification_preferences;
+  v_rule reminder_rules;
+  v_eff membership_status;
+  v_outstanding integer;
+  v_queued integer := 0;
+  v_cancelled integer := 0;
+  v_suppressed integer := 0;
+  v_tasks integer := 0;
+  v_id uuid;
+  v_expiry_enabled boolean;
+  v_paused boolean;
+  v_kind text;
+  v_anchor date;
+  v_anchors jsonb;
+  v_anchor_item jsonb;
+  v_rejoin_offset integer;
+  v_count integer;
+  v_scheduled_at timestamptz;
+  v_policy jsonb;
+  v_repeat integer;
+  v_max_overdue integer;
+  v_stop text;
+  v_first date;
+  v_occurrence integer;
+  v_no_template integer := 0;
+begin
+  if not is_service_role() then perform assert_admin(); end if;
+  v_today := case when p_today is not null and is_service_role() then p_today else business_today() end;
+
+  for v_gym in select id from gyms where is_service_role() or id = current_gym_id() loop
+    select coalesce((settings ->> 'expiring_soon_days')::integer, 7),
+           case when jsonb_typeof(settings -> 'reminder_policy') = 'object' then settings -> 'reminder_policy' else '{}'::jsonb end
+      into v_expiring, v_policy
+    from gyms where id = v_gym;
+    -- settings.reminder_policy (Reminders > Overdue cadence). Invalid or
+    -- missing values fall back to the defaults shown on that screen.
+    v_repeat := case when jsonb_typeof(v_policy -> 'overdue_repeat_days') = 'number'
+      then least(30, greatest(1, floor((v_policy ->> 'overdue_repeat_days')::numeric)::integer)) else 3 end;
+    v_max_overdue := case when jsonb_typeof(v_policy -> 'overdue_max_reminders') = 'number'
+      then least(10, greatest(1, floor((v_policy ->> 'overdue_max_reminders')::numeric)::integer)) else 3 end;
+    v_stop := case when v_policy ->> 'overdue_stop' in ('paid', 'paid_or_expired_30d', 'paid_or_max')
+      then v_policy ->> 'overdue_stop' else 'paid_or_max' end;
+
+    -- Payment / eligibility re-check for rows that have not been sent yet.
+    update notification_outbox o
+    set status = 'cancelled', cancelled_at = now(), failure_kind = 'suppressed',
+        cancel_reason = 'Membership cycle is settled, cancelled, paused, replaced or no longer active.'
+    from memberships m
+    where o.membership_id = m.id and o.gym_id = v_gym and o.status = 'scheduled'
+      and o.category in ('membership_due_4d', 'membership_due_3d', 'membership_due_date', 'membership_overdue',
+                         'membership_expired', 'membership_rejoin_7d', 'membership_rejoin_final')
+      and (
+        m.status in ('cancelled', 'on_hold')
+        or effective_membership_status(m.start_date, m.end_date, m.grace_days, v_expiring,
+             m.freeze_start, m.freeze_end, false, false, v_today) in ('frozen', 'upcoming')
+        or not exists (select 1 from members mem where mem.id = m.member_id and mem.status not in ('cancelled', 'enquiry'))
+        or exists (select 1 from memberships newer where newer.member_id = m.member_id and newer.id <> m.id
+                     and newer.status <> 'cancelled' and newer.start_date > m.end_date)
+        or (notification_is_payment_category(o.category) and coalesce(o.anchor_kind, 'due') = 'due'
+            and not exists (select 1 from invoices i where i.membership_id = m.id and i.status = 'finalised' and i.balance_minor > 0))
+      );
+    get diagnostics v_count = row_count;
+    v_cancelled := v_cancelled + v_count;
+
+    select exists (select 1 from reminder_rules where gym_id = v_gym and trigger_key = 'membership_expired' and enabled)
+      into v_expiry_enabled;
+    select coalesce((select offset_days from reminder_rules where gym_id = v_gym and trigger_key = 'membership_rejoin_7d'), 7)
+      into v_rejoin_offset;
+
+    for v_membership in
+      select m.* from memberships m join members mem on mem.id = m.member_id
+      where m.gym_id = v_gym and m.status not in ('cancelled', 'on_hold')
+        and mem.status not in ('cancelled', 'enquiry') and mem.merged_into_member_id is null
+        and not exists (select 1 from memberships newer where newer.member_id = m.member_id and newer.id <> m.id
+                          and newer.status <> 'cancelled' and newer.start_date > m.end_date)
+      order by m.end_date
+    loop
+      v_eff := effective_membership_status(v_membership.start_date, v_membership.end_date, v_membership.grace_days,
+        v_expiring, v_membership.freeze_start, v_membership.freeze_end, false, false, v_today);
+      if v_eff in ('frozen', 'upcoming') then continue; end if;
+      select * into v_member from members where id = v_membership.member_id;
+      select * into v_prefs from notification_preferences where member_id = v_membership.member_id;
+      if v_prefs.member_id is null then continue; end if;
+      v_paused := v_prefs.paused_until is not null and v_prefs.paused_until >= v_today;
+      select coalesce(sum(balance_minor), 0)::integer into v_outstanding
+      from invoices where membership_id = v_membership.id and status = 'finalised';
+
+      for v_rule in select * from reminder_rules where gym_id = v_gym and enabled order by sort_order loop
+        -- Candidate anchors for this rule.
+        v_anchors := '[]'::jsonb;
+        if v_rule.trigger_key in ('membership_due_4d', 'membership_due_3d', 'membership_due_date') then
+          if v_outstanding > 0 then
+            v_anchors := v_anchors || jsonb_build_array(jsonb_build_object('kind', 'due', 'date', v_membership.due_date));
+          end if;
+          -- The renewal fee falls due at expiry. A newer membership (already
+          -- excluded above) means the next cycle has been arranged.
+          if not (v_outstanding > 0 and v_membership.due_date = v_membership.end_date) then
+            v_anchors := v_anchors || jsonb_build_array(jsonb_build_object('kind', 'expiry', 'date', v_membership.end_date));
+          end if;
+        elsif v_rule.trigger_key = 'membership_overdue' then
+          if v_outstanding > 0 then
+            v_anchors := jsonb_build_array(jsonb_build_object('kind', 'due', 'date', v_membership.due_date));
+          end if;
+        elsif v_rule.trigger_key in ('membership_expired', 'membership_rejoin_7d', 'membership_rejoin_final') then
+          v_anchors := jsonb_build_array(jsonb_build_object('kind', 'expiry', 'date', v_membership.end_date));
+        end if;
+
+        for v_anchor_item in select value from jsonb_array_elements(v_anchors) loop
+          v_kind := v_anchor_item ->> 'kind';
+          v_anchor := (v_anchor_item ->> 'date')::date;
+          v_occurrence := 1;
+          if v_rule.trigger_key = 'membership_overdue' then
+            -- First overdue notice offset_days after the due date, then every
+            -- overdue_repeat_days while a balance remains, at most
+            -- overdue_max_reminders per cycle ('paid' is still capped by the
+            -- maximum, as the settings screen states).
+            v_first := v_anchor + v_rule.offset_days;
+            if v_today < v_first or ((v_today - v_first) % v_repeat) <> 0 then continue; end if;
+            v_occurrence := (v_today - v_first) / v_repeat + 1;
+            if v_occurrence > v_max_overdue then continue; end if;
+            if v_stop = 'paid_or_expired_30d' and v_today > v_membership.end_date + 30 then continue; end if;
+          elsif v_anchor + v_rule.offset_days <> v_today then
+            continue;
+          end if;
+          -- The expiry notice replaces a generic due-date notice on expiry day.
+          if v_rule.trigger_key = 'membership_due_date' and v_kind = 'expiry' and v_expiry_enabled then continue; end if;
+          -- Advance reminders are irrelevant after the membership has ended.
+          if v_rule.offset_days < 0 and v_today > v_membership.end_date then continue; end if;
+          -- Lifecycle notices after expiry only apply once the membership is actually expired.
+          if v_rule.trigger_key in ('membership_rejoin_7d', 'membership_rejoin_final') and v_eff <> 'expired' then continue; end if;
+          if notification_is_payment_category(v_rule.trigger_key) and not v_prefs.payment_reminders then
+            v_suppressed := v_suppressed + 1; continue;
+          end if;
+          if v_rule.trigger_key = 'membership_expired' and not v_prefs.service_updates then
+            v_suppressed := v_suppressed + 1; continue;
+          end if;
+          -- Rejoining is marketing: it needs its own permission (TSD 10.3).
+          if notification_is_marketing_category(v_rule.trigger_key) and not v_prefs.rejoining_marketing then
+            v_suppressed := v_suppressed + 1; continue;
+          end if;
+          if v_paused then v_suppressed := v_suppressed + 1; continue; end if;
+          v_scheduled_at := (v_today + v_rule.send_time) at time zone 'Asia/Kolkata';
+          if v_rule.channel_whatsapp and v_prefs.whatsapp_enabled and v_member.phone is not null
+             and not exists (select 1 from notification_templates where gym_id = v_gym and channel = 'whatsapp'
+                             and template_key = v_rule.trigger_key and is_active) then
+            v_no_template := v_no_template + 1;
+          elsif v_rule.channel_whatsapp and v_prefs.whatsapp_enabled and v_member.phone is not null then
+            v_id := queue_membership_notice(v_member.id, v_membership.id, v_rule.trigger_key, 'whatsapp', v_scheduled_at, v_kind, v_anchor, v_occurrence);
+            if v_id is not null then v_queued := v_queued + 1; end if;
+          end if;
+          if v_rule.channel_email and v_prefs.email_enabled and v_member.email is not null
+             and not exists (select 1 from notification_templates where gym_id = v_gym and channel = 'email'
+                             and template_key = v_rule.trigger_key and is_active) then
+            v_no_template := v_no_template + 1;
+          elsif v_rule.channel_email and v_prefs.email_enabled and v_member.email is not null then
+            v_id := queue_membership_notice(v_member.id, v_membership.id, v_rule.trigger_key, 'email', v_scheduled_at, v_kind, v_anchor, v_occurrence);
+            if v_id is not null then v_queued := v_queued + 1; end if;
+          end if;
+        end loop;
+      end loop;
+
+      -- SOP 4 / TSD 8.3: an internal follow-up task is created for expired
+      -- members regardless of marketing permission (it is not a message).
+      if v_eff = 'expired'
+         and v_today >= v_membership.end_date + v_rejoin_offset
+         and v_today <= v_membership.end_date + 30
+         and not exists (
+           select 1 from tasks t where t.membership_id = v_membership.id and t.task_type = 'renewal_follow_up'
+         ) then
+        insert into tasks (gym_id, member_id, membership_id, task_type, title, description, due_date, priority)
+        values (v_gym, v_member.id, v_membership.id, 'renewal_follow_up',
+          'Rejoining follow-up: ' || v_member.full_name,
+          'Membership ended on ' || to_char(v_membership.end_date, 'DD Mon YYYY')
+            || '. Contact only through permitted channels'
+            || case when v_prefs.rejoining_marketing then '.' else ' (member has not opted in to rejoining messages).' end,
+          v_today, 'normal');
+        v_tasks := v_tasks + 1;
+      end if;
+    end loop;
+
+    insert into audit_logs (gym_id, actor_id, actor_role, action, entity_type, context)
+    values (v_gym, auth.uid(), case when auth.uid() is null then null else current_role_name() end,
+      'notification.scheduler_run', 'notification_outbox',
+      jsonb_build_object('queued', v_queued, 'cancelled', v_cancelled, 'suppressed', v_suppressed,
+        'tasks_created', v_tasks, 'skipped_inactive_template', v_no_template, 'business_date', v_today));
+  end loop;
+  return jsonb_build_object('queued', v_queued, 'cancelled', v_cancelled, 'suppressed', v_suppressed,
+    'tasks_created', v_tasks, 'skipped_inactive_template', v_no_template, 'business_date', v_today);
+end;
+$fn$;
+
+create or replace function notification_outbox_apply_policy()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_value jsonb;
+begin
+  select settings -> 'reminder_policy' -> 'max_delivery_attempts' into v_value from gyms where id = new.gym_id;
+  if jsonb_typeof(v_value) = 'number' then
+    new.max_attempts := least(5, greatest(1, floor((v_value #>> '{}')::numeric)::integer));
+  end if;
+  return new;
+end;
+$fn$;
+revoke execute on function notification_outbox_apply_policy() from public, anon, authenticated;
+drop trigger if exists notification_outbox_apply_policy on notification_outbox;
+create trigger notification_outbox_apply_policy
+  before insert on notification_outbox
+  for each row execute function notification_outbox_apply_policy();
+
+-- ---------------------------------------------------------------------------
+-- 11.2.10 Attendance
+-- ---------------------------------------------------------------------------
+-- A shift that crosses midnight IST could never be checked out: check-out only
+-- looked at today's business date, so the record stayed open for ever and the
+-- next check-in started a second open shift. Check-out now closes the latest
+-- open shift begun within the last 24 hours (older ones need an admin
+-- correction), and check-in refuses while such a shift is still open.
+create or replace function attendance_check_in()
+returns attendance_records
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_staff staff_profiles;
+  v_record attendance_records;
+  v_settings jsonb;
+  v_today date := business_today();
+  v_completed integer;
+  v_max integer;
+  v_shift integer;
+  v_threshold text;
+  v_now_local timestamp := now() at time zone 'Asia/Kolkata';
+  v_late integer := 0;
+begin
+  if not is_staff() then perform app_error('FORBIDDEN', 'Only staff can check in.'); end if;
+  select * into v_staff from current_staff_profile();
+  if v_staff.id is null then perform app_error('FORBIDDEN', 'No active staff profile is linked to this account.'); end if;
+  perform 1 from staff_profiles where id = v_staff.id for update;
+  v_settings := attendance_settings_for(v_staff.gym_id);
+  if exists (select 1 from attendance_records where staff_id = v_staff.id and attendance_date = v_today
+             and check_in_at is not null and check_out_at is null) then
+    perform app_error('CONFLICT', 'You are already checked in for today.');
+  end if;
+  if exists (select 1 from attendance_records where staff_id = v_staff.id and attendance_date = v_today - 1
+             and check_in_at is not null and check_out_at is null and check_in_at > now() - interval '24 hours') then
+    perform app_error('CONFLICT', 'You are still checked in from yesterday. Check out first.');
+  end if;
+  if exists (select 1 from attendance_records where staff_id = v_staff.id and attendance_date = v_today
+             and status in ('leave', 'absent', 'weekly_off')) then
+    perform app_error('CONFLICT', 'Today is marked as leave or an off day. Contact the admin.');
+  end if;
+  select count(*) into v_completed from attendance_records where staff_id = v_staff.id and attendance_date = v_today;
+  v_max := case when (v_settings ->> 'split_shifts_enabled')::boolean then 2 else 1 end;
+  if v_completed >= v_max then
+    perform app_error('CONFLICT', 'Today’s shift is already complete.');
+  end if;
+  v_shift := v_completed + 1;
+  v_threshold := case when v_shift = 1 then v_settings ->> 'late_after' else v_settings ->> 'second_shift_late_after' end;
+  if v_threshold is not null then
+    v_late := greatest(0, floor(extract(epoch from (v_now_local - (v_today + v_threshold::time))) / 60)::integer);
+  end if;
+  insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, status, late_minutes)
+  values (v_staff.gym_id, v_staff.id, v_today, v_shift, now(),
+    case when v_late > 0 then 'late'::attendance_status else 'present'::attendance_status end, v_late)
+  returning * into v_record;
+  perform write_audit('attendance.checked_in', 'attendance_record', v_record.id, null,
+    jsonb_build_object('check_in_at', v_record.check_in_at, 'status', v_record.status, 'shift_no', v_shift, 'late_minutes', v_late));
+  return v_record;
+exception when unique_violation then
+  perform app_error('CONFLICT', 'You are already checked in for today.');
+end;
+$fn$;
+
+create or replace function attendance_check_out()
+returns attendance_records
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_staff staff_profiles;
+  v_record attendance_records;
+  v_minutes integer;
+begin
+  if not is_staff() then perform app_error('FORBIDDEN', 'Only staff can check out.'); end if;
+  select * into v_staff from current_staff_profile();
+  if v_staff.id is null then perform app_error('FORBIDDEN', 'No active staff profile is linked to this account.'); end if;
+  select * into v_record from attendance_records
+  where staff_id = v_staff.id
+    and check_in_at is not null and check_out_at is null
+    and (attendance_date = business_today()
+         or (attendance_date = business_today() - 1 and check_in_at > now() - interval '24 hours'))
+  order by check_in_at desc
+  limit 1
+  for update;
+  if v_record.id is null then perform app_error('CONFLICT', 'No active check-in was found for today.'); end if;
+  v_minutes := greatest(0, floor(extract(epoch from (now() - v_record.check_in_at)) / 60)::integer);
+  update attendance_records set check_out_at = now(), worked_minutes = v_minutes, updated_at = now()
+  where id = v_record.id;
+  perform attendance_recompute_day(v_staff.id, v_record.attendance_date);
+  select * into v_record from attendance_records where id = v_record.id;
+  perform write_audit('attendance.checked_out', 'attendance_record', v_record.id, null,
+    jsonb_build_object('check_out_at', v_record.check_out_at, 'worked_minutes', v_minutes, 'status', v_record.status,
+      'shift_no', v_record.shift_no, 'attendance_date', v_record.attendance_date));
+  return v_record;
+end;
+$fn$;
+
+-- attendance_correct: bad times and a check-out before check-in surfaced as raw
+-- database errors. Times are HH:MM (IST) on the record's date; a check-out
+-- earlier than the check-in is taken as the next morning (overnight shift).
+create or replace function attendance_correct(p_attendance_id uuid, p_check_in text, p_check_out text, p_status attendance_status, p_reason text)
+returns attendance_records
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_before attendance_records;
+  v_record attendance_records;
+  v_in timestamptz;
+  v_out timestamptz;
+begin
+  perform assert_admin();
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'A reason is required for an attendance correction.'); end if;
+  if p_status is null then perform app_error('VALIDATION', 'Choose an attendance status.'); end if;
+  if nullif(trim(coalesce(p_check_in, '')), '') is not null and trim(p_check_in) !~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$' then
+    perform app_error('VALIDATION', 'Enter the check-in time as HH:MM.');
+  end if;
+  if nullif(trim(coalesce(p_check_out, '')), '') is not null and trim(p_check_out) !~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$' then
+    perform app_error('VALIDATION', 'Enter the check-out time as HH:MM.');
+  end if;
+  select * into v_before from attendance_records where id = p_attendance_id and gym_id = current_gym_id() for update;
+  if v_before.id is null then perform app_error('NOT_FOUND', 'Attendance record not found.'); end if;
+  v_in := case when nullif(trim(coalesce(p_check_in, '')), '') is null then v_before.check_in_at
+    else ((v_before.attendance_date + trim(p_check_in)::time) at time zone 'Asia/Kolkata') end;
+  v_out := case when nullif(trim(coalesce(p_check_out, '')), '') is null then v_before.check_out_at
+    else ((v_before.attendance_date + trim(p_check_out)::time) at time zone 'Asia/Kolkata') end;
+  if v_out is not null and v_in is null then
+    perform app_error('VALIDATION', 'Enter a check-in time before a check-out time.');
+  end if;
+  if v_out is not null and v_out < v_in then
+    if nullif(trim(coalesce(p_check_out, '')), '') is not null then
+      v_out := v_out + interval '1 day';
+    else
+      perform app_error('VALIDATION', 'Check-in must be before the recorded check-out.');
+    end if;
+  end if;
+  if v_out is not null and v_out - v_in > interval '24 hours' then
+    perform app_error('VALIDATION', 'A shift cannot be longer than 24 hours.');
+  end if;
+  update attendance_records set
+    check_in_at = v_in,
+    check_out_at = v_out,
+    status = p_status,
+    worked_minutes = case when v_in is not null and v_out is not null
+      then greatest(0, floor(extract(epoch from (v_out - v_in)) / 60)::integer) else null end,
+    is_corrected = true,
+    correction_note = trim(p_reason)
+  where id = p_attendance_id returning * into v_record;
+  insert into attendance_corrections (gym_id, attendance_id, old_values, new_values, reason, corrected_by)
+  values (v_record.gym_id, v_record.id, to_jsonb(v_before), to_jsonb(v_record), trim(p_reason), auth.uid());
+  perform write_audit('attendance.corrected', 'attendance_record', v_record.id, p_reason, jsonb_build_object('before', to_jsonb(v_before), 'after', to_jsonb(v_record)));
+  return v_record;
+exception when unique_violation then
+  perform app_error('CONFLICT', 'Another open shift already exists for this date.');
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.11 Health declarations: two submissions at once computed the same next
+-- version and the second failed with a raw unique-violation. Serialise per
+-- member (versions stay gap-free).
+-- ---------------------------------------------------------------------------
+create or replace function health_declaration_submit(p_member_id uuid, p_payload jsonb)
+returns health_declarations
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_role user_role;
+  v_member members;
+  v_version integer;
+  v_declaration health_declarations;
+begin
+  select role into v_role from user_roles where user_id = auth.uid();
+  select * into v_member from members where id = p_member_id and gym_id = current_gym_id();
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  if v_role = 'member' and v_member.auth_user_id is distinct from auth.uid() then
+    perform app_error('FORBIDDEN', 'You can only submit your own health declaration.');
+  end if;
+  if v_role is null or v_role not in ('admin', 'member') then
+    perform app_error('FORBIDDEN', 'You do not have permission to submit a health declaration.');
+  end if;
+  if not coalesce((p_payload ->> 'privacy_acknowledged')::boolean, false) then
+    perform app_error('VALIDATION', 'Please acknowledge the health information notice.');
+  end if;
+  if length(trim(coalesce(p_payload ->> 'emergency_contact_name', ''))) < 2 then
+    perform app_error('VALIDATION', 'Enter an emergency contact name.');
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('health_declaration:' || p_member_id::text, 0));
+  select coalesce(max(version), 0) + 1 into v_version from health_declarations where member_id = p_member_id;
+  update health_declarations set is_current = false where member_id = p_member_id and is_current;
+  insert into health_declarations (
+    gym_id, member_id, version, injuries, physical_limitations, allergies,
+    ongoing_conditions, medical_clearance_note, emergency_contact_name,
+    emergency_contact_phone, privacy_acknowledged, acknowledgement_version,
+    submitted_by, is_current
+  ) values (
+    v_member.gym_id, p_member_id, v_version,
+    nullif(trim(p_payload ->> 'injuries'), ''),
+    nullif(trim(p_payload ->> 'physical_limitations'), ''),
+    nullif(trim(p_payload ->> 'allergies'), ''),
+    nullif(trim(p_payload ->> 'ongoing_conditions'), ''),
+    nullif(trim(p_payload ->> 'medical_clearance_note'), ''),
+    trim(p_payload ->> 'emergency_contact_name'),
+    normalise_phone(p_payload ->> 'emergency_contact_phone'),
+    true,
+    coalesce(nullif(p_payload ->> 'acknowledgement_version', ''), 'health-notice-v1'),
+    auth.uid(), true
+  ) returning * into v_declaration;
+  insert into consent_records (gym_id, subject_id, purpose, channel, choice, wording_version, source)
+  values (v_member.gym_id, p_member_id, 'health_declaration', 'in_app', true,
+    coalesce(nullif(p_payload ->> 'acknowledgement_version', ''), 'health-notice-v1'), 'member_or_admin_form');
+  perform write_audit('health_declaration.submitted', 'health_declaration', v_declaration.id, null, jsonb_build_object(
+    'member_id', p_member_id,
+    'version', v_version,
+    'acknowledgement_version', v_declaration.acknowledgement_version
+  ));
+  return v_declaration;
+end;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11.2.12 Registration welcome (IT-1): member_create queues the welcome while
+-- the new record is still an 'enquiry' (the membership is added in the next
+-- step), and both eligibility checks treated 'enquiry' as inactive, so the
+-- own-WhatsApp queue cancelled every welcome at once. The welcome service
+-- message is allowed for an enquiry; every other check is unchanged.
+-- ---------------------------------------------------------------------------
+create or replace function whatsapp_manual_eval(p_outbox_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $fn$
+declare
+  v_outbox notification_outbox;
+  v_member members;
+  v_gym gyms;
+  v_prefs notification_preferences;
+  v_membership memberships;
+  v_template notification_templates;
+  v_balance integer := 0;
+  v_payment payments;
+  v_invoice invoices;
+  v_eff membership_status;
+  v_expiring integer;
+  v_reason text;
+  v_payment_category boolean;
+  v_service_category boolean;
+  v_marketing_category boolean;
+  v_membership_notice boolean;
+  v_vars jsonb;
+  v_text text;
+  v_portal text;
+  v_unknown text;
+begin
+  select * into v_outbox from notification_outbox where id = p_outbox_id;
+  if v_outbox.id is null then
+    return jsonb_build_object('eligible', false, 'reason', 'Notification not found.', 'text', null, 'to_e164', null);
+  end if;
+  select * into v_member from members where id = v_outbox.member_id and gym_id = v_outbox.gym_id;
+  select * into v_gym from gyms where id = v_outbox.gym_id;
+  v_expiring := coalesce((v_gym.settings ->> 'expiring_soon_days')::integer, 7);
+  select * into v_prefs from notification_preferences where member_id = v_member.id;
+  if v_outbox.membership_id is not null then
+    select * into v_membership from memberships where id = v_outbox.membership_id and gym_id = v_outbox.gym_id;
+    select coalesce(sum(balance_minor), 0)::integer into v_balance
+      from invoices where membership_id = v_membership.id and status = 'finalised';
+    select * into v_invoice from invoices where membership_id = v_membership.id and status <> 'cancelled'
+      order by invoice_date desc limit 1;
+    if v_membership.id is not null then
+      v_eff := effective_membership_status(v_membership.start_date, v_membership.end_date, v_membership.grace_days,
+        v_expiring, v_membership.freeze_start, v_membership.freeze_end,
+        v_membership.status = 'on_hold', v_membership.status = 'cancelled');
+    end if;
+  end if;
+  select * into v_template from notification_templates
+    where gym_id = v_outbox.gym_id and channel = 'whatsapp' and template_key = v_outbox.category and is_active;
+  select * into v_payment from payments
+    where id::text = split_part(v_outbox.cycle_key, ':', 2) and member_id = v_member.id;
+
+  v_payment_category := notification_is_payment_category(v_outbox.category);
+  v_service_category := v_outbox.category::text in ('welcome', 'payment_receipt', 'invoice_ready', 'renewal_confirmed', 'renewal_request', 'membership_expired');
+  v_marketing_category := notification_is_marketing_category(v_outbox.category);
+  v_membership_notice := v_payment_category or v_outbox.category::text in ('membership_expired', 'membership_rejoin_7d', 'membership_rejoin_final');
+
+  if v_outbox.channel <> 'whatsapp' then
+    v_reason := 'Only WhatsApp messages can be sent from the WhatsApp queue.';
+  elsif v_member.id is null or (v_member.status = 'cancelled' or (v_member.status = 'enquiry' and v_outbox.category::text <> 'welcome')) or v_member.merged_into_member_id is not null then
+    v_reason := 'Member record is no longer active.';
+  elsif v_prefs.member_id is null then
+    v_reason := 'Notification preferences are missing.';
+  elsif not v_prefs.whatsapp_enabled or v_member.phone is null then
+    v_reason := 'The member has turned off WhatsApp messages or has no mobile number.';
+  elsif v_service_category and not v_prefs.service_updates then
+    v_reason := 'Service updates are disabled.';
+  elsif v_marketing_category and not v_prefs.rejoining_marketing then
+    v_reason := 'Rejoining communication is not permitted.';
+  elsif v_payment_category and not v_prefs.payment_reminders then
+    v_reason := 'Payment reminders are disabled.';
+  elsif v_membership_notice and (v_membership.id is null or v_eff in ('cancelled', 'frozen', 'on_hold', 'upcoming')) then
+    v_reason := 'Membership is no longer eligible for this notice.';
+  elsif v_membership_notice and v_prefs.paused_until is not null and v_prefs.paused_until >= business_today() then
+    v_reason := 'Member reminders are paused.';
+  elsif v_payment_category and coalesce(v_outbox.anchor_kind, 'due') = 'due' and v_balance <= 0 then
+    v_reason := 'The membership balance has been settled.';
+  elsif v_membership_notice and exists (
+    select 1 from memberships newer where newer.member_id = v_member.id and newer.id <> v_membership.id
+      and newer.status <> 'cancelled' and newer.start_date > v_membership.end_date
+  ) then
+    v_reason := 'A later membership period has replaced this cycle.';
+  elsif v_marketing_category and v_eff <> 'expired' then
+    v_reason := 'The member is no longer expired.';
+  elsif v_outbox.category::text in ('membership_due_4d', 'membership_due_3d')
+        and business_today() > v_membership.end_date then
+    v_reason := 'The renewal date has passed; this advance reminder is out of date.';
+  elsif v_outbox.category::text = 'payment_receipt' and not exists (
+    select 1 from payments p where p.member_id = v_member.id and p.status = 'paid'
+      and p.id::text = split_part(v_outbox.cycle_key, ':', 2)
+  ) then
+    v_reason := 'The related payment is no longer recorded as paid.';
+  elsif v_template.id is null then
+    v_reason := 'No active WhatsApp template is configured for this message. Switch it on under Reminders > Templates.';
+  elsif v_outbox.scheduled_at < now() - interval '7 days' then
+    v_reason := 'Not sent within 7 days; the message is out of date.';
+  end if;
+
+  if v_reason is not null then
+    return jsonb_build_object('eligible', false, 'reason', v_reason, 'text', null, 'to_e164', v_member.phone);
+  end if;
+
+  v_portal := nullif(rtrim(coalesce(v_gym.settings ->> 'portal_url', ''), '/'), '');
+  v_vars := jsonb_build_object(
+    'member_name', coalesce(v_member.full_name, ''),
+    'member_code', coalesce(v_member.member_code, ''),
+    'gym_name', coalesce(v_gym.display_name, ''),
+    'gym_phone', coalesce(v_gym.settings ->> 'support_phone', v_gym.phone, ''),
+    'gym_email', coalesce(v_gym.settings ->> 'support_email', v_gym.email, ''),
+    'gym_address', concat_ws(', ', v_gym.address_line1, v_gym.address_line2, v_gym.city),
+    'plan_name', coalesce(v_membership.plan_name_snapshot, ''),
+    'due_date', coalesce(to_char(coalesce(v_outbox.anchor_date, v_membership.due_date), 'DD Mon YYYY'), ''),
+    'expiry_date', coalesce(to_char(v_membership.end_date, 'DD Mon YYYY'), ''),
+    'balance', format_inr(v_balance),
+    'amount_paid', format_inr(v_payment.amount_minor),
+    'payment_mode', coalesce(v_payment.mode::text, ''),
+    'invoice_no', coalesce(v_invoice.invoice_no, ''),
+    'receipt_no', coalesce(v_payment.receipt_no, ''),
+    'invoice_total', format_inr(v_invoice.total_minor),
+    'invoice_link', case when v_portal is null then '' else v_portal || '/member/payments' end,
+    'renewal_contact', coalesce(nullif(v_gym.settings ->> 'renewal_contact', ''), v_gym.settings ->> 'support_phone', v_gym.phone, ''),
+    'outstanding_amount', format_inr(v_balance),
+    'payment_amount', format_inr(v_payment.amount_minor),
+    'support_phone', coalesce(v_gym.settings ->> 'support_phone', v_gym.phone, ''),
+    'support_email', coalesce(v_gym.settings ->> 'support_email', v_gym.email, '')
+  );
+  v_text := trim(whatsapp_render_template(v_template.body, v_vars));
+  v_unknown := substring(v_text from '\{\{\s*[A-Za-z_]+\s*\}\}');
+  if v_unknown is not null then
+    return jsonb_build_object('eligible', false, 'to_e164', v_member.phone, 'text', null,
+      'reason', 'The WhatsApp template contains an unknown placeholder ' || v_unknown || '. Fix the template and queue it again.');
+  end if;
+  if v_text = '' then
+    return jsonb_build_object('eligible', false, 'reason', 'The WhatsApp template is empty.', 'text', null, 'to_e164', v_member.phone);
+  end if;
+  return jsonb_build_object('eligible', true, 'reason', null, 'text', left(v_text, 4000), 'to_e164', v_member.phone);
+end;
+$fn$;
+
+create or replace function notification_dispatch_context_base(p_outbox_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $fn$
+declare
+  v_outbox notification_outbox;
+  v_member members;
+  v_gym gyms;
+  v_preferences notification_preferences;
+  v_membership memberships;
+  v_template notification_templates;
+  v_balance integer := 0;
+  v_payment payments;
+  v_invoice invoices;
+  v_allowed boolean := true;
+  v_reason text;
+  v_destination text;
+  v_payment_category boolean;
+  v_service_category boolean;
+  v_marketing_category boolean;
+  v_membership_notice boolean;
+  v_eff membership_status;
+  v_expiring integer;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the notification worker can authorize delivery.'); end if;
+  select * into v_outbox from notification_outbox where id = p_outbox_id for update;
+  if v_outbox.id is null then perform app_error('NOT_FOUND', 'Notification not found.'); end if;
+  if v_outbox.status <> 'processing' then perform app_error('CONFLICT', 'Notification is not claimed for delivery.'); end if;
+  select * into v_member from members where id = v_outbox.member_id and gym_id = v_outbox.gym_id;
+  select * into v_gym from gyms where id = v_outbox.gym_id;
+  v_expiring := coalesce((v_gym.settings ->> 'expiring_soon_days')::integer, 7);
+  select * into v_preferences from notification_preferences where member_id = v_member.id;
+  if v_outbox.membership_id is not null then
+    select * into v_membership from memberships where id = v_outbox.membership_id and gym_id = v_outbox.gym_id;
+    select coalesce(sum(balance_minor), 0)::integer into v_balance
+      from invoices where membership_id = v_membership.id and status = 'finalised';
+    select * into v_invoice from invoices where membership_id = v_membership.id and status <> 'cancelled'
+      order by invoice_date desc limit 1;
+    if v_membership.id is not null then
+      v_eff := effective_membership_status(v_membership.start_date, v_membership.end_date, v_membership.grace_days,
+        v_expiring, v_membership.freeze_start, v_membership.freeze_end,
+        v_membership.status = 'on_hold', v_membership.status = 'cancelled');
+    end if;
+  end if;
+  -- Bug fix: templates are keyed by category, not by '<channel>_<category>'.
+  select * into v_template from notification_templates
+    where gym_id = v_outbox.gym_id and channel = v_outbox.channel and template_key = v_outbox.category and is_active;
+  v_payment_category := notification_is_payment_category(v_outbox.category);
+  v_service_category := v_outbox.category::text in ('welcome', 'payment_receipt', 'invoice_ready', 'renewal_confirmed', 'renewal_request', 'membership_expired');
+  v_marketing_category := notification_is_marketing_category(v_outbox.category);
+  v_membership_notice := v_payment_category or v_outbox.category::text in ('membership_expired', 'membership_rejoin_7d', 'membership_rejoin_final');
+
+  if v_member.id is null or (v_member.status = 'cancelled' or (v_member.status = 'enquiry' and v_outbox.category::text <> 'welcome')) or v_member.merged_into_member_id is not null then
+    v_allowed := false; v_reason := 'Member record is no longer active.';
+  elsif v_preferences.member_id is null then
+    v_allowed := false; v_reason := 'Notification preferences are missing.';
+  elsif v_outbox.channel = 'whatsapp' and (not v_preferences.whatsapp_enabled or v_member.phone is null) then
+    v_allowed := false; v_reason := 'WhatsApp is disabled or no mobile number is available.';
+  elsif v_outbox.channel = 'email' and (not v_preferences.email_enabled or v_member.email is null) then
+    v_allowed := false; v_reason := 'Email is disabled or no email address is available.';
+  elsif v_service_category and not v_preferences.service_updates then
+    v_allowed := false; v_reason := 'Service updates are disabled.';
+  elsif v_marketing_category and not v_preferences.rejoining_marketing then
+    v_allowed := false; v_reason := 'Rejoining communication is not permitted.';
+  elsif v_payment_category and not v_preferences.payment_reminders then
+    v_allowed := false; v_reason := 'Payment reminders are disabled.';
+  elsif v_membership_notice and (v_membership.id is null or v_eff in ('cancelled', 'frozen', 'on_hold', 'upcoming')) then
+    v_allowed := false; v_reason := 'Membership is no longer eligible for this notice.';
+  elsif v_membership_notice and v_preferences.paused_until is not null and v_preferences.paused_until >= business_today() then
+    v_allowed := false; v_reason := 'Member reminders are paused.';
+  elsif v_payment_category and coalesce(v_outbox.anchor_kind, 'due') = 'due' and v_balance <= 0 then
+    v_allowed := false; v_reason := 'The membership balance has been settled.';
+  elsif v_membership_notice and exists (
+    select 1 from memberships newer where newer.member_id = v_member.id and newer.id <> v_membership.id
+      and newer.status <> 'cancelled' and newer.start_date > v_membership.end_date
+  ) then
+    v_allowed := false; v_reason := 'A later membership period has replaced this cycle.';
+  elsif v_marketing_category and v_eff <> 'expired' then
+    v_allowed := false; v_reason := 'The member is no longer expired.';
+  elsif v_outbox.category::text = 'payment_receipt' and not exists (
+    select 1 from payments p where p.member_id = v_member.id and p.status = 'paid'
+      and p.id::text = split_part(v_outbox.cycle_key, ':', 2)
+  ) then
+    v_allowed := false; v_reason := 'The related payment is no longer recorded as paid.';
+  elsif v_template.id is null then
+    v_allowed := false; v_reason := 'No active template is configured for this message.';
+  elsif v_outbox.channel = 'whatsapp' and (v_template.approved_at is null or nullif(v_template.provider_template_name, '') is null) then
+    v_allowed := false; v_reason := 'The WhatsApp template has not been approved by the provider.';
+  end if;
+
+  v_destination := case when v_outbox.channel = 'whatsapp' then v_member.phone else v_member.email end;
+  select * into v_payment from payments where id::text = split_part(v_outbox.cycle_key, ':', 2) and member_id = v_member.id;
+  return jsonb_build_object(
+    'outbox_id', v_outbox.id,
+    'idempotency_key', v_outbox.idempotency_key,
+    'eligible', v_allowed, 'reason', v_reason, 'destination', v_destination,
+    'category', v_outbox.category, 'channel', v_outbox.channel, 'template_key', v_outbox.template_key,
+    'member_name', v_member.full_name, 'member_code', v_member.member_code,
+    'plan_name', v_membership.plan_name_snapshot, 'due_date', coalesce(v_outbox.anchor_date, v_membership.due_date),
+    'expiry_date', v_membership.end_date, 'outstanding_minor', v_balance,
+    'payment_amount_minor', v_payment.amount_minor, 'payment_mode', v_payment.mode,
+    'receipt_no', v_payment.receipt_no, 'invoice_no', v_invoice.invoice_no,
+    'gym_name', v_gym.display_name,
+    'support_phone', coalesce(v_gym.settings ->> 'support_phone', v_gym.phone),
+    'support_email', coalesce(v_gym.settings ->> 'support_email', v_gym.email),
+    'template', case when v_template.id is null then null else jsonb_build_object(
+      'channel', v_template.channel, 'provider_template_name', v_template.provider_template_name,
+      'language', v_template.language, 'subject', v_template.subject, 'body', v_template.body,
+      'version', v_template.version) end
+  );
+end;
+$fn$;
+
+
+
+-- ---------------------------------------------------------------------------
+-- 11.3 Scale: FK indexes, bounded lists/reports, faster dashboard and queues
+-- ---------------------------------------------------------------------------
+
+-- ===========================================================================
+-- 11.3 Scale and performance (v3 audit, design load 2,000-5,000 members)
+-- ===========================================================================
+-- Idempotent: safe to append to the master and to apply as a delta to a live
+-- database that already has sections 1-10, 11.1 and 11.2. Owns indexes,
+-- list/report pagination and bounds, and query plans. Business rules are
+-- unchanged: every rewritten function returns the same rows and totals as
+-- before for the same filters (verified against a 5,000-member dataset).
+--
+--  11.3.1  Indexes for the 56 unindexed foreign keys (advisor 0001)
+--  11.3.2  Lookup indexes: member code (imports), task lists, reports
+--  11.3.3  task_list: bounded by default (closed tasks of the last 90 days,
+--          at most 500 rows), 'active' status group, limit/offset
+--  11.3.4  report_run / report_run_base: optional limit/offset paged in the
+--          database with totals over the full filtered set ('total_rows');
+--          without limit the full result is returned as before (exports)
+--  11.3.5  dashboard_data_base: six-month trend in one range scan instead of
+--          18 full scans of payments/invoices
+--  11.3.6  attendance_history: last 62 days when called without dates
+-- ===========================================================================
+
+-- ---------------------------------------------------------------------------
+-- 11.3.1 Foreign-key indexes. Deleting or re-pointing a profile/gym/plan row
+-- otherwise scans every referencing table. Actor columns are mostly null, so
+-- they get partial indexes (an FK check `col = $1` implies `col is not null`).
+-- ---------------------------------------------------------------------------
+create index if not exists attendance_corrections_approved_by_idx on attendance_corrections (approved_by) where approved_by is not null;
+create index if not exists attendance_corrections_corrected_by_idx on attendance_corrections (corrected_by) where corrected_by is not null;
+create index if not exists attendance_corrections_gym_idx on attendance_corrections (gym_id);
+create index if not exists auth_security_events_user_idx on auth_security_events (user_id) where user_id is not null;
+create index if not exists consent_records_gym_idx on consent_records (gym_id);
+create index if not exists coupon_redemptions_plan_idx on coupon_redemptions (plan_id) where plan_id is not null;
+create index if not exists coupon_redemptions_redeemed_by_idx on coupon_redemptions (redeemed_by) where redeemed_by is not null;
+create index if not exists coupon_redemptions_reversed_by_idx on coupon_redemptions (reversed_by) where reversed_by is not null;
+create index if not exists coupons_created_by_idx on coupons (created_by) where created_by is not null;
+create index if not exists coupons_updated_by_idx on coupons (updated_by) where updated_by is not null;
+create index if not exists health_access_log_accessed_by_idx on health_access_log (accessed_by) where accessed_by is not null;
+create index if not exists health_access_log_gym_idx on health_access_log (gym_id);
+create index if not exists health_declaration_reviews_flagged_by_idx on health_declaration_reviews (flagged_by) where flagged_by is not null;
+create index if not exists health_declaration_reviews_gym_idx on health_declaration_reviews (gym_id);
+create index if not exists health_declaration_reviews_reviewed_by_idx on health_declaration_reviews (reviewed_by) where reviewed_by is not null;
+create index if not exists health_declarations_gym_idx on health_declarations (gym_id);
+create index if not exists health_declarations_submitted_by_idx on health_declarations (submitted_by) where submitted_by is not null;
+create index if not exists import_batches_created_by_idx on import_batches (created_by) where created_by is not null;
+create index if not exists import_batches_undone_by_idx on import_batches (undone_by) where undone_by is not null;
+create index if not exists invoice_adjustments_approved_by_idx on invoice_adjustments (approved_by) where approved_by is not null;
+create index if not exists invoice_adjustments_created_by_idx on invoice_adjustments (created_by) where created_by is not null;
+create index if not exists invoice_share_links_created_by_idx on invoice_share_links (created_by) where created_by is not null;
+create index if not exists invoice_share_links_revoked_by_idx on invoice_share_links (revoked_by) where revoked_by is not null;
+create index if not exists invoices_created_by_idx on invoices (created_by) where created_by is not null;
+create index if not exists member_merge_log_gym_idx on member_merge_log (gym_id);
+create index if not exists member_merge_log_merged_by_idx on member_merge_log (merged_by) where merged_by is not null;
+create index if not exists member_notes_archived_by_idx on member_notes (archived_by) where archived_by is not null;
+create index if not exists member_notes_created_by_idx on member_notes (created_by) where created_by is not null;
+create index if not exists member_notes_gym_idx on member_notes (gym_id);
+create index if not exists members_created_by_idx on members (created_by) where created_by is not null;
+create index if not exists members_updated_by_idx on members (updated_by) where updated_by is not null;
+create index if not exists membership_plans_created_by_idx on membership_plans (created_by) where created_by is not null;
+create index if not exists membership_plans_updated_by_idx on membership_plans (updated_by) where updated_by is not null;
+create index if not exists memberships_created_by_idx on memberships (created_by) where created_by is not null;
+create index if not exists memberships_updated_by_idx on memberships (updated_by) where updated_by is not null;
+create index if not exists outbox_handled_by_idx on notification_outbox (handled_by) where handled_by is not null;
+create index if not exists notification_preferences_gym_idx on notification_preferences (gym_id);
+create index if not exists notification_preferences_updated_by_idx on notification_preferences (updated_by) where updated_by is not null;
+create index if not exists payment_orders_cancelled_by_idx on payment_orders (cancelled_by) where cancelled_by is not null;
+create index if not exists payment_orders_created_by_idx on payment_orders (created_by, created_at desc) where created_by is not null;
+create index if not exists payment_orders_plan_idx on payment_orders (plan_id);
+create index if not exists payment_orders_rejected_by_idx on payment_orders (rejected_by) where rejected_by is not null;
+create index if not exists payment_orders_submitted_by_idx on payment_orders (submitted_by) where submitted_by is not null;
+create index if not exists payment_orders_verified_by_idx on payment_orders (verified_by) where verified_by is not null;
+create index if not exists payments_dispute_flagged_by_idx on payments (dispute_flagged_by) where dispute_flagged_by is not null;
+create index if not exists payments_dispute_resolved_by_idx on payments (dispute_resolved_by) where dispute_resolved_by is not null;
+create index if not exists payments_recorded_by_idx on payments (recorded_by) where recorded_by is not null;
+create index if not exists privacy_requests_resolved_by_idx on privacy_requests (resolved_by) where resolved_by is not null;
+create index if not exists privacy_requests_submitted_by_idx on privacy_requests (submitted_by) where submitted_by is not null;
+create index if not exists profiles_gym_idx on profiles (gym_id);
+create index if not exists staff_profiles_created_by_idx on staff_profiles (created_by) where created_by is not null;
+create index if not exists staff_profiles_updated_by_idx on staff_profiles (updated_by) where updated_by is not null;
+-- staff task lists read by assignee; leading column is the FK
+create index if not exists tasks_assigned_to_idx on tasks (assigned_to, status, due_date) where assigned_to is not null;
+create index if not exists tasks_created_by_idx on tasks (created_by) where created_by is not null;
+create index if not exists user_roles_assigned_by_idx on user_roles (assigned_by) where assigned_by is not null;
+create index if not exists user_roles_gym_idx on user_roles (gym_id);
+
+-- ---------------------------------------------------------------------------
+-- 11.3.2 Lookup indexes
+-- ---------------------------------------------------------------------------
+-- import_resolve_member matches upper(member_code) (or the legacy code) once
+-- per row: a 500-row payments/invoices import ran 500 sequential scans of
+-- members (~0.9 s at 5,000 members). Pairs with members_legacy_code_idx.
+create index if not exists members_gym_upper_code_idx on members (gym_id, upper(member_code));
+-- import undo checks look up merges by either side
+create index if not exists member_merge_log_source_idx on member_merge_log (source_member_id);
+create index if not exists member_merge_log_target_idx on member_merge_log (target_member_id);
+
+-- ---------------------------------------------------------------------------
+-- 11.3.3 task_list: bounded by default.
+-- It returned every task ever created (4.3 MB at 7,500 tasks), and three
+-- screens load it on open. Same array contract; new optional filters:
+--   status      'all' (default) | 'active' (open, in_progress, escalated) | a task status
+--   closed_days with status 'all', completed/cancelled tasks closed in the last N days (default 90)
+--   limit       default 500, at most 1000;  offset default 0
+-- Order: open, in progress, escalated (by due date), then closed (latest first).
+-- ---------------------------------------------------------------------------
+create or replace function task_list(p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role;
+  v_filters jsonb := coalesce(p_filters, '{}'::jsonb);
+  v_status text := coalesce(nullif(v_filters ->> 'status', ''), 'all');
+  v_type text := coalesce(nullif(v_filters ->> 'task_type', ''), 'all');
+  v_member uuid;
+  v_assignee uuid;
+  v_closed_days integer;
+  v_limit integer;
+  v_offset integer;
+  v_closed_since timestamptz;
+  v_rows jsonb;
+begin
+  v_role := current_role_name();  -- status-aware (REQUESTS SEC-1)
+  if v_role not in ('admin', 'staff', 'member') then
+    perform app_error('FORBIDDEN', 'You do not have permission to view tasks.');
+  end if;
+  if v_status not in ('all', 'active') and not v_status = any (enum_range(null::task_status)::text[]) then
+    perform app_error('VALIDATION', 'Unknown task status filter.');
+  end if;
+  begin
+    v_member := nullif(v_filters ->> 'member_id', '')::uuid;
+    v_assignee := nullif(v_filters ->> 'assigned_to', '')::uuid;
+    v_closed_days := least(3650, greatest(1, coalesce(nullif(v_filters ->> 'closed_days', '')::integer, 90)));
+    v_limit := least(1000, greatest(1, coalesce(nullif(v_filters ->> 'limit', '')::integer, 500)));
+    v_offset := least(100000, greatest(0, coalesce(nullif(v_filters ->> 'offset', '')::integer, 0)));
+  exception when invalid_text_representation or numeric_value_out_of_range then
+    perform app_error('VALIDATION', 'Task filters are not valid.');
+  end;
+  v_closed_since := now() - make_interval(days => v_closed_days);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', x.id, 'gym_id', x.gym_id, 'member_id', x.member_id, 'member_name', x.full_name,
+    'member_code', x.member_code, 'membership_id', x.membership_id,
+    'assigned_to', case when v_role = 'member' then null else x.assigned_to end,
+    'assignee_name', case when v_role = 'member' then null else x.display_name end, 'task_type', x.task_type, 'title', x.title,
+    'description', x.description, 'due_date', x.due_date, 'status', x.status,
+    'priority', x.priority, 'created_at', x.created_at, 'completed_at', x.completed_at
+  ) order by x.ord), '[]'::jsonb) into v_rows
+  from (
+    select t.*, m.full_name, m.member_code, p.display_name,
+      row_number() over (order by
+        case t.status when 'open' then 0 when 'in_progress' then 1 when 'escalated' then 2 else 3 end,
+        case when t.status in ('open', 'in_progress', 'escalated') then t.due_date end,
+        coalesce(t.completed_at, t.updated_at) desc, t.due_date, t.id) as ord
+    from tasks t
+    join members m on m.id = t.member_id
+    left join profiles p on p.id = t.assigned_to
+    where t.gym_id = current_gym_id()
+      and (v_role <> 'staff' or t.assigned_to = auth.uid())
+      and (v_role <> 'member' or m.auth_user_id = auth.uid())
+      and (v_status <> 'active' or t.status in ('open', 'in_progress', 'escalated'))
+      and (v_status in ('all', 'active') or t.status::text = v_status)
+      and (v_status <> 'all' or t.status not in ('completed', 'cancelled')
+           or coalesce(t.completed_at, t.updated_at) >= v_closed_since)
+      and (v_member is null or t.member_id = v_member)
+      and (v_assignee is null or t.assigned_to = v_assignee)
+      and (v_type = 'all' or t.task_type::text = v_type)
+    order by ord
+    limit v_limit offset v_offset
+  ) x;
+  return v_rows;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.3.4 Reports paged in the database.
+-- Undated member_register / fee_collection / payment_history /
+-- invoice_register returned the whole history as one JSON document (1.4-6.3 MB
+-- at 5,000 members) and every totals row re-parsed that JSON. New optional
+-- filters `limit` (1-5000) and `offset` page the rows in SQL ordered by a
+-- stable key; totals and `total_rows` always cover the full filtered set.
+-- Without `limit` the full result is returned exactly as before, so exports
+-- (and older app builds) still get every row. Date filters on timestamps also
+-- get a sargable range (a day of margin each side; the IST date test still
+-- decides). The web app shows the first
+-- 500 rows with a "showing N of M" notice and exports in 2,000-row chunks.
+-- ---------------------------------------------------------------------------
+create or replace function report_run_base(p_type text, p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid;
+  v_today date := business_today();
+  v_from date := nullif(p_filters ->> 'from', '')::date;
+  v_to date := nullif(p_filters ->> 'to', '')::date;
+  v_status text := coalesce(p_filters ->> 'status', 'all');
+  v_plan uuid := nullif(p_filters ->> 'plan_id', '')::uuid;
+  v_mode text := coalesce(p_filters ->> 'mode', 'all');
+  v_staff uuid := nullif(p_filters ->> 'staff_id', '')::uuid;
+  v_limit integer := nullif(p_filters ->> 'limit', '')::integer;
+  v_offset integer := greatest(0, coalesce(nullif(p_filters ->> 'offset', '')::integer, 0));
+  v_rows jsonb;
+  v_columns jsonb;
+  v_totals jsonb;
+  v_expiring integer;
+  v_title text;
+  v_count bigint;
+  v_sum bigint;
+  v_n2 bigint;
+  v_n3 bigint;
+begin
+  perform assert_admin();
+  v_gym := current_gym_id();
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_gym;
+  if v_limit is not null then v_limit := least(5000, greatest(1, v_limit)); end if;
+
+  if p_type = 'member_register' then
+    v_title := 'Member register';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','full_name','label','Member','format','text'),
+      jsonb_build_object('key','phone','label','Phone','format','text'),
+      jsonb_build_object('key','email','label','Email','format','text'),
+      jsonb_build_object('key','joined_on','label','Joined','format','date'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','plan_name','label','Current plan','format','text'),
+      jsonb_build_object('key','membership_end','label','Expires','format','date'),
+      jsonb_build_object('key','emergency_contact','label','Emergency contact','format','text')
+    );
+    select count(*) into v_count
+    from members m
+    where m.gym_id = v_gym and m.merged_into_member_id is null
+      and (v_from is null or m.joined_on >= v_from) and (v_to is null or m.joined_on <= v_to)
+      and (v_status = 'all' or derive_member_status(m.id)::text = v_status);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'member_code', q.member_code, 'full_name', q.full_name, 'phone', q.phone, 'email', q.email,
+      'joined_on', q.joined_on, 'status', derive_member_status(q.id),
+      'plan_name', cur.plan_name_snapshot, 'membership_end', cur.end_date,
+      'emergency_contact', q.emergency_contact_name || ' · ' || q.emergency_contact_phone
+    ) order by q.joined_on desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select m.* from members m
+      where m.gym_id = v_gym and m.merged_into_member_id is null
+        and (v_from is null or m.joined_on >= v_from) and (v_to is null or m.joined_on <= v_to)
+        and (v_status = 'all' or derive_member_status(m.id)::text = v_status)
+      order by m.joined_on desc, m.id
+      limit v_limit offset v_offset
+    ) q
+    left join lateral (select * from memberships mm where mm.member_id = q.id and mm.status <> 'cancelled' order by mm.end_date desc limit 1) cur on true;
+    v_totals := jsonb_build_array(jsonb_build_object('label','Members','value', v_count::text));
+
+  elsif p_type in ('active_members', 'expiring_members', 'expired_members') then
+    v_title := case p_type when 'active_members' then 'Active members' when 'expiring_members' then 'Expiring memberships' else 'Expired memberships' end;
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','full_name','label','Member','format','text'),
+      jsonb_build_object('key','phone','label','Phone','format','text'),
+      jsonb_build_object('key','plan_name','label','Plan','format','text'),
+      jsonb_build_object('key','start_date','label','Started','format','date'),
+      jsonb_build_object('key','end_date','label','Expires','format','date'),
+      jsonb_build_object('key','days_remaining','label','Days left','format','text'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','outstanding_minor','label','Outstanding','format','money')
+    );
+    with src as (
+      select m.id as member_id, m.member_code, m.full_name, m.phone, x.id as membership_id, x.plan_name_snapshot,
+        x.start_date, x.end_date, x.eff, coalesce(inv.balance_minor, 0) as outstanding_minor
+      from members m
+      join lateral (
+        select mm.*, effective_membership_status(mm.start_date, mm.end_date, mm.grace_days, v_expiring, mm.freeze_start, mm.freeze_end, mm.status = 'on_hold', mm.status = 'cancelled') as eff
+        from memberships mm where mm.member_id = m.id and mm.status <> 'cancelled' order by mm.end_date desc limit 1
+      ) x on true
+      left join lateral (select * from invoices i where i.membership_id = x.id and i.status = 'finalised' order by i.invoice_date desc limit 1) inv on true
+      where m.gym_id = v_gym and m.merged_into_member_id is null and m.status <> 'cancelled'
+        and (v_plan is null or x.plan_id = v_plan)
+        and case p_type
+          when 'active_members' then x.eff in ('active', 'expiring_soon', 'frozen')
+          when 'expiring_members' then x.eff = 'expiring_soon' or ((x.end_date - v_today) between 0 and v_expiring and x.eff not in ('expired','cancelled'))
+          else x.eff = 'expired'
+        end
+        and (v_from is null or x.end_date >= v_from) and (v_to is null or x.end_date <= v_to)
+    )
+    select (select count(*) from src), (select coalesce(sum(outstanding_minor), 0) from src),
+      (select coalesce(jsonb_agg(jsonb_build_object(
+        'member_code', p.member_code, 'full_name', p.full_name, 'phone', p.phone,
+        'plan_name', p.plan_name_snapshot, 'start_date', p.start_date, 'end_date', p.end_date,
+        'days_remaining', p.end_date - v_today,
+        'status', p.eff, 'outstanding_minor', p.outstanding_minor
+      ) order by p.end_date, p.member_id), '[]'::jsonb)
+       from (select * from src order by end_date, member_id limit v_limit offset v_offset) p)
+    into v_count, v_sum, v_rows;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Memberships','value', v_count::text),
+      jsonb_build_object('label','Outstanding','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'plans' then
+    v_title := 'Membership plans';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','name','label','Plan','format','text'),
+      jsonb_build_object('key','plan_type','label','Type','format','text'),
+      jsonb_build_object('key','duration_months','label','Months','format','text'),
+      jsonb_build_object('key','duration_days','label','Days','format','text'),
+      jsonb_build_object('key','price_minor','label','Price','format','money'),
+      jsonb_build_object('key','tax_rate_bps','label','Tax rate (bps)','format','text'),
+      jsonb_build_object('key','active_members','label','Active members','format','text'),
+      jsonb_build_object('key','is_active','label','Status','format','text')
+    );
+    select count(*) into v_count from membership_plans p where p.gym_id = v_gym;
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'name', p.name, 'plan_type', p.plan_type, 'duration_months', p.duration_months,
+      'duration_days', p.duration_days, 'price_minor', p.price_minor, 'tax_rate_bps', p.tax_rate_bps,
+      'active_members', (select count(*) from memberships m where m.plan_id = p.id and m.status <> 'cancelled'
+        and effective_membership_status(m.start_date, m.end_date, m.grace_days, v_expiring, m.freeze_start, m.freeze_end, m.status = 'on_hold', false) in ('active','expiring_soon','frozen')),
+      'is_active', case when p.is_active then 'Active' else 'Inactive' end
+    ) order by p.price_minor, p.id), '[]'::jsonb) into v_rows
+    from (select * from membership_plans p where p.gym_id = v_gym order by p.price_minor, p.id limit v_limit offset v_offset) p;
+    v_totals := jsonb_build_array(jsonb_build_object('label','Plans','value', v_count::text));
+
+  elsif p_type = 'fee_collection' then
+    v_title := 'Fee collection';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','received_on','label','Received','format','datetime'),
+      jsonb_build_object('key','receipt_no','label','Receipt','format','text'),
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','plan_name','label','Plan','format','text'),
+      jsonb_build_object('key','mode','label','Mode','format','text'),
+      jsonb_build_object('key','reference','label','Reference','format','text'),
+      jsonb_build_object('key','amount_minor','label','Amount','format','money'),
+      jsonb_build_object('key','recorded_by','label','Recorded by','format','text')
+    );
+    -- membership join kept: a payment without its membership row was never listed
+    select count(*), coalesce(sum(p.amount_minor), 0) into v_count, v_sum
+    from payments p
+    join members m on m.id = p.member_id
+    join memberships ms on ms.id = p.membership_id
+    where p.gym_id = v_gym and p.status = 'paid'
+      and (v_from is null or (p.received_at >= (v_from - 1)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (p.received_at < (v_to + 2)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date <= v_to));
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'received_on', q.received_at, 'receipt_no', q.receipt_no, 'member_code', q.member_code,
+      'member_name', q.full_name, 'plan_name', q.plan_name_snapshot, 'mode', q.mode,
+      'reference', q.reference, 'amount_minor', q.amount_minor, 'recorded_by', pr.display_name
+    ) order by q.received_at desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select p.id, p.received_at, p.receipt_no, p.mode, p.reference, p.amount_minor, p.recorded_by,
+        m.member_code, m.full_name, ms.plan_name_snapshot
+      from payments p
+      join members m on m.id = p.member_id
+      join memberships ms on ms.id = p.membership_id
+      where p.gym_id = v_gym and p.status = 'paid'
+        and (v_from is null or (p.received_at >= (v_from - 1)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date >= v_from))
+        and (v_to is null or (p.received_at < (v_to + 2)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date <= v_to))
+      order by p.received_at desc, p.id
+      limit v_limit offset v_offset
+    ) q
+    left join profiles pr on pr.id = q.recorded_by;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Payments','value', v_count::text),
+      jsonb_build_object('label','Collected','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'outstanding_fees' then
+    v_title := 'Outstanding fees';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','invoice_no','label','Invoice','format','text'),
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','phone','label','Phone','format','text'),
+      jsonb_build_object('key','plan_name','label','Plan','format','text'),
+      jsonb_build_object('key','due_date','label','Due','format','date'),
+      jsonb_build_object('key','total_minor','label','Invoiced','format','money'),
+      jsonb_build_object('key','paid_minor','label','Paid','format','money'),
+      jsonb_build_object('key','balance_minor','label','Balance','format','money'),
+      jsonb_build_object('key','days_overdue','label','Days overdue','format','text')
+    );
+    select count(*), coalesce(sum(i.balance_minor), 0) into v_count, v_sum
+    from invoices i join members m on m.id = i.member_id
+    where i.gym_id = v_gym and i.status = 'finalised' and i.balance_minor > 0
+      and (v_from is null or i.due_date >= v_from) and (v_to is null or i.due_date <= v_to);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'invoice_no', q.invoice_no, 'member_code', q.member_code, 'member_name', q.member_name_snapshot,
+      'phone', q.member_phone_snapshot, 'plan_name', q.plan_name_snapshot, 'due_date', q.due_date,
+      'total_minor', q.total_minor, 'paid_minor', q.amount_paid_minor, 'balance_minor', q.balance_minor,
+      'days_overdue', greatest(0, v_today - q.due_date)
+    ) order by q.due_date, q.id), '[]'::jsonb) into v_rows
+    from (
+      select i.*, m.member_code from invoices i join members m on m.id = i.member_id
+      where i.gym_id = v_gym and i.status = 'finalised' and i.balance_minor > 0
+        and (v_from is null or i.due_date >= v_from) and (v_to is null or i.due_date <= v_to)
+      order by i.due_date, i.id
+      limit v_limit offset v_offset
+    ) q;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Unpaid invoices','value', v_count::text),
+      jsonb_build_object('label','Outstanding','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'payment_history' then
+    v_title := 'Payment history';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','received_on','label','Received','format','datetime'),
+      jsonb_build_object('key','receipt_no','label','Receipt','format','text'),
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','amount_minor','label','Amount','format','money'),
+      jsonb_build_object('key','mode','label','Mode','format','text'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','reference','label','Reference','format','text'),
+      jsonb_build_object('key','reversed_at','label','Reversed','format','datetime'),
+      jsonb_build_object('key','reversal_reason','label','Reversal reason','format','text')
+    );
+    select count(*), coalesce(sum(p.amount_minor) filter (where p.status = 'paid'), 0) into v_count, v_sum
+    from payments p join members m on m.id = p.member_id
+    where p.gym_id = v_gym
+      and (v_from is null or (p.received_at >= (v_from - 1)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (p.received_at < (v_to + 2)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date <= v_to))
+      and (v_mode = 'all' or p.mode::text = v_mode);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'received_on', q.received_at, 'receipt_no', q.receipt_no, 'member_code', q.member_code,
+      'member_name', q.full_name, 'amount_minor', q.amount_minor, 'mode', q.mode, 'status', q.status,
+      'reference', q.reference, 'reversed_at', q.reversed_at, 'reversal_reason', q.reversal_reason
+    ) order by q.received_at desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select p.*, m.member_code, m.full_name from payments p join members m on m.id = p.member_id
+      where p.gym_id = v_gym
+        and (v_from is null or (p.received_at >= (v_from - 1)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date >= v_from))
+        and (v_to is null or (p.received_at < (v_to + 2)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date <= v_to))
+        and (v_mode = 'all' or p.mode::text = v_mode)
+      order by p.received_at desc, p.id
+      limit v_limit offset v_offset
+    ) q;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Payments','value', v_count::text),
+      jsonb_build_object('label','Net collected','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'invoice_register' then
+    v_title := 'Invoice register';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','invoice_no','label','Invoice','format','text'),
+      jsonb_build_object('key','invoice_date','label','Date','format','date'),
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','plan_name','label','Plan','format','text'),
+      jsonb_build_object('key','service_period','label','Service period','format','text'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','total_minor','label','Total','format','money'),
+      jsonb_build_object('key','paid_minor','label','Paid','format','money'),
+      jsonb_build_object('key','balance_minor','label','Balance','format','money')
+    );
+    select count(*), coalesce(sum(i.total_minor) filter (where i.status <> 'cancelled'), 0) into v_count, v_sum
+    from invoices i join members m on m.id = i.member_id
+    where i.gym_id = v_gym
+      and (v_from is null or i.invoice_date >= v_from) and (v_to is null or i.invoice_date <= v_to)
+      and (v_status = 'all' or i.status::text = v_status);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'invoice_no', q.invoice_no, 'invoice_date', q.invoice_date, 'member_code', q.member_code,
+      'member_name', q.member_name_snapshot, 'plan_name', q.plan_name_snapshot,
+      'service_period', to_char(q.service_period_start, 'DD Mon YYYY') || ' – ' || to_char(q.service_period_end, 'DD Mon YYYY'),
+      'status', q.status, 'total_minor', q.total_minor, 'paid_minor', q.amount_paid_minor, 'balance_minor', q.balance_minor
+    ) order by q.invoice_date desc, q.invoice_no desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select i.*, m.member_code from invoices i join members m on m.id = i.member_id
+      where i.gym_id = v_gym
+        and (v_from is null or i.invoice_date >= v_from) and (v_to is null or i.invoice_date <= v_to)
+        and (v_status = 'all' or i.status::text = v_status)
+      order by i.invoice_date desc, i.invoice_no desc, i.id
+      limit v_limit offset v_offset
+    ) q;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Invoices','value', v_count::text),
+      jsonb_build_object('label','Finalised value','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'refunds_adjustments' then
+    -- report_run answers this type itself; kept for direct callers of the base
+    v_title := 'Refunds & adjustments';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','receipt_no','label','Receipt','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','amount_minor','label','Amount','format','money'),
+      jsonb_build_object('key','received_on','label','Originally received','format','datetime'),
+      jsonb_build_object('key','reversed_at','label','Reversed','format','datetime'),
+      jsonb_build_object('key','reason','label','Reason','format','text'),
+      jsonb_build_object('key','recorded_by','label','Recorded by','format','text')
+    );
+    select count(*), coalesce(sum(p.amount_minor), 0) into v_count, v_sum
+    from payments p join members m on m.id = p.member_id
+    where p.gym_id = v_gym and p.status = 'reversed'
+      and (v_from is null or (p.reversed_at >= (v_from - 1)::timestamptz and (p.reversed_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (p.reversed_at < (v_to + 2)::timestamptz and (p.reversed_at at time zone 'Asia/Kolkata')::date <= v_to));
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'receipt_no', q.receipt_no, 'member_name', q.full_name, 'amount_minor', q.amount_minor,
+      'received_on', q.received_at, 'reversed_at', q.reversed_at, 'reason', q.reversal_reason,
+      'recorded_by', pr.display_name
+    ) order by q.reversed_at desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select p.*, m.full_name from payments p join members m on m.id = p.member_id
+      where p.gym_id = v_gym and p.status = 'reversed'
+        and (v_from is null or (p.reversed_at >= (v_from - 1)::timestamptz and (p.reversed_at at time zone 'Asia/Kolkata')::date >= v_from))
+        and (v_to is null or (p.reversed_at < (v_to + 2)::timestamptz and (p.reversed_at at time zone 'Asia/Kolkata')::date <= v_to))
+      order by p.reversed_at desc, p.id
+      limit v_limit offset v_offset
+    ) q
+    left join profiles pr on pr.id = q.recorded_by;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Reversals','value', v_count::text),
+      jsonb_build_object('label','Value reversed','value', to_char(v_sum / 100.0, 'FM999999990.00'))
+    );
+
+  elsif p_type = 'staff_attendance' then
+    v_title := 'Staff attendance';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','attendance_date','label','Date','format','date'),
+      jsonb_build_object('key','staff_code','label','Staff code','format','text'),
+      jsonb_build_object('key','staff_name','label','Staff','format','text'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','check_in_at','label','Check in','format','datetime'),
+      jsonb_build_object('key','check_out_at','label','Check out','format','datetime'),
+      jsonb_build_object('key','worked_minutes','label','Minutes','format','text'),
+      jsonb_build_object('key','corrected','label','Corrected','format','text'),
+      jsonb_build_object('key','note','label','Correction note','format','text')
+    );
+    select count(*), count(*) filter (where a.status in ('present','late','half_day')) into v_count, v_n2
+    from attendance_records a join staff_profiles s on s.id = a.staff_id
+    where a.gym_id = v_gym
+      and (v_from is null or a.attendance_date >= v_from) and (v_to is null or a.attendance_date <= v_to)
+      and (v_staff is null or a.staff_id = v_staff);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'attendance_date', q.attendance_date, 'staff_code', q.staff_code, 'staff_name', q.full_name,
+      'status', q.status, 'check_in_at', q.check_in_at, 'check_out_at', q.check_out_at,
+      'worked_minutes', q.worked_minutes, 'corrected', case when q.is_corrected then 'Yes' else 'No' end,
+      'note', q.correction_note
+    ) order by q.attendance_date desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select a.*, s.staff_code, s.full_name from attendance_records a join staff_profiles s on s.id = a.staff_id
+      where a.gym_id = v_gym
+        and (v_from is null or a.attendance_date >= v_from) and (v_to is null or a.attendance_date <= v_to)
+        and (v_staff is null or a.staff_id = v_staff)
+      order by a.attendance_date desc, a.id
+      limit v_limit offset v_offset
+    ) q;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Records','value', v_count::text),
+      jsonb_build_object('label','Present records','value', v_n2::text)
+    );
+
+  elsif p_type = 'notification_history' then
+    v_title := 'Notification history';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','scheduled_at','label','Scheduled','format','datetime'),
+      jsonb_build_object('key','member_code','label','Member code','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','channel','label','Channel','format','text'),
+      jsonb_build_object('key','category','label','Message','format','text'),
+      jsonb_build_object('key','status','label','Status','format','status'),
+      jsonb_build_object('key','attempts','label','Attempts','format','text'),
+      jsonb_build_object('key','sent_at','label','Sent','format','datetime'),
+      jsonb_build_object('key','error','label','Last error','format','text')
+    );
+    select count(*), count(*) filter (where o.status::text in ('sent','delivered')), count(*) filter (where o.status::text = 'failed')
+      into v_count, v_n2, v_n3
+    from notification_outbox o join members m on m.id = o.member_id
+    where o.gym_id = v_gym
+      and (v_from is null or (o.scheduled_at >= (v_from - 1)::timestamptz and (o.scheduled_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (o.scheduled_at < (v_to + 2)::timestamptz and (o.scheduled_at at time zone 'Asia/Kolkata')::date <= v_to))
+      and (v_status = 'all' or o.status::text = v_status);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'scheduled_at', q.scheduled_at, 'member_code', q.member_code, 'member_name', q.full_name,
+      'channel', q.channel, 'category', q.category, 'status', q.status, 'attempts', q.attempts,
+      'sent_at', q.sent_at, 'error', q.last_error
+    ) order by q.scheduled_at desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select o.id, o.scheduled_at, o.channel, o.category, o.status, o.attempts, o.sent_at, o.last_error,
+        m.member_code, m.full_name
+      from notification_outbox o join members m on m.id = o.member_id
+      where o.gym_id = v_gym
+        and (v_from is null or (o.scheduled_at >= (v_from - 1)::timestamptz and (o.scheduled_at at time zone 'Asia/Kolkata')::date >= v_from))
+        and (v_to is null or (o.scheduled_at < (v_to + 2)::timestamptz and (o.scheduled_at at time zone 'Asia/Kolkata')::date <= v_to))
+        and (v_status = 'all' or o.status::text = v_status)
+      order by o.scheduled_at desc, o.id
+      limit v_limit offset v_offset
+    ) q;
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Messages','value', v_count::text),
+      jsonb_build_object('label','Delivered','value', v_n2::text),
+      jsonb_build_object('label','Failed','value', v_n3::text)
+    );
+
+  elsif p_type = 'audit_logs' then
+    v_title := 'Audit log';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','created_at','label','Timestamp','format','datetime'),
+      jsonb_build_object('key','actor','label','Actor','format','text'),
+      jsonb_build_object('key','role','label','Role','format','text'),
+      jsonb_build_object('key','action','label','Action','format','text'),
+      jsonb_build_object('key','entity_type','label','Entity','format','text'),
+      jsonb_build_object('key','entity_id','label','Entity ID','format','text'),
+      jsonb_build_object('key','reason','label','Reason','format','text'),
+      jsonb_build_object('key','context','label','Context','format','text')
+    );
+    select count(*) into v_count
+    from audit_logs a
+    where a.gym_id = v_gym
+      and (v_from is null or (a.created_at >= (v_from - 1)::timestamptz and (a.created_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (a.created_at < (v_to + 2)::timestamptz and (a.created_at at time zone 'Asia/Kolkata')::date <= v_to))
+      and (v_status = 'all' or a.action = v_status);
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'created_at', q.created_at, 'actor', coalesce(pr.display_name, q.actor_id::text),
+      'role', q.actor_role, 'action', q.action, 'entity_type', q.entity_type,
+      'entity_id', q.entity_id, 'reason', q.reason, 'context', q.context
+    ) order by q.created_at desc, q.id), '[]'::jsonb) into v_rows
+    from (
+      select a.* from audit_logs a
+      where a.gym_id = v_gym
+        and (v_from is null or (a.created_at >= (v_from - 1)::timestamptz and (a.created_at at time zone 'Asia/Kolkata')::date >= v_from))
+        and (v_to is null or (a.created_at < (v_to + 2)::timestamptz and (a.created_at at time zone 'Asia/Kolkata')::date <= v_to))
+        and (v_status = 'all' or a.action = v_status)
+      order by a.created_at desc, a.id
+      limit v_limit offset v_offset
+    ) q
+    left join profiles pr on pr.id = q.actor_id;
+    v_totals := jsonb_build_array(jsonb_build_object('label','Entries','value', v_count::text));
+
+  else
+    perform app_error('VALIDATION', 'Unknown report type.');
+  end if;
+
+  return jsonb_build_object(
+    'title', v_title,
+    'columns', v_columns,
+    'rows', coalesce(v_rows, '[]'::jsonb),
+    'totals', coalesce(v_totals, '[]'::jsonb),
+    'generated_at', now(),
+    'total_rows', v_count,
+    'offset', v_offset,
+    'limit', v_limit
+  );
+end;
+$$;
+
+-- report_run: same as 10.5.5 plus limit/offset (also for the two report types
+-- it answers itself) and total_rows on every result.
+create or replace function report_run(p_type text, p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid;
+  v_from date := nullif(p_filters ->> 'from', '')::date;
+  v_to date := nullif(p_filters ->> 'to', '')::date;
+  v_rows jsonb;
+  v_columns jsonb;
+  v_totals jsonb;
+  v_title text;
+  v_note text;
+  v_result jsonb;
+  v_month text;
+  v_month_start date;
+  v_limit integer := nullif(p_filters ->> 'limit', '')::integer;
+  v_offset integer := greatest(0, coalesce(nullif(p_filters ->> 'offset', '')::integer, 0));
+  v_total_rows integer;
+begin
+  if v_limit is not null then v_limit := least(5000, greatest(1, v_limit)); end if;
+  perform assert_admin();
+  v_gym := current_gym_id();
+  if p_type = 'staff_attendance' and v_from is null and v_to is null then
+    -- The Reports screen sends month=YYYY-MM for this report; the base report only read from/to.
+    v_month := nullif(p_filters ->> 'month', '');
+    if v_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' then
+      v_month_start := to_date(v_month || '-01', 'YYYY-MM-DD');
+      p_filters := coalesce(p_filters, '{}'::jsonb) || jsonb_build_object(
+        'from', v_month_start, 'to', (v_month_start + interval '1 month' - interval '1 day')::date);
+    end if;
+  elsif p_type in ('audit_logs', 'notification_history') and v_from is null and v_to is null then
+    -- These tables grow without bound; an undated run returned every row ever written.
+    p_filters := coalesce(p_filters, '{}'::jsonb) || jsonb_build_object('from', business_today() - 29, 'to', business_today());
+    v_note := 'Last 30 days (choose dates for older records)';
+  end if;
+  if p_type = 'refunds_adjustments' then
+    v_title := 'Refunds & adjustments';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','document_no','label','Document','format','text'),
+      jsonb_build_object('key','kind','label','Type','format','text'),
+      jsonb_build_object('key','invoice_no','label','Invoice','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','amount_minor','label','Amount','format','money'),
+      jsonb_build_object('key','occurred_at','label','Date','format','datetime'),
+      jsonb_build_object('key','reason','label','Reason','format','text'),
+      jsonb_build_object('key','actor','label','By','format','text')
+    );
+    with combined as (
+      select coalesce(a.adjustment_no, i.invoice_no || ' (cancelled)') as document_no,
+        case a.adjustment_type when 'credit_note' then 'Credit note' when 'debit_note' then 'Debit note' else 'Cancellation' end as kind,
+        i.invoice_no, m.full_name as member_name, a.amount_minor, a.created_at as occurred_at, a.reason,
+        pr.display_name as actor,
+        case a.adjustment_type when 'debit_note' then 0 else a.amount_minor end as reduces_minor
+      from invoice_adjustments a join invoices i on i.id = a.invoice_id join members m on m.id = i.member_id
+      left join profiles pr on pr.id = coalesce(a.created_by, a.approved_by)
+      where a.gym_id = v_gym
+      union all
+      select p.receipt_no, 'Payment reversal', i.invoice_no, m.full_name, p.amount_minor, p.reversed_at, p.reversal_reason,
+        pr.display_name, p.amount_minor
+      from payments p join invoices i on i.id = p.invoice_id join members m on m.id = p.member_id
+      left join audit_logs al on al.entity_id = p.id and al.action = 'payment.reversed'
+      left join profiles pr on pr.id = al.actor_id
+      where p.gym_id = v_gym and p.status = 'reversed'
+    )
+    select coalesce(jsonb_agg(to_jsonb(c) - 'reduces_minor' order by c.occurred_at desc), '[]'::jsonb),
+           jsonb_build_array(
+             jsonb_build_object('label','Entries','value', count(*)::text),
+             jsonb_build_object('label','Value credited / reversed','value', to_char(coalesce(sum(c.reduces_minor), 0) / 100.0, 'FM999999990.00'))
+           )
+      into v_rows, v_totals
+    from combined c
+    where (v_from is null or (c.occurred_at at time zone 'Asia/Kolkata')::date >= v_from)
+      and (v_to is null or (c.occurred_at at time zone 'Asia/Kolkata')::date <= v_to);
+  elsif p_type = 'payment_disputes' then
+    v_title := 'Payment disputes';
+    v_columns := jsonb_build_array(
+      jsonb_build_object('key','receipt_no','label','Receipt','format','text'),
+      jsonb_build_object('key','member_name','label','Member','format','text'),
+      jsonb_build_object('key','amount_minor','label','Amount','format','money'),
+      jsonb_build_object('key','flagged_at','label','Flagged','format','datetime'),
+      jsonb_build_object('key','reason','label','Reason','format','text'),
+      jsonb_build_object('key','dispute_status','label','Status','format','status'),
+      jsonb_build_object('key','resolved_at','label','Resolved','format','datetime'),
+      jsonb_build_object('key','resolution_note','label','Resolution','format','text')
+    );
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'receipt_no', p.receipt_no, 'member_name', m.full_name, 'amount_minor', p.amount_minor,
+      'flagged_at', p.dispute_flagged_at, 'reason', p.dispute_reason,
+      'dispute_status', coalesce(p.dispute_status, 'open'), 'resolved_at', p.dispute_resolved_at,
+      'resolution_note', p.dispute_resolution_note
+    ) order by coalesce(p.dispute_flagged_at, p.received_at) desc), '[]'::jsonb) into v_rows
+    from payments p join members m on m.id = p.member_id
+    where p.gym_id = v_gym and (p.dispute_status is not null or p.status = 'disputed')
+      and (v_from is null or (coalesce(p.dispute_flagged_at, p.received_at) at time zone 'Asia/Kolkata')::date >= v_from)
+      and (v_to is null or (coalesce(p.dispute_flagged_at, p.received_at) at time zone 'Asia/Kolkata')::date <= v_to);
+    v_totals := jsonb_build_array(
+      jsonb_build_object('label','Disputes','value', jsonb_array_length(v_rows)::text),
+      jsonb_build_object('label','Open','value', (select count(*) from jsonb_array_elements(v_rows) r where r ->> 'dispute_status' = 'open')::text)
+    );
+  else
+    v_result := report_run_base(p_type, p_filters);
+    if v_note is not null then
+      v_result := jsonb_set(v_result, '{totals}', coalesce(v_result -> 'totals', '[]'::jsonb)
+        || jsonb_build_array(jsonb_build_object('label', 'Period', 'value', v_note)));
+    end if;
+    return v_result;
+  end if;
+  v_rows := coalesce(v_rows, '[]'::jsonb);
+  v_total_rows := jsonb_array_length(v_rows);
+  if v_limit is not null or v_offset > 0 then
+    select coalesce(jsonb_agg(e order by n), '[]'::jsonb) into v_rows
+    from jsonb_array_elements(v_rows) with ordinality r(e, n)
+    where n > v_offset and (v_limit is null or n <= v_offset + v_limit);
+  end if;
+  return jsonb_build_object('title', v_title, 'columns', v_columns, 'rows', v_rows,
+    'totals', coalesce(v_totals, '[]'::jsonb), 'generated_at', now(),
+    'total_rows', v_total_rows, 'offset', v_offset, 'limit', v_limit);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.3.5 dashboard_data_base: same output; effective membership status is
+-- computed once per membership (was four passes), the six-month trend reads
+-- each table once over the last ~200 days, and "collected this month" gets a
+-- sargable lower bound on received_at.
+-- ---------------------------------------------------------------------------
+create or replace function dashboard_data_base()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid;
+  v_today date := business_today();
+  v_month date := date_trunc('month', v_today)::date;
+  v_expiring integer;
+  v_totals jsonb;
+  v_trend jsonb;
+  v_buckets jsonb;
+  v_overdue jsonb;
+  v_registrations jsonb;
+  v_payments jsonb;
+  v_failed jsonb;
+  v_tasks jsonb;
+  v_exceptions jsonb;
+  v_expiring_count bigint;
+  v_expired_count bigint;
+  v_fees_due bigint;
+begin
+  perform assert_admin();
+  v_gym := current_gym_id();
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_gym;
+
+  -- effective status once per membership (was four full passes)
+  with ms as (
+    select m.id, m.status, m.end_date,
+      effective_membership_status(m.start_date, m.end_date, m.grace_days, v_expiring, m.freeze_start, m.freeze_end, m.status = 'on_hold', false) as eff
+    from memberships m where m.gym_id = v_gym
+  ), live as (
+    select * from ms where status <> 'cancelled'
+  )
+  select
+    (select count(*) from live where eff = 'expiring_soon'),
+    (select count(*) from live where eff = 'expired'),
+    (select coalesce(sum(i.balance_minor), 0) from invoices i join ms on ms.id = i.membership_id
+      where i.gym_id = v_gym and i.status = 'finalised' and ms.eff in ('active', 'expiring_soon')),
+    (select jsonb_build_array(
+      jsonb_build_object('bucket', 'Expired', 'count', count(*) filter (where eff = 'expired')),
+      jsonb_build_object('bucket', '0–7 days', 'count', count(*) filter (where eff <> 'expired' and (end_date - v_today) between 0 and 7)),
+      jsonb_build_object('bucket', '8–30 days', 'count', count(*) filter (where eff <> 'expired' and (end_date - v_today) between 8 and 30)),
+      jsonb_build_object('bucket', '31–90 days', 'count', count(*) filter (where eff <> 'expired' and (end_date - v_today) between 31 and 90)),
+      jsonb_build_object('bucket', '90+ days', 'count', count(*) filter (where eff <> 'expired' and (end_date - v_today) > 90))
+    ) from live)
+  into v_expiring_count, v_expired_count, v_fees_due, v_buckets;
+
+  select jsonb_build_object(
+    'total_members', (select count(*) from members where gym_id = v_gym and merged_into_member_id is null and status <> 'cancelled'),
+    'active_members', (select count(*) from members where gym_id = v_gym and merged_into_member_id is null and status in ('active', 'expiring_soon')),
+    'expiring_memberships', v_expiring_count,
+    'expired_memberships', v_expired_count,
+    'fees_due_minor', v_fees_due,
+    'outstanding_minor', (select coalesce(sum(balance_minor), 0) from invoices where gym_id = v_gym and status = 'finalised'),
+    'collected_this_month_minor', (
+      select coalesce(sum(amount_minor), 0) from payments
+      where gym_id = v_gym and status = 'paid'
+        and received_at >= (v_month - 2)::timestamptz
+        and (received_at at time zone 'Asia/Kolkata')::date >= v_month
+    ),
+    'new_registrations_this_month', (
+      select count(*) from members where gym_id = v_gym and merged_into_member_id is null and joined_on >= v_month
+    ),
+    'staff_present_today', (
+      select count(*) from attendance_records where gym_id = v_gym and attendance_date = v_today
+        and check_in_at is not null and status in ('present', 'late', 'half_day')
+    ),
+    'staff_total', (select count(*) from staff_profiles where gym_id = v_gym and employment_status = 'active')
+  ) into v_totals;
+
+  -- one range scan per table (was 18 full scans: three correlated sums per month)
+  with months as (
+    select generate_series(date_trunc('month', v_today) - interval '5 months', date_trunc('month', v_today), interval '1 month') as month
+  ), paid as (
+    select date_trunc('month', (p.received_at at time zone 'Asia/Kolkata')) as month, sum(p.amount_minor) as s
+    from payments p
+    where p.gym_id = v_gym and p.status = 'paid' and p.received_at >= (v_today - 200)::timestamptz
+    group by 1
+  ), billed as (
+    select date_trunc('month', i.invoice_date) as month, sum(i.total_minor) as s
+    from invoices i
+    where i.gym_id = v_gym and i.status <> 'cancelled' and i.invoice_date >= v_today - 200
+    group by 1
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'month', to_char(m.month, 'YYYY-MM'),
+    'label', to_char(m.month, 'Mon YYYY'),
+    'collected_minor', coalesce(pd.s, 0),
+    'outstanding_minor', greatest(0, coalesce(bl.s, 0) - coalesce(pd.s, 0))
+  ) order by m.month), '[]'::jsonb) into v_trend
+  from months m
+  left join paid pd on pd.month = m.month
+  left join billed bl on bl.month = m.month;
+
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'member_id', i.member_id,
+    'member_code', m.member_code,
+    'member_name', i.member_name_snapshot,
+    'phone', i.member_phone_snapshot,
+    'plan_name', i.plan_name_snapshot,
+    'end_date', i.service_period_end,
+    'outstanding_minor', i.balance_minor,
+    'days_overdue', greatest(0, v_today - i.due_date)
+  ) order by i.due_date), '[]'::jsonb) into v_overdue
+  from (
+    select * from invoices where gym_id = v_gym and status = 'finalised' and balance_minor > 0 and due_date < v_today
+    order by due_date limit 8
+  ) i join members m on m.id = i.member_id;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', m.id, 'member_code', m.member_code, 'full_name', m.full_name, 'phone', m.phone,
+    'email', m.email, 'status', derive_member_status(m.id), 'joined_on', m.joined_on,
+    'plan_name', (select plan_name_snapshot from memberships where member_id = m.id and status <> 'cancelled' order by end_date desc limit 1),
+    'membership_status', (select effective_membership_status(start_date, end_date, grace_days, v_expiring, freeze_start, freeze_end, status = 'on_hold', status = 'cancelled') from memberships where member_id = m.id and status <> 'cancelled' order by end_date desc limit 1),
+    'membership_end_date', (select end_date from memberships where member_id = m.id and status <> 'cancelled' order by end_date desc limit 1),
+    'outstanding_minor', member_outstanding(m.id),
+    'days_remaining', (select end_date - v_today from memberships where member_id = m.id and status <> 'cancelled' order by end_date desc limit 1),
+    'auth_linked', m.auth_user_id is not null
+  ) order by m.joined_on desc), '[]'::jsonb) into v_registrations
+  from (select * from members where gym_id = v_gym and merged_into_member_id is null order by joined_on desc limit 5) m;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', p.id, 'gym_id', p.gym_id, 'member_id', p.member_id, 'membership_id', p.membership_id,
+    'invoice_id', p.invoice_id, 'receipt_no', p.receipt_no, 'amount_minor', p.amount_minor,
+    'mode', p.mode, 'reference', p.reference, 'status', p.status, 'received_at', p.received_at,
+    'notes', p.notes, 'recorded_by', p.recorded_by, 'reversed_at', p.reversed_at,
+    'reversal_reason', p.reversal_reason, 'created_at', p.created_at,
+    'member_name', m.full_name, 'member_code', m.member_code
+  ) order by p.received_at desc), '[]'::jsonb) into v_payments
+  from (select * from payments where gym_id = v_gym and status = 'paid' order by received_at desc limit 5) p
+  join members m on m.id = p.member_id;
+
+  select coalesce(jsonb_agg(to_jsonb(o) order by o.scheduled_at desc), '[]'::jsonb) into v_failed
+  from (select * from notification_outbox where gym_id = v_gym and status = 'failed' order by scheduled_at desc limit 5) o;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', t.id, 'gym_id', t.gym_id, 'member_id', t.member_id, 'member_name', m.full_name,
+    'member_code', m.member_code, 'membership_id', t.membership_id, 'assigned_to', t.assigned_to,
+    'assignee_name', pr.display_name, 'task_type', t.task_type, 'title', t.title,
+    'description', t.description, 'due_date', t.due_date, 'status', t.status,
+    'priority', t.priority, 'created_at', t.created_at, 'completed_at', t.completed_at
+  ) order by t.due_date), '[]'::jsonb) into v_tasks
+  from (select * from tasks where gym_id = v_gym and status in ('open', 'in_progress') order by due_date limit 6) t
+  join members m on m.id = t.member_id
+  left join profiles pr on pr.id = t.assigned_to;
+
+  select coalesce(jsonb_agg(to_jsonb(a) order by a.attendance_date desc), '[]'::jsonb) into v_exceptions
+  from (
+    select * from attendance_records
+    where gym_id = v_gym and ((check_in_at is not null and check_out_at is null and attendance_date < v_today) or is_corrected)
+    order by attendance_date desc limit 6
+  ) a;
+
+  return jsonb_build_object(
+    'totals', v_totals,
+    'collection_trend', v_trend,
+    'expiry_breakdown', v_buckets,
+    'overdue_members', v_overdue,
+    'recent_registrations', v_registrations,
+    'recent_payments', v_payments,
+    'failed_notifications', v_failed,
+    'pending_follow_ups', v_tasks,
+    'attendance_exceptions', v_exceptions
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.3.6 attendance_history: bounded when called without dates
+-- ---------------------------------------------------------------------------
+create or replace function attendance_history(p_staff_id uuid default null, p_from date default null, p_to date default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role;
+  v_staff staff_profiles;
+  v_rows jsonb;
+begin
+  v_role := current_role_name();  -- status-aware (REQUESTS SEC-1)
+  if v_role = 'staff' then
+    select * into v_staff from current_staff_profile();
+    if p_staff_id is not null and p_staff_id <> v_staff.id then perform app_error('FORBIDDEN', 'You can only view your own attendance.'); end if;
+    p_staff_id := v_staff.id;
+  elsif v_role <> 'admin' then
+    perform app_error('FORBIDDEN', 'Attendance is not available to this account.');
+  end if;
+  -- Undated calls returned every record ever (7 MB for 20 staff over two years).
+  -- The app always sends a window; an undated call now gets the last 62 days.
+  if p_from is null and p_to is null then
+    p_from := business_today() - 61;
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(a) order by a.attendance_date desc), '[]'::jsonb) into v_rows
+  from attendance_records a
+  where a.gym_id = current_gym_id()
+    and (p_staff_id is null or a.staff_id = p_staff_id)
+    and (p_from is null or a.attendance_date >= p_from)
+    and (p_to is null or a.attendance_date <= p_to);
+  return v_rows;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.3.7 payments_list / invoices_list: same filters, order, rows and totals.
+-- The filtered set is kept narrow (ids, sort keys, amounts) for the count and
+-- totals; only the requested page is joined back and turned into JSON. The
+-- wide row_number() pass over every payment/invoice was ~130 ms at 5,000
+-- members on each open of the Payments / Invoices screens.
+-- ---------------------------------------------------------------------------
+create or replace function payments_list(p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_search text := lower(trim(coalesce(p_filters ->> 'search', '')));
+  v_mode text := coalesce(nullif(p_filters ->> 'mode', ''), 'all');
+  v_status text := coalesce(nullif(p_filters ->> 'status', ''), 'all');
+  v_review text := coalesce(nullif(p_filters ->> 'review_status', ''), 'all');
+  v_from date := nullif(p_filters ->> 'from', '')::date;
+  v_to date := nullif(p_filters ->> 'to', '')::date;
+  v_member uuid := nullif(p_filters ->> 'member_id', '')::uuid;
+  v_page integer := greatest(1, coalesce((p_filters ->> 'page')::integer, 1));
+  v_page_size integer := least(100, greatest(1, coalesce((p_filters ->> 'page_size')::integer, 20)));
+  v_rows jsonb;
+  v_total integer;
+  v_totals jsonb;
+begin
+  perform assert_admin();
+  with base as materialized (
+    select p.id, p.received_at, p.amount_minor, p.status, p.dispute_status, p.mode
+    from payments p
+    join members mem on mem.id = p.member_id
+    join memberships ms on ms.id = p.membership_id
+    join invoices i on i.id = p.invoice_id
+    where p.gym_id = current_gym_id()
+      and (v_mode = 'all' or p.mode::text = v_mode)
+      and (v_status = 'all' or p.status::text = v_status or (v_status = 'disputed' and p.dispute_status = 'open'))
+      and (v_review = 'all'
+           or (v_review = 'under_review' and (p.dispute_status = 'open' or p.status = 'disputed'))
+           or (v_review = 'clear' and coalesce(p.dispute_status, '') <> 'open' and p.status <> 'disputed'))
+      and (v_member is null or p.member_id = v_member)
+      and (v_from is null or (p.received_at >= (v_from - 1)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date >= v_from))
+      and (v_to is null or (p.received_at < (v_to + 2)::timestamptz and (p.received_at at time zone 'Asia/Kolkata')::date <= v_to))
+      and (v_search = '' or lower(mem.full_name) like '%' || v_search || '%'
+           or lower(mem.member_code) like '%' || v_search || '%'
+           or lower(coalesce(p.receipt_no, '')) like '%' || v_search || '%'
+           or lower(coalesce(p.reference, '')) like '%' || v_search || '%')
+  )
+  select
+    (select count(*)::integer from base),
+    (select jsonb_build_object(
+      'count', count(*)::integer,
+      'sum_minor', coalesce(sum(amount_minor), 0)::bigint,
+      'paid_minor', coalesce(sum(amount_minor) filter (where status = 'paid'), 0)::bigint,
+      'reversed_minor', coalesce(sum(amount_minor) filter (where status = 'reversed'), 0)::bigint,
+      'under_review_count', (count(*) filter (where dispute_status = 'open' or status = 'disputed'))::integer,
+      'by_mode', coalesce((select jsonb_object_agg(mode, s) from (
+        select mode::text as mode, sum(amount_minor)::bigint as s from base b2 where b2.status = 'paid' group by mode) bm), '{}'::jsonb)
+    ) from base),
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'id', p.id, 'gym_id', p.gym_id, 'member_id', p.member_id, 'membership_id', p.membership_id,
+      'invoice_id', p.invoice_id, 'invoice_no', i.invoice_no, 'receipt_no', p.receipt_no, 'amount_minor', p.amount_minor,
+      'mode', p.mode, 'reference', p.reference, 'status', p.status, 'received_at', p.received_at,
+      'notes', p.notes, 'recorded_by', p.recorded_by, 'recorded_by_name', pr.display_name,
+      'reversed_at', p.reversed_at, 'reversal_reason', p.reversal_reason, 'created_at', p.created_at,
+      'dispute_status', p.dispute_status, 'dispute_reason', p.dispute_reason, 'dispute_flagged_at', p.dispute_flagged_at,
+      'dispute_resolved_at', p.dispute_resolved_at, 'dispute_resolution_note', p.dispute_resolution_note,
+      'member_name', mem.full_name, 'member_code', mem.member_code, 'membership_plan_name', ms.plan_name_snapshot
+    ) order by pg.received_at desc, pg.id)
+    from (select id, received_at from base order by received_at desc, id
+          limit v_page_size offset (v_page - 1) * v_page_size) pg
+    join payments p on p.id = pg.id
+    join members mem on mem.id = p.member_id
+    join memberships ms on ms.id = p.membership_id
+    join invoices i on i.id = p.invoice_id
+    left join profiles pr on pr.id = p.recorded_by), '[]'::jsonb)
+  into v_total, v_totals, v_rows;
+  return jsonb_build_object('rows', v_rows, 'total', v_total, 'page', v_page, 'page_size', v_page_size, 'totals', v_totals);
+end;
+$$;
+
+create or replace function invoices_list(p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_search text := lower(trim(coalesce(p_filters ->> 'search', '')));
+  v_status text := coalesce(nullif(p_filters ->> 'status', ''), 'all');
+  v_from date := nullif(p_filters ->> 'from', '')::date;
+  v_to date := nullif(p_filters ->> 'to', '')::date;
+  v_member uuid := nullif(p_filters ->> 'member_id', '')::uuid;
+  v_page integer := greatest(1, coalesce((p_filters ->> 'page')::integer, 1));
+  v_page_size integer := least(100, greatest(1, coalesce((p_filters ->> 'page_size')::integer, 20)));
+  v_rows jsonb;
+  v_total integer;
+  v_totals jsonb;
+begin
+  perform assert_admin();
+  with base as materialized (
+    select i.id, i.invoice_date, i.invoice_no, i.status, i.total_minor, i.tax_minor, i.amount_paid_minor,
+      i.balance_minor, i.credit_minor
+    from invoices i join members mem on mem.id = i.member_id
+    where i.gym_id = current_gym_id()
+      and (v_status = 'all' or i.status::text = v_status)
+      and (v_member is null or i.member_id = v_member)
+      and (v_from is null or i.invoice_date >= v_from)
+      and (v_to is null or i.invoice_date <= v_to)
+      and (v_search = '' or lower(i.invoice_no) like '%' || v_search || '%'
+           or lower(i.member_name_snapshot) like '%' || v_search || '%'
+           or lower(mem.member_code) like '%' || v_search || '%'
+           or lower(i.plan_name_snapshot) like '%' || v_search || '%')
+  )
+  select
+    (select count(*)::integer from base),
+    (select jsonb_build_object(
+      'count', count(*)::integer,
+      'total_minor', coalesce(sum(total_minor) filter (where status <> 'cancelled'), 0)::bigint,
+      'tax_minor', coalesce(sum(tax_minor) filter (where status <> 'cancelled'), 0)::bigint,
+      'paid_minor', coalesce(sum(amount_paid_minor) filter (where status <> 'cancelled'), 0)::bigint,
+      'balance_minor', coalesce(sum(balance_minor) filter (where status <> 'cancelled'), 0)::bigint,
+      'credit_minor', coalesce(sum(credit_minor) filter (where status <> 'cancelled'), 0)::bigint,
+      'cancelled_count', (count(*) filter (where status = 'cancelled'))::integer
+    ) from base),
+    coalesce((select jsonb_agg(to_jsonb(i) || jsonb_build_object('member_code', mem.member_code)
+                order by pg.invoice_date desc, pg.invoice_no desc)
+      from (select id, invoice_date, invoice_no from base order by invoice_date desc, invoice_no desc
+            limit v_page_size offset (v_page - 1) * v_page_size) pg
+      join invoices i on i.id = pg.id
+      join members mem on mem.id = i.member_id), '[]'::jsonb)
+  into v_total, v_totals, v_rows;
+  return jsonb_build_object('rows', v_rows, 'total', v_total, 'page', v_page, 'page_size', v_page_size, 'totals', v_totals);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 11.3.8 whatsapp_queue_list: bounded work per call.
+-- Every call re-evaluated EVERY waiting row (whatsapp_manual_sweep with
+-- recheck: ~10 queries and a row lock per row). 245 waiting rows = 60 ms; with
+-- 1,500 (one week of receipts and reminders at 5,000 members) several seconds,
+-- and 20 staff polling a 27,000-row queue took 117 s per call. Now:
+--   * new scheduled rows are still routed (sweep without recheck);
+--   * rows past the 7-day send window are retired in one statement (same
+--     outcome and reason the per-row check gives them);
+--   * only the rows about to be shown are re-checked (page by page until the
+--     page is full of still-eligible rows), so what staff see and send is
+--     always current. whatsapp_queue_mark_sent re-checks again before sending.
+-- Output contract unchanged.
+-- ---------------------------------------------------------------------------
+create or replace function whatsapp_queue_list(p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid := current_gym_id();
+  v_today date := business_today();
+  v_group text := coalesce(nullif(p_filters ->> 'group', ''), 'all');
+  v_category text := coalesce(nullif(p_filters ->> 'category', ''), 'all');
+  v_search text := lower(trim(coalesce(p_filters ->> 'search', '')));
+  v_page integer := greatest(1, coalesce((p_filters ->> 'page')::integer, 1));
+  v_page_size integer := least(100, greatest(1, coalesce((p_filters ->> 'page_size')::integer, 50)));
+  v_rows jsonb;
+  v_total integer;
+  v_today_count integer;
+  v_overdue_count integer;
+  v_settings jsonb;
+  v_checked uuid[] := '{}';
+  v_ids uuid[];
+  v_id uuid;
+  v_pass integer := 0;
+begin
+  perform assert_can_send_whatsapp();
+  if v_group not in ('all', 'today', 'overdue') then perform app_error('VALIDATION', 'Unknown queue group.'); end if;
+  perform whatsapp_manual_sweep(v_gym, false);
+
+  update notification_outbox
+  set status = 'cancelled', cancelled_at = now(), failure_kind = 'suppressed',
+      cancel_reason = 'Not sent within 7 days; the message is out of date.',
+      manual_outcome = 'auto_cancelled', locked_at = null, locked_by = null
+  where gym_id = v_gym and provider = 'own_whatsapp' and status::text = 'ready_manual'
+    and scheduled_at < now() - interval '7 days';
+
+  loop
+    v_pass := v_pass + 1;
+    select array_agg(f.id order by f.rn) into v_ids
+    from (
+      select o.id, row_number() over (order by
+        case when (o.scheduled_at at time zone 'Asia/Kolkata')::date < v_today then 0 else 1 end, o.scheduled_at, o.id) as rn
+      from notification_outbox o join members m on m.id = o.member_id
+      where o.gym_id = v_gym and o.provider = 'own_whatsapp' and o.status::text = 'ready_manual'
+        and (v_category = 'all' or o.category::text = v_category)
+        and (v_group = 'all' or (v_group = 'overdue') = ((o.scheduled_at at time zone 'Asia/Kolkata')::date < v_today))
+        and (v_search = '' or lower(m.full_name) like '%' || v_search || '%'
+             or lower(m.member_code) like '%' || v_search || '%'
+             or m.phone like '%' || v_search || '%')
+    ) f
+    where f.rn > (v_page - 1) * v_page_size and f.rn <= v_page * v_page_size
+      and not (f.id = any (v_checked));
+    exit when v_ids is null or v_pass > 5;
+    foreach v_id in array v_ids loop
+      perform whatsapp_manual_apply(v_id);
+    end loop;
+    v_checked := v_checked || v_ids;
+  end loop;
+
+  select settings into v_settings from gyms where id = v_gym;
+
+  select count(*) filter (where (o.scheduled_at at time zone 'Asia/Kolkata')::date >= v_today),
+         count(*) filter (where (o.scheduled_at at time zone 'Asia/Kolkata')::date < v_today)
+    into v_today_count, v_overdue_count
+  from notification_outbox o
+  where o.gym_id = v_gym and o.provider = 'own_whatsapp' and o.status::text = 'ready_manual';
+
+  with base as (
+    select o.id, o.member_id, o.membership_id, o.category, o.anchor_date, o.scheduled_at, o.ready_at,
+      o.rendered_text, o.created_at, m.full_name, m.member_code, m.phone,
+      case when (o.scheduled_at at time zone 'Asia/Kolkata')::date < v_today then 'overdue' else 'today' end as grp
+    from notification_outbox o join members m on m.id = o.member_id
+    where o.gym_id = v_gym and o.provider = 'own_whatsapp' and o.status::text = 'ready_manual'
+      and (v_category = 'all' or o.category::text = v_category)
+      and (v_search = '' or lower(m.full_name) like '%' || v_search || '%'
+           or lower(m.member_code) like '%' || v_search || '%'
+           or m.phone like '%' || v_search || '%')
+  ), filtered as (
+    select b.*, row_number() over (order by case when b.grp = 'overdue' then 0 else 1 end, b.scheduled_at, b.id) as rn
+    from base b where v_group = 'all' or b.grp = v_group
+  )
+  select (select count(*)::integer from filtered),
+    coalesce((select jsonb_agg(jsonb_build_object(
+      'id', f.id, 'member_id', f.member_id, 'member_name', f.full_name, 'member_code', f.member_code,
+      'phone', f.phone, 'membership_id', f.membership_id, 'category', f.category,
+      'anchor_date', f.anchor_date, 'scheduled_at', f.scheduled_at, 'ready_at', f.ready_at,
+      'group', f.grp, 'text', f.rendered_text, 'created_at', f.created_at
+    ) order by f.rn) from filtered f
+      where f.rn > (v_page - 1) * v_page_size and f.rn <= v_page * v_page_size), '[]'::jsonb)
+  into v_total, v_rows;
+
+  return jsonb_build_object(
+    'rows', v_rows, 'total', v_total, 'page', v_page, 'page_size', v_page_size,
+    'counts', jsonb_build_object('today', v_today_count, 'overdue', v_overdue_count, 'total', v_today_count + v_overdue_count),
+    'mode', whatsapp_mode_for(v_gym),
+    'own_number', nullif(v_settings ->> 'whatsapp_own_number', '')
+  );
+end;
+$$;
+

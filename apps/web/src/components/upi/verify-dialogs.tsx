@@ -30,21 +30,24 @@ export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
   const [amountOk, setAmountOk] = useState(false);
   const [utrOk, setUtrOk] = useState(false);
   const [note, setNote] = useState('');
-  useEffect(() => { setAmountOk(false); setUtrOk(false); setNote(''); }, [order?.id]);
-
   const verify = useMutation({
     mutationFn: (current: UpiOrder) => api.upi.verify(current.id, note.trim() || undefined),
     meta: { silentError: true },
     onSuccess: (next) => {
       qc.setQueryData(upiKeys.order(next.id), next);
       void qc.invalidateQueries({ queryKey: upiKeys.all });
-      for (const key of [['payments'], ['invoices'], ['memberships'], ['members'], ['dashboard'], ['tasks']]) void qc.invalidateQueries({ queryKey: key });
+      for (const key of [['payments'], ['payment-review'], ['invoices'], ['memberships'], ['member'], ['members'], ['dashboard'], ['tasks']]) void qc.invalidateQueries({ queryKey: key });
       toast.success(`Payment verified: ${formatINR(next.amount_minor)}`, {
         description: [next.invoice_no && `Invoice ${next.invoice_no}`, next.receipt_no && `Receipt ${next.receipt_no}`].filter(Boolean).join(' · ') || undefined,
       });
       onOpenChange(false);
     },
+    // Another admin may have verified/rejected it, or it expired: refresh the queue so the list isn't stale.
+    onError: () => { void qc.invalidateQueries({ queryKey: upiKeys.all }); },
   });
+  // New order: clear the checklist and any error left over from a previous order's failed attempt.
+  const resetVerify = verify.reset;
+  useEffect(() => { setAmountOk(false); setUtrOk(false); setNote(''); resetVerify(); }, [order?.id, resetVerify]);
 
   return (
     <Dialog

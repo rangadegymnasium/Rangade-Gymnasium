@@ -12,13 +12,13 @@ export const buttonStyles = cva(
         secondary: 'border border-line bg-surface-raised text-fg hover:bg-surface-sunken',
         outline: 'border border-line bg-transparent text-fg hover:bg-surface-raised',
         ghost: 'bg-transparent text-muted hover:bg-surface-raised hover:text-fg',
-        danger: 'bg-danger text-white hover:bg-danger-600',
+        danger: 'bg-danger-600 text-white hover:bg-danger-800', // #C94A33: white text passes WCAG AA 4.5:1 (#E4634C does not)
         link: 'h-auto min-h-0 px-0 text-info-fg underline-offset-4 hover:underline',
       },
       size: {
-        // sm keeps a 44px target on touch screens and becomes dense (36px) on large screens.
-        sm: 'h-11 rounded-xl px-3 text-sm lg:h-9',
-        md: 'h-11 rounded-2xl px-4 text-sm',
+        // sm keeps a 44px target on touch screens and becomes dense (36px) on large mouse-driven screens.
+        sm: 'h-11 min-w-11 rounded-xl px-3 text-sm lg:h-9 lg:min-w-9 coarse:h-11 coarse:min-w-11',
+        md: 'h-11 min-w-11 rounded-2xl px-4 text-sm',
         lg: 'h-14 rounded-2xl px-6 text-base',
       },
       fullWidth: { true: 'w-full', false: '' },
@@ -93,7 +93,7 @@ export function IconButton({ label, icon, variant = 'ghost', size = 'md', badge,
       className={cn(
         buttonStyles({ variant }),
         'relative shrink-0 rounded-full p-0',
-        size === 'md' ? 'size-11' : 'size-11 lg:size-9',
+        size === 'md' ? 'size-11' : 'size-11 lg:size-9 coarse:size-11',
         className,
       )}
       {...props}

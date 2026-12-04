@@ -158,7 +158,7 @@ export default function AdminMembers() {
             <Link to={`/admin/members/${r.id}`} className="block truncate font-semibold text-fg hover:underline" onClick={(e) => e.stopPropagation()}>
               {r.full_name}
             </Link>
-            <div className="text-xs tabular text-muted">{r.member_code}</div>
+            <div className="whitespace-nowrap text-xs tabular text-muted">{r.member_code}</div>
           </div>
         </div>
       ),
@@ -230,15 +230,15 @@ export default function AdminMembers() {
         <Select aria-label="Membership" value={filters.membership_state ?? ''} onChange={(e) => update({ membership: e.target.value || null })} placeholder="Any membership" options={[...MEMBERSHIP_STATE_OPTIONS]} className="sm:w-56" />
         <Select aria-label="Balance" value={hasOutstanding === undefined ? '' : hasOutstanding ? '1' : '0'} onChange={(e) => update({ has_outstanding: e.target.value || null, dues: null })} placeholder="Any balance" options={BALANCE_OPTIONS} className="sm:w-48" />
         <Select aria-label="Plan" value={filters.plan_id ?? ''} onChange={(e) => update({ plan: e.target.value || null })} placeholder={plans.isPending ? 'Loading plans…' : 'All plans'} options={planOptions} className="sm:w-48" />
-        <fieldset className="flex items-end gap-2">
+        <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:items-end">
           <legend className="mb-1 text-xs font-medium text-muted">Joined between</legend>
-          <DateInput aria-label="Joined from" value={filters.joined_from ?? ''} onChange={(e) => update({ joined_from: e.target.value || null })} className="sm:w-40" />
-          <DateInput aria-label="Joined to" value={filters.joined_to ?? ''} min={filters.joined_from} onChange={(e) => update({ joined_to: e.target.value || null })} className="sm:w-40" />
+          <DateInput aria-label="Joined from" value={filters.joined_from ?? ''} onChange={(e) => update({ joined_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <DateInput aria-label="Joined to" value={filters.joined_to ?? ''} min={filters.joined_from} onChange={(e) => update({ joined_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
         </fieldset>
-        <fieldset className="flex items-end gap-2">
+        <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:items-end">
           <legend className="mb-1 text-xs font-medium text-muted">Expiring between</legend>
-          <DateInput aria-label="Expiry from" value={filters.expiry_from ?? ''} onChange={(e) => update({ expiry_from: e.target.value || null })} className="sm:w-40" />
-          <DateInput aria-label="Expiry to" value={filters.expiry_to ?? ''} min={filters.expiry_from} onChange={(e) => update({ expiry_to: e.target.value || null })} className="sm:w-40" />
+          <DateInput aria-label="Expiry from" value={filters.expiry_from ?? ''} onChange={(e) => update({ expiry_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <DateInput aria-label="Expiry to" value={filters.expiry_to ?? ''} min={filters.expiry_from} onChange={(e) => update({ expiry_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
         </fieldset>
       </FilterBar>
 
@@ -272,7 +272,7 @@ export default function AdminMembers() {
             to={`/admin/members/${r.id}`}
             leading={<Avatar name={r.full_name} size="sm" />}
             title={r.full_name}
-            subtitle={<span className="tabular">{r.member_code} · {r.plan_name ?? 'No plan'}{r.membership_end_date ? ` · ends ${formatDate(r.membership_end_date)}` : ''}</span>}
+            subtitle={<span className="tabular"><span className="whitespace-nowrap">{r.member_code}</span> · {r.plan_name ?? 'No plan'}{r.membership_end_date ? ` · ends ${formatDate(r.membership_end_date)}` : ''}</span>}
             trailing={
               <span className="flex flex-col items-end gap-1">
                 <StatusChip status={r.status} kind="member" />

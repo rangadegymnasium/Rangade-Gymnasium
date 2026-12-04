@@ -56,3 +56,17 @@ describe('Login', () => {
     expect(screen.getByRole('button', { name: /resend link in/i })).toBeDisabled();
   });
 });
+
+describe('Login: forgot password rate limit', () => {
+  it('a rate-limited reset request looks exactly like a sent one (no account-existence signal)', async () => {
+    const { api } = await import('@/lib/api/client');
+    const { ApiError } = await import('@/lib/api/errors');
+    const spy = vi.spyOn(api.auth, 'requestPasswordReset').mockRejectedValueOnce(new ApiError('RATE_LIMITED', 'Too many attempts.'));
+    renderLogin('/login?mode=forgot');
+    fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: 'member@rangadegym.in' } });
+    fireEvent.click(screen.getByRole('button', { name: /send reset link/i }));
+    expect(await screen.findByText(/if an account matches/i)).toBeInTheDocument();
+    expect(screen.queryByText(/too many/i)).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+});

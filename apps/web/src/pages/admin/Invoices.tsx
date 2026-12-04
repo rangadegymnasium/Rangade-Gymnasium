@@ -118,7 +118,7 @@ export default function AdminInvoices() {
     },
     { id: 'paid', header: 'Paid', numeric: true, hideBelow: 'lg', cell: (i) => formatINR(i.amount_paid_minor) },
     { id: 'balance', header: 'Balance', numeric: true, cell: (i) => <span className={i.balance_minor > 0 && i.status !== 'cancelled' ? 'font-semibold text-warn-fg' : ''}>{formatINR(i.balance_minor)}</span> },
-    { id: 'pdf', header: <span className="sr-only">PDF</span>, align: 'right', cell: (i) => <InvoicePdfButtons invoice={i} compact /> },
+    { id: 'pdf', header: <span className="sr-only">PDF</span>, align: 'right', mobile: 'actions', cell: (i) => <InvoicePdfButtons invoice={i} compact /> },
   ];
 
   const adjColumns: DataTableColumn<InvoiceAdjustment>[] = [

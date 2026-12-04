@@ -3568,3 +3568,1727 @@ select public_site_profile('e6200000-0000-0000-0000-000000000001') is not null;
 reset role;
 
 rollback;
+
+-- ===== 11_1_security tests =====
+-- ===== 11_1_security tests =====
+-- 11.1 security assertions. Run after master + all sections.
+-- Part 1 is the RPC authorization catalogue: every function executable by anon
+-- or authenticated is called as anon / member / staff / other-gym admin /
+-- suspended admin / owner (rolled back per call) and the outcomes are checked
+-- against the expected access below. Each part runs in its own transaction.
+
+-- ===========================================================================
+-- Part 1: RPC authorization catalogue
+-- ===========================================================================
+begin;
+-- 11.1 security catalogue fixture (included by 11_1_security_tests.sql; run inside a transaction).
+-- 11.1 security catalogue fixture (included by 11_1_security_tests.sql; run inside a transaction).
+-- Gym A: admin, staff (no extra permissions), member M1 (linked login), victim member M2, member M3.
+-- Gym B: admin (other tenant).
+insert into auth.users (id, email) values
+  ('e1000000-0000-0000-0000-000000000001', 'sec.admin.a@example.test'),
+  ('e1000000-0000-0000-0000-000000000002', 'sec.staff.a@example.test'),
+  ('e1000000-0000-0000-0000-000000000003', 'sec.member.a1@example.test'),
+  ('e1000000-0000-0000-0000-000000000004', 'sec.admin.b@example.test'),
+  ('e1000000-0000-0000-0000-000000000005', 'sec.suspended.a@example.test');
+insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+  ('e2000000-0000-0000-0000-00000000000a', 'Sec A LLP', 'Sec A', 'Street A', 'Pune', 'MH', '411001', '+919876511001', 'seca@example.test'),
+  ('e2000000-0000-0000-0000-00000000000b', 'Sec B LLP', 'Sec B', 'Street B', 'Pune', 'MH', '411002', '+919876511002', 'secb@example.test');
+insert into profiles (id, gym_id, email, display_name, account_status) values
+  ('e1000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a', 'sec.admin.a@example.test', 'Sec Admin A', 'active'),
+  ('e1000000-0000-0000-0000-000000000002', 'e2000000-0000-0000-0000-00000000000a', 'sec.staff.a@example.test', 'Sec Staff A', 'active'),
+  ('e1000000-0000-0000-0000-000000000003', 'e2000000-0000-0000-0000-00000000000a', 'sec.member.a1@example.test', 'Sec Member A1', 'active'),
+  ('e1000000-0000-0000-0000-000000000004', 'e2000000-0000-0000-0000-00000000000b', 'sec.admin.b@example.test', 'Sec Admin B', 'active'),
+  ('e1000000-0000-0000-0000-000000000005', 'e2000000-0000-0000-0000-00000000000a', 'sec.suspended.a@example.test', 'Sec Suspended A', 'active');
+insert into user_roles (user_id, gym_id, role, permissions) values
+  ('e1000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a', 'admin',
+   '{"manage_settings": true, "manage_coupons": true, "import_data": true, "verify_upi_payments": true, "send_whatsapp": true}'),
+  ('e1000000-0000-0000-0000-000000000002', 'e2000000-0000-0000-0000-00000000000a', 'staff', '{}'),
+  ('e1000000-0000-0000-0000-000000000003', 'e2000000-0000-0000-0000-00000000000a', 'member', '{}'),
+  ('e1000000-0000-0000-0000-000000000004', 'e2000000-0000-0000-0000-00000000000b', 'admin',
+   '{"manage_settings": true, "manage_coupons": true, "import_data": true, "verify_upi_payments": true, "send_whatsapp": true}'),
+  ('e1000000-0000-0000-0000-000000000005', 'e2000000-0000-0000-0000-00000000000a', 'admin', '{}');
+insert into staff_profiles (id, gym_id, user_id, staff_code, full_name, phone, email, designation, joining_date) values
+  ('e3000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a', 'e1000000-0000-0000-0000-000000000002',
+   'SEC-001', 'Sec Staff A', '+919876511010', 'sec.staff.a@example.test', 'Trainer', current_date - 400);
+insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, email, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+  ('e4000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a', 'SEC-M1', 'e1000000-0000-0000-0000-000000000003',
+   'Sec Member One', '+919811100001', 'sec.member.a1@example.test', 'EC', '+919800000001', current_date - 30, 'active'),
+  -- the victim: its name/phone are sentinels that must never reach another member or another gym
+  ('e4000000-0000-0000-0000-000000000002', 'e2000000-0000-0000-0000-00000000000a', 'SEC-M2', null,
+   'Zyxwv Victim', '+919811122233', 'zyxwv.victim@example.test', 'EC', '+919800000002', current_date - 30, 'active'),
+  ('e4000000-0000-0000-0000-000000000003', 'e2000000-0000-0000-0000-00000000000a', 'SEC-M3', null,
+   'Sec Member Three', '+919811100003', null, 'EC', '+919800000003', current_date - 30, 'active'),
+  ('e4000000-0000-0000-0000-00000000000b', 'e2000000-0000-0000-0000-00000000000b', 'SEC-B1', null,
+   'Sec Other Gym Member', '+919811100009', null, 'EC', '+919800000009', current_date - 30, 'active');
+insert into notification_preferences (member_id, gym_id) values
+  ('e4000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a'),
+  ('e4000000-0000-0000-0000-000000000002', 'e2000000-0000-0000-0000-00000000000a'),
+  ('e4000000-0000-0000-0000-000000000003', 'e2000000-0000-0000-0000-00000000000a')
+on conflict do nothing;
+
+create temp table sec_ids (k text primary key, id uuid);
+grant select on sec_ids to authenticated;
+insert into sec_ids values
+  ('gym_a', 'e2000000-0000-0000-0000-00000000000a'), ('gym_b', 'e2000000-0000-0000-0000-00000000000b'),
+  ('admin_a', 'e1000000-0000-0000-0000-000000000001'), ('staff_a', 'e1000000-0000-0000-0000-000000000002'),
+  ('member_a1', 'e1000000-0000-0000-0000-000000000003'), ('admin_b', 'e1000000-0000-0000-0000-000000000004'),
+  ('suspended_a', 'e1000000-0000-0000-0000-000000000005'),
+  ('staff_profile', 'e3000000-0000-0000-0000-000000000001'),
+  ('m1', 'e4000000-0000-0000-0000-000000000001'), ('m2', 'e4000000-0000-0000-0000-000000000002'),
+  ('m3', 'e4000000-0000-0000-0000-000000000003'), ('mb', 'e4000000-0000-0000-0000-00000000000b');
+
+-- Gym A objects, created through the RPCs as admin A (so they are realistic).
+select test.login('e1000000-0000-0000-0000-000000000001');
+set local role authenticated;
+do $$
+declare
+  v_plan membership_plans;
+  v_ms memberships;
+  v_ms1 memberships;
+  v_pay payments;
+  v jsonb;
+  v_hd health_declarations;
+begin
+  v_plan := plan_save(jsonb_build_object('name', 'Sec Monthly', 'plan_type', 'monthly', 'price_minor', 100000, 'duration_months', 1));
+  perform set_config('sec.plan', v_plan.id::text, true);
+  v_ms := membership_create(jsonb_build_object('member_id', 'e4000000-0000-0000-0000-000000000002', 'plan_id', v_plan.id,
+    'start_date', current_date - 5));
+  perform set_config('sec.ms2', v_ms.id::text, true);
+  v_ms1 := membership_create(jsonb_build_object('member_id', 'e4000000-0000-0000-0000-000000000001', 'plan_id', v_plan.id,
+    'start_date', current_date - 5));
+  perform set_config('sec.ms1', v_ms1.id::text, true);
+  v_pay := payment_record(jsonb_build_object('member_id', 'e4000000-0000-0000-0000-000000000002', 'membership_id', v_ms.id,
+    'amount_minor', 40000, 'mode', 'cash'));
+  perform set_config('sec.pay2', v_pay.id::text, true);
+  v_hd := health_declaration_submit('e4000000-0000-0000-0000-000000000002', jsonb_build_object(
+    'privacy_acknowledged', true, 'emergency_contact_name', 'Zyxwv Contact', 'emergency_contact_phone', '9800000002',
+    'ongoing_conditions', 'HLTHSENTINEL asthma'));
+  perform set_config('sec.hd2', v_hd.id::text, true);
+  v := to_jsonb(task_create(jsonb_build_object('title', 'Call Zyxwv Victim', 'task_type', 'general',
+    'member_id', 'e4000000-0000-0000-0000-000000000002', 'due_date', current_date + 1)));
+  perform set_config('sec.task', coalesce(v ->> 'id', v -> 'task' ->> 'id'), true);
+  v := to_jsonb(member_note_add('e4000000-0000-0000-0000-000000000002', 'NOTESENTINEL private note', 'front_desk'));
+  perform set_config('sec.note', coalesce(v ->> 'id', v -> 'note' ->> 'id'), true);
+  v := privacy_request_create('e4000000-0000-0000-0000-000000000002', 'access', 'Sec test privacy request');
+  perform set_config('sec.priv', coalesce(v ->> 'id', v -> 'request' ->> 'id'), true);
+end $$;
+reset role;
+
+insert into sec_ids values
+  ('plan', current_setting('sec.plan')::uuid), ('ms2', current_setting('sec.ms2')::uuid), ('ms1', current_setting('sec.ms1')::uuid),
+  ('pay2', current_setting('sec.pay2')::uuid), ('hd2', current_setting('sec.hd2')::uuid),
+  ('task', current_setting('sec.task')::uuid), ('note', current_setting('sec.note')::uuid),
+  ('priv', current_setting('sec.priv')::uuid);
+insert into sec_ids select 'inv2', id from invoices where membership_id = current_setting('sec.ms2')::uuid order by created_at limit 1;
+
+-- Rows that are simpler to insert directly.
+insert into attendance_records (id, gym_id, staff_id, attendance_date, check_in_at, check_out_at, status, worked_minutes, shift_no)
+values ('e5000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-00000000000a', 'e3000000-0000-0000-0000-000000000001',
+  current_date - 1, now() - interval '30 hours', now() - interval '22 hours', 'present', 480, 1);
+insert into notification_outbox (id, gym_id, member_id, membership_id, category, channel, template_key, scheduled_at, status, cycle_key, idempotency_key)
+values ('e5000000-0000-0000-0000-000000000002', 'e2000000-0000-0000-0000-00000000000a', 'e4000000-0000-0000-0000-000000000002',
+  current_setting('sec.ms2')::uuid, 'membership_due_3d', 'whatsapp', 'whatsapp_membership_due_3d', now() - interval '1 hour',
+  'failed', 'sec', 'sec-outbox-1');
+insert into coupons (id, gym_id, code, kind, amount_minor)
+values ('e5000000-0000-0000-0000-000000000003', 'e2000000-0000-0000-0000-00000000000a', 'SECCODE', 'flat', 1000);
+insert into invoice_share_links (id, gym_id, invoice_id, token_hash, expires_at)
+values ('e5000000-0000-0000-0000-000000000004', 'e2000000-0000-0000-0000-00000000000a', (select id from sec_ids where k = 'inv2'),
+  invoice_share_token_hash('sec-test-token-0123456789abcdef0123456789abcdef'), now() + interval '7 days');
+insert into payment_orders (id, gym_id, order_ref, member_id, plan_id, plan_name_snapshot, kind, start_date, base_minor, taxable_minor,
+  amount_minor, vpa_snapshot, payee_name_snapshot, status, expires_at, created_via)
+select 'e5000000-0000-0000-0000-000000000005', 'e2000000-0000-0000-0000-00000000000a', 'RGP-SECABC', 'e4000000-0000-0000-0000-000000000002',
+  (select id from sec_ids where k = 'plan'), 'Sec Monthly', 'new', current_date, 100000, 100000, 100000, 'secgym@upi', 'Sec A', 'pending',
+  now() + interval '1 day', 'desk';
+insert into import_batches (id, gym_id, kind, label, created_by)
+values ('e5000000-0000-0000-0000-000000000006', 'e2000000-0000-0000-0000-00000000000a', 'members', 'Sec batch', 'e1000000-0000-0000-0000-000000000001');
+insert into sec_ids values ('att', 'e5000000-0000-0000-0000-000000000001'), ('outbox', 'e5000000-0000-0000-0000-000000000002'),
+  ('coupon', 'e5000000-0000-0000-0000-000000000003'), ('link', 'e5000000-0000-0000-0000-000000000004'),
+  ('order', 'e5000000-0000-0000-0000-000000000005'), ('batch', 'e5000000-0000-0000-0000-000000000006');
+
+-- 11.1 RPC authorization catalogue: every function executable by `authenticated`
+-- is called as anon / member (other member's ids) / staff / admin of another gym /
+-- suspended admin / owner, with plausible arguments that target gym A's victim
+-- member M2. Each call runs in a rolled-back subtransaction. Outcomes go into
+-- sec_obs(fn, persona, outcome) where outcome is ok[+LEAK_*][+MUTATED] or the
+-- error code (FORBIDDEN, NOT_FOUND, VALIDATION, ..., DENIED = no privilege).
+insert into sec_ids select 'tmpl', id from notification_templates
+  where gym_id = 'e2000000-0000-0000-0000-00000000000a' and channel = 'whatsapp' order by template_key limit 1;
+insert into sec_ids select 'rule', id from reminder_rules
+  where gym_id = 'e2000000-0000-0000-0000-00000000000a' order by sort_order limit 1;
+
+create temp table sec_obs (fn text, persona text, outcome text, primary key (fn, persona));
+
+-- digest of gym A business data (log tables excluded: writing a log is not a data change)
+create function pg_temp.sec_digest_a() returns text language plpgsql as $f$
+declare r record; v text := ''; d text;
+begin
+  for r in
+    select c.relname from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'gym_id' and not a.attisdropped)
+      and c.relname not in ('audit_logs', 'auth_security_events', 'health_access_log', 'rate_limit_counters')
+    order by 1
+  loop
+    execute format('select md5(coalesce(string_agg(t::text, %L order by t::text), %L)) from public.%I t where gym_id = %L',
+      '|', '', r.relname, 'e2000000-0000-0000-0000-00000000000a') into d;
+    v := v || d;
+  end loop;
+  return md5(v);
+end $f$;
+
+-- argument list for one function
+create function pg_temp.sec_args(p_oid oid) returns text language plpgsql as $f$
+declare
+  v_name text := (select proname from pg_proc where oid = p_oid);
+  v_types oid[] := (select string_to_array(nullif(proargtypes::text, ''), ' ')::oid[] from pg_proc where oid = p_oid);
+  v_names text[] := (select proargnames from pg_proc where oid = p_oid);
+  v_args text[] := '{}';
+  v_arg text;
+  v_t text;
+  n text;
+  i integer;
+  function_payload jsonb;
+  id_of jsonb := (select jsonb_object_agg(k, id) from sec_ids);
+begin
+  function_payload := case v_name
+    when 'member_create' then jsonb_build_object('full_name', 'Pwned Person', 'phone', '9811100777', 'emergency_contact_name', 'EC',
+      'emergency_contact_phone', '9800000777', 'joined_on', current_date)
+    when 'member_update' then jsonb_build_object('full_name', 'Pwned Name')
+    when 'membership_create' then jsonb_build_object('member_id', id_of ->> 'm2', 'plan_id', id_of ->> 'plan', 'start_date', current_date + 60)
+    when 'membership_renew' then jsonb_build_object('start_date', current_date + 60)
+    when 'payment_record' then jsonb_build_object('member_id', id_of ->> 'm2', 'membership_id', id_of ->> 'ms2', 'amount_minor', 100, 'mode', 'cash')
+    when 'plan_save' then jsonb_build_object('id', id_of ->> 'plan', 'name', 'Pwned plan', 'plan_type', 'monthly', 'price_minor', 1, 'duration_months', 1)
+    when 'coupon_save' then jsonb_build_object('id', id_of ->> 'coupon', 'code', 'PWNED', 'kind', 'flat', 'amount_minor', 1)
+    when 'notification_template_save' then jsonb_build_object('id', id_of ->> 'tmpl', 'name', 'Pwned', 'body', 'Pwned {{member_name}}')
+    when 'reminder_rule_save' then jsonb_build_object('id', id_of ->> 'rule', 'label', 'Pwned rule', 'enabled', false, 'offset_days', -3,
+      'channel_whatsapp', true)
+    when 'settings_update' then jsonb_build_object('settings', jsonb_build_object('grace_days', 9))
+    when 'staff_create' then jsonb_build_object('full_name', 'Pwned Staff', 'phone', '9811100888', 'designation', 'Trainer', 'joining_date', current_date)
+    when 'staff_update' then jsonb_build_object('full_name', 'Pwned Staff')
+    when 'task_create' then jsonb_build_object('title', 'Pwned task', 'member_id', id_of ->> 'm2')
+    when 'attendance_settings_save' then jsonb_build_object('shift_start', '07:00')
+    when 'health_declaration_submit' then jsonb_build_object('privacy_acknowledged', true, 'emergency_contact_name', 'Pwned',
+      'emergency_contact_phone', '9800000002', 'ongoing_conditions', 'pwned')
+    when 'notification_preferences_save' then jsonb_build_object('whatsapp_enabled', true)
+    when 'member_portal_update_preferences' then jsonb_build_object('whatsapp_enabled', true)
+    when 'member_portal_update_profile' then jsonb_build_object('emergency_contact_name', 'Self Updated')
+    when 'public_site_settings_save' then jsonb_build_object('tagline', 'Pwned')
+    when 'upi_order_create' then jsonb_build_object('plan_id', id_of ->> 'plan', 'member_id', id_of ->> 'm2')
+    when 'user_role_update_permissions' then jsonb_build_object('health_access', true)
+    else '{}'::jsonb
+  end;
+  for i in 1 .. coalesce(array_length(v_types, 1), 0) loop
+    n := coalesce(v_names[i], '');
+    v_t := format_type(v_types[i], null);
+    v_arg := case
+      when v_t = 'uuid' then case n
+        when 'p_member_id' then quote_literal(id_of ->> 'm2')
+        when 'p_source_id' then quote_literal(id_of ->> 'm2')
+        when 'p_target_id' then quote_literal(id_of ->> 'm3')
+        when 'p_exclude' then 'null'
+        when 'p_membership_id' then quote_literal(id_of ->> 'ms2')
+        when 'p_invoice_id' then quote_literal(id_of ->> 'inv2')
+        when 'p_payment_id' then quote_literal(id_of ->> 'pay2')
+        when 'p_plan_id' then quote_literal(id_of ->> 'plan')
+        when 'p_staff_id' then quote_literal(id_of ->> 'staff_profile')
+        when 'p_attendance_id' then quote_literal(id_of ->> 'att')
+        when 'p_task_id' then quote_literal(id_of ->> 'task')
+        when 'p_outbox_id' then quote_literal(id_of ->> 'outbox')
+        when 'p_order_id' then quote_literal(id_of ->> 'order')
+        when 'p_coupon_id' then quote_literal(id_of ->> 'coupon')
+        when 'p_link_id' then quote_literal(id_of ->> 'link')
+        when 'p_request_id' then quote_literal(id_of ->> 'priv')
+        when 'p_declaration_id' then quote_literal(id_of ->> 'hd2')
+        when 'p_note_id' then quote_literal(id_of ->> 'note')
+        when 'p_batch_id' then quote_literal(id_of ->> 'batch')
+        when 'p_user_id' then quote_literal(id_of ->> 'staff_a')
+        when 'p_actor' then 'null'
+        when 'p_gym_id' then quote_literal(id_of ->> 'gym_a')
+        else 'null' end || '::uuid'
+      when v_t = 'jsonb' then case
+        when n = 'p_rows' and v_name = 'import_commit' then quote_literal(jsonb_build_array(jsonb_build_object(
+          'full_name', 'Pwned Import', 'phone', '9811100999', 'joined_on', current_date::text))::text)
+        when n = 'p_rows' then quote_literal('[]')
+        when n = 'p_filters' then quote_literal('{}')
+        when n = 'p_details' then 'null'
+        else quote_literal(function_payload::text) end || '::jsonb'
+      when v_t = 'date' then case when n = 'p_until' or n = 'p_due_date' or n = 'p_end' then 'current_date + 7'
+        when n = 'p_start' then 'current_date + 1' else 'current_date' end
+      when v_t in ('integer', 'bigint') then case n when 'p_days' then '3' when 'p_amount_minor' then '100' when 'p_rows' then '1' else '1' end
+      when v_t = 'boolean' then case n when 'p_on_hold' then 'true' when 'p_include_archived' then 'true' else 'false' end
+      when v_t = 'account_status' then quote_literal('suspended') || '::account_status'
+      when v_t = 'attendance_status' then quote_literal('present') || '::attendance_status'
+      when v_t = 'task_status' then quote_literal('completed') || '::task_status'
+      when v_t = 'invoice_adjustment_type' then quote_literal('credit_note') || '::invoice_adjustment_type'
+      when v_t = 'text' then quote_literal(case
+        when n in ('p_reason', 'p_note', 'p_message', 'p_subject') then 'Security catalogue reason text'
+        when n = 'p_details' then 'Security catalogue details'
+        when n = 'p_type' and v_name like 'privacy%' then 'access'
+        when n = 'p_type' and v_name = 'member_portal_privacy_submit' then 'access'
+        when n = 'p_type' and v_name = 'report_run' then 'audit_logs'
+        when n = 'p_type' then 'members'
+        when n = 'p_kind' and v_name like 'import%' then 'members'
+        when n = 'p_kind' then 'new'
+        when n = 'p_label' then 'Pwned import'
+        when n = 'p_format' then 'csv'
+        when n = 'p_code' then 'SECCODE'
+        when n = 'p_email' then 'sec.admin.a@example.test'
+        when n = 'p_month' then to_char(current_date, 'YYYY-MM')
+        when n = 'p_check_in' then '09:00'
+        when n = 'p_check_out' then '10:00'
+        when n = 'p_status' then 'completed'
+        when n = 'p_resolution' then 'upheld'
+        when n = 'p_utr' then '123456789012'
+        when n = 'p_base_url' then 'https://example.test'
+        when n = 'p_phone' then '+919811122233'
+        when n = 'p_token' then 'sec-test-token-0123456789abcdef0123456789abcdef'
+        when n = 'p_category' then 'front_desk'
+        when n = 'p_body' then 'Pwned note body'
+        when n = 'p_url' then 'https://example.test'
+        when n = 'p_key' then 'health_access'
+        else 'x' end)
+      else 'null::' || v_t
+    end;
+    v_args := v_args || v_arg;
+  end loop;
+  return format('%I(%s)', v_name, array_to_string(v_args, ', '));
+end $f$;
+
+do $$
+declare
+  r record;
+  pz record;
+  v_call text;
+  v_res text;
+  v_out text;
+  v_before text;
+begin
+  update profiles set account_status = 'suspended' where id = 'e1000000-0000-0000-0000-000000000005';
+  v_before := pg_temp.sec_digest_a();
+  for r in
+    select p.oid, p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as sig
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+      and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))
+    order by 2
+  loop
+    v_call := 'select (' || pg_temp.sec_args(r.oid) || ')::text';
+    for pz in select * from (values
+        ('anon', null::uuid),
+        ('member', 'e1000000-0000-0000-0000-000000000003'::uuid),
+        ('staff', 'e1000000-0000-0000-0000-000000000002'::uuid),
+        ('other_admin', 'e1000000-0000-0000-0000-000000000004'::uuid),
+        ('suspended', 'e1000000-0000-0000-0000-000000000005'::uuid),
+        ('admin', 'e1000000-0000-0000-0000-000000000001'::uuid)) x(persona, uid)
+    loop
+      begin
+        if pz.uid is null then
+          perform test.logout();
+          execute 'set local role anon';
+        else
+          perform test.login(pz.uid);
+          execute 'set local role authenticated';
+        end if;
+        execute v_call into v_res;
+        execute 'reset role';
+        v_out := 'ok';
+        if v_res ilike '%zyxwv%' or v_res like '%9811122233%' then v_out := v_out || '+LEAK_MEMBER'; end if;
+        if v_res like '%HLTHSENTINEL%' then v_out := v_out || '+LEAK_HEALTH'; end if;
+        if v_res like '%NOTESENTINEL%' then v_out := v_out || '+LEAK_NOTE'; end if;
+        if pg_temp.sec_digest_a() <> v_before then v_out := v_out || '+MUTATED'; end if;
+        raise exception using errcode = 'RGT01', message = v_out;
+      exception
+        when sqlstate 'RGT01' then v_out := sqlerrm;
+        when sqlstate 'P0001' then v_out := sqlerrm;
+        when insufficient_privilege then v_out := 'DENIED';
+        when others then v_out := 'ERR ' || sqlstate || ' ' || left(sqlerrm, 80);
+      end;
+      execute 'reset role';
+      insert into sec_obs values (r.sig, pz.persona, v_out);
+    end loop;
+  end loop;
+  perform test.logout();
+end $$;
+
+-- Expected access per persona. A function that starts answering `ok` for a
+-- persona outside its list fails this test: add it here only after checking the
+-- SOP (staff: no finance/health/settings; member: own records only).
+do $$
+declare
+  -- pure helpers and "who am I" functions: callable by any signed-in account, no tenant data
+  v_helpers text[] := array[
+    'business_today()', 'can_send_whatsapp()', 'current_gym_id()', 'current_member_id()', 'current_profile()',
+    'current_role_name()', 'current_staff_profile()',
+    'effective_membership_status(date, date, integer, integer, date, date, boolean, boolean, date)',
+    'financial_year_for(date)', 'format_inr(bigint)', 'gstin_is_valid(text)', 'has_app_permission(text)',
+    'has_health_access()', 'is_admin()', 'is_member()', 'is_service_role()', 'is_staff()',
+    'public_site_url_is_valid(text)', 'normalise_phone(text)', 'app_error(text, text, jsonb)'];
+  v_public text[] := array['auth_login_failure_record(text, text)', 'invoice_public_get(text)', 'public_site_profile(uuid)'];
+  v_member_ok text[] := array[
+    'app_bootstrap()', 'attendance_today()', 'require_current_member()', 'task_list(jsonb)', 'upi_orders_list(jsonb)',
+    'member_portal_history()', 'member_portal_invoices()', 'member_portal_notifications()', 'member_portal_payments()',
+    'member_portal_privacy_requests()', 'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)',
+    'member_portal_summary()', 'member_portal_support_request(text, text)', 'member_portal_update_preferences(jsonb)',
+    'member_portal_update_profile(jsonb)'];
+  v_member_mutate text[] := array[
+    'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)', 'member_portal_support_request(text, text)',
+    'member_portal_update_preferences(jsonb)', 'member_portal_update_profile(jsonb)'];
+  -- SOP 2: staff work with member records, attendance, notes and tasks; no finance,
+  -- health (without permission), settings, roles or reports.
+  v_staff_ok text[] := array[
+    'app_bootstrap()', 'assert_staff_or_admin()', 'attendance_check_in()', 'attendance_check_out()',
+    'attendance_corrections_list(uuid)', 'attendance_history(uuid, date, date)', 'attendance_my_summary(text)',
+    'attendance_settings_get()', 'attendance_today()', 'coupon_quote(text, uuid, uuid, text)',
+    'member_create(jsonb)', 'member_get(uuid)', 'member_note_add(uuid, text, text)', 'member_notes_list(uuid, boolean)',
+    'member_update(uuid, jsonb)', 'members_duplicates(text, uuid)', 'members_list(jsonb)', 'membership_get(uuid)',
+    'memberships_for_member(uuid)', 'notification_preferences_get(uuid)', 'staff_member_summary(uuid)',
+    'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_list(jsonb)', 'task_reschedule(uuid, date, text)',
+    'task_update_status(uuid, task_status)', 'upi_orders_list(jsonb)', 'upi_pending_count()', 'whatsapp_queue_counts()'];
+  v_staff_mutate text[] := array[
+    'attendance_check_in()', 'attendance_check_out()', 'member_create(jsonb)', 'member_note_add(uuid, text, text)',
+    'member_update(uuid, jsonb)', 'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_reschedule(uuid, date, text)',
+    'task_update_status(uuid, task_status)'];
+  -- suspended accounts: only data-free helpers (gym-scoped lists resolve to no gym and return nothing)
+  v_suspended_ok text[] := array['attendance_history(uuid, date, date)', 'attendance_today()', 'task_list(jsonb)'];
+  v_bad text;
+  v_count integer;
+begin
+  select count(distinct fn) into v_count from sec_obs;
+  if v_count < 150 or v_count <> (
+    select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+      and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))) then
+    raise exception '11.1 catalogue covered % functions; expected every API-executable function', v_count;
+  end if;
+
+  -- no unexpected SQL errors (bad arguments would make the matrix meaningless)
+  select string_agg(fn || ' [' || persona || '] ' || outcome, '; ') into v_bad from sec_obs where outcome like 'ERR %';
+  if v_bad is not null then raise exception '11.1 catalogue: unexpected errors: %', v_bad; end if;
+
+  -- anon: only the public allow-list
+  select string_agg(fn || '=' || outcome, '; ') into v_bad from sec_obs
+  where persona = 'anon' and outcome <> 'DENIED' and not (fn = any (v_public));
+  if v_bad is not null then raise exception '11.1 anon reached: %', v_bad; end if;
+
+  -- allow-lists per persona
+  select string_agg(fn || ' [' || persona || ']=' || outcome, '; ') into v_bad from sec_obs
+  where outcome like 'ok%' and not (fn = any (v_helpers || v_public)) and (
+       (persona = 'member' and not (fn = any (v_member_ok)))
+    or (persona = 'staff' and not (fn = any (v_staff_ok)))
+    or (persona = 'suspended' and not (fn = any (v_suspended_ok))));
+  if v_bad is not null then raise exception '11.1 functions answered for a persona outside its allow-list: %', v_bad; end if;
+
+  -- data leaks: the victim's identity/health/notes never reach another member,
+  -- another gym or a suspended account; health never reaches staff without permission
+  select string_agg(fn || ' [' || persona || ']=' || outcome, '; ') into v_bad from sec_obs
+  where fn <> 'invoice_public_get(text)' and (
+       (persona in ('anon', 'member', 'other_admin', 'suspended') and outcome like '%LEAK%')
+    or (persona = 'staff' and outcome like '%LEAK_HEALTH%'));
+  if v_bad is not null then raise exception '11.1 data leak: %', v_bad; end if;
+
+  -- writes to gym A data only by the owner, or by member/staff through their own actions
+  select string_agg(fn || ' [' || persona || ']=' || outcome, '; ') into v_bad from sec_obs
+  where outcome like '%MUTATED%' and fn <> 'invoice_public_get(text)' and (
+       persona in ('anon', 'other_admin', 'suspended')
+    or (persona = 'member' and not (fn = any (v_member_mutate)))
+    or (persona = 'staff' and not (fn = any (v_staff_mutate))));
+  if v_bad is not null then raise exception '11.1 unauthorised write to another tenant/member: %', v_bad; end if;
+
+  -- positive controls: the arguments are realistic enough to succeed for the right persona
+  select count(*) into v_count from sec_obs where persona = 'admin' and outcome like 'ok%';
+  if v_count < 110 then raise exception '11.1 positive control: only % functions succeeded for the owner', v_count; end if;
+  select string_agg(x, ', ') into v_bad from unnest(array[
+      'member_portal_summary()', 'member_portal_invoices()', 'member_portal_update_preferences(jsonb)']) x
+    where not exists (select 1 from sec_obs where fn = x and persona = 'member' and outcome like 'ok%');
+  if v_bad is not null then raise exception '11.1 positive control: member could not use %', v_bad; end if;
+  select string_agg(x, ', ') into v_bad from unnest(array[
+      'members_list(jsonb)', 'member_get(uuid)', 'member_note_add(uuid, text, text)', 'attendance_check_in()', 'task_create(jsonb)']) x
+    where not exists (select 1 from sec_obs where fn = x and persona = 'staff' and outcome like 'ok%');
+  if v_bad is not null then raise exception '11.1 positive control: staff could not use %', v_bad; end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 2: targeted regressions for the 11.1 fixes
+-- ===========================================================================
+begin;
+insert into auth.users (id, email) values
+  ('e6000000-0000-0000-0000-000000000001', 'sec2.admin@example.test'),
+  ('e6000000-0000-0000-0000-000000000002', 'sec2.member@example.test'),
+  ('e6000000-0000-0000-0000-000000000003', 'sec2.staff@example.test'),
+  ('e6000000-0000-0000-0000-000000000004', 'sec2.admin.nohealth@example.test');
+insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+  ('e7000000-0000-0000-0000-000000000001', 'Sec Two LLP', 'Sec Two', 'Street', 'Pune', 'MH', '411001', '+919876522001', 's2@example.test');
+insert into profiles (id, gym_id, email, display_name, account_status) values
+  ('e6000000-0000-0000-0000-000000000001', 'e7000000-0000-0000-0000-000000000001', 'sec2.admin@example.test', 'Sec2 Admin', 'active'),
+  ('e6000000-0000-0000-0000-000000000002', 'e7000000-0000-0000-0000-000000000001', 'sec2.member@example.test', 'Sec2 Member', 'active'),
+  ('e6000000-0000-0000-0000-000000000003', 'e7000000-0000-0000-0000-000000000001', 'sec2.staff@example.test', 'Sec2 Staff', 'active'),
+  ('e6000000-0000-0000-0000-000000000004', 'e7000000-0000-0000-0000-000000000001', 'sec2.admin.nohealth@example.test', 'Sec2 Admin NH', 'active');
+insert into user_roles (user_id, gym_id, role, permissions) values
+  ('e6000000-0000-0000-0000-000000000001', 'e7000000-0000-0000-0000-000000000001', 'admin', '{}'),
+  ('e6000000-0000-0000-0000-000000000002', 'e7000000-0000-0000-0000-000000000001', 'member', '{}'),
+  ('e6000000-0000-0000-0000-000000000003', 'e7000000-0000-0000-0000-000000000001', 'staff', '{"health_access": true}'),
+  ('e6000000-0000-0000-0000-000000000004', 'e7000000-0000-0000-0000-000000000001', 'admin', '{"health_access": false}');
+insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on) values
+  ('e8000000-0000-0000-0000-000000000001', 'e7000000-0000-0000-0000-000000000001', 'S2-1', 'e6000000-0000-0000-0000-000000000002',
+   'Sec2 Linked', '+919811133301', 'EC', '+919800000001', current_date),
+  ('e8000000-0000-0000-0000-000000000002', 'e7000000-0000-0000-0000-000000000001', 'S2-2', null,
+   'Sec2 Unlinked', '+919811133302', 'EC', '+919800000002', current_date);
+insert into health_declarations (gym_id, member_id, version, ongoing_conditions, emergency_contact_name, emergency_contact_phone,
+  privacy_acknowledged, acknowledgement_version, is_current) values
+  ('e7000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000001', 1, 'OWN-CONDITION', 'EC', '+919800000001', true, 'v1', true),
+  ('e7000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000002', 1, 'OTHER-CONDITION', 'EC', '+919800000002', true, 'v1', true);
+
+-- 11.1.1 health_list: a member reads only their own declarations
+select test.login('e6000000-0000-0000-0000-000000000002');
+set local role authenticated;
+do $$
+declare v jsonb;
+begin
+  v := health_list('e8000000-0000-0000-0000-000000000001');
+  if v::text not like '%OWN-CONDITION%' then raise exception 'Member must read own health declaration'; end if;
+  begin
+    v := health_list('e8000000-0000-0000-0000-000000000002');
+    raise exception 'LEAK: member read the health declaration of a member without a login: %', v;
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+end $$;
+reset role;
+
+-- staff with explicit health permission may read; admin without it may not
+select test.login('e6000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if health_list('e8000000-0000-0000-0000-000000000002')::text not like '%OTHER-CONDITION%' then
+    raise exception 'Staff with health_access must read health declarations';
+  end if;
+end $$;
+reset role;
+select test.login('e6000000-0000-0000-0000-000000000004');
+set local role authenticated;
+do $$
+begin
+  begin
+    perform health_list('e8000000-0000-0000-0000-000000000002');
+    raise exception 'Admin with health_access=false read health declarations';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+  if member_get('e8000000-0000-0000-0000-000000000002') -> 'health_declaration' <> 'null'::jsonb then
+    raise exception 'member_get must hide health from an admin without health_access';
+  end if;
+end $$;
+reset role;
+
+-- 11.1.2 member_get: a suspended admin with a still-valid JWT is refused
+update profiles set account_status = 'suspended' where id = 'e6000000-0000-0000-0000-000000000001';
+select test.login('e6000000-0000-0000-0000-000000000001');
+set local role authenticated;
+do $$
+begin
+  begin
+    perform member_get('e8000000-0000-0000-0000-000000000002');
+    raise exception 'Suspended admin could read a member record';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+end $$;
+reset role;
+update profiles set account_status = 'active' where id = 'e6000000-0000-0000-0000-000000000001';
+
+-- 11.1.3 password hook: attempt limit counts only real (hook-recorded) failures
+do $$
+declare
+  v jsonb;
+  i integer;
+begin
+  -- 25 anon-reported failures for the address must not lock the account
+  for i in 1 .. 25 loop
+    perform auth_login_failure_record('sec2.admin@example.test', 'invalid_credentials');
+  end loop;
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000001', 'valid', true));
+  if v ->> 'decision' <> 'continue' then raise exception 'App-reported failures must not lock an account: %', v; end if;
+  for i in 1 .. 9 loop
+    v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000001', 'valid', false));
+    if v ->> 'decision' <> 'continue' then raise exception 'Rejected too early at attempt %', i; end if;
+  end loop;
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000001', 'valid', false));
+  if v ->> 'decision' <> 'reject' then raise exception '10th failure must trigger the attempt limit: %', v; end if;
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000001', 'valid', true));
+  if v ->> 'decision' <> 'reject' then raise exception 'Correct password during the lock window must be rejected: %', v; end if;
+  if not exists (select 1 from auth_security_events where user_id = 'e6000000-0000-0000-0000-000000000001'
+                 and event_type = 'login_rate_limited' and reason = 'auth_hook') then
+    raise exception 'Lockout must be recorded as a security event';
+  end if;
+  -- another account is unaffected; unknown users continue
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000004', 'valid', true));
+  if v ->> 'decision' <> 'continue' then raise exception 'Lockout leaked to another account'; end if;
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', gen_random_uuid(), 'valid', false));
+  if v ->> 'decision' <> 'continue' then raise exception 'Unknown user must continue (no enumeration)'; end if;
+  -- the window passes
+  update auth_security_events set created_at = created_at - interval '16 minutes'
+  where user_id = 'e6000000-0000-0000-0000-000000000001';
+  v := hook_password_verification_attempt(jsonb_build_object('user_id', 'e6000000-0000-0000-0000-000000000001', 'valid', true));
+  if v ->> 'decision' <> 'continue' then raise exception 'Lock must expire after 15 minutes'; end if;
+  if has_function_privilege('authenticated', 'public.hook_password_verification_attempt(jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.hook_password_verification_attempt(jsonb)', 'execute') then
+    raise exception 'The Auth hook must not be callable by API roles';
+  end if;
+end $$;
+
+-- 11.1.4 client IP: the edge header wins over a spoofable X-Forwarded-For
+do $$
+begin
+  perform set_config('request.headers', '{"x-forwarded-for": "1.2.3.4, 9.9.9.9", "cf-connecting-ip": "5.6.7.8"}', true);
+  if request_client_ip() <> '5.6.7.8' then raise exception 'request_client_ip must prefer cf-connecting-ip'; end if;
+  perform set_config('request.headers', '{"x-forwarded-for": "1.2.3.4, 9.9.9.9"}', true);
+  if request_client_ip() <> '1.2.3.4' then raise exception 'request_client_ip fallback changed'; end if;
+  perform set_config('request.headers', '', true);
+  if request_client_ip() is not null then raise exception 'No headers must give no IP'; end if;
+end $$;
+
+-- 11.1.5 / 11.1.6 / 11.1.7 catalogue: search_path, server-only tables, one permissive policy per command
+do $$
+declare v_bad text;
+begin
+  select string_agg(p.oid::regprocedure::text, ', ') into v_bad
+  from pg_proc p where p.pronamespace = 'public'::regnamespace
+    and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+    and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');
+  if v_bad is not null then raise exception 'Functions without a fixed search_path: %', v_bad; end if;
+
+  select string_agg(c.relname, ', ') into v_bad from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
+    and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname);
+  if v_bad is not null then raise exception 'RLS tables without any policy: %', v_bad; end if;
+  select string_agg(t, ', ') into v_bad from unnest(array['health_declaration_reviews', 'invoice_share_links',
+    'provider_webhook_events', 'rate_limit_counters']) t
+  where not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t
+                      and p.permissive = 'RESTRICTIVE' and p.qual = 'false')
+     or exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t and p.permissive = 'PERMISSIVE');
+  if v_bad is not null then raise exception 'Server-only tables need exactly a deny-all policy: %', v_bad; end if;
+
+  select string_agg(distinct a.tablename || ':' || b.cmd, ', ') into v_bad
+  from pg_policies a join pg_policies b on b.schemaname = a.schemaname and b.tablename = a.tablename and b.policyname <> a.policyname
+  where a.schemaname = 'public' and a.permissive = 'PERMISSIVE' and b.permissive = 'PERMISSIVE'
+    and a.roles && b.roles and (a.cmd = b.cmd or a.cmd = 'ALL' or b.cmd = 'ALL');
+  if v_bad is not null then raise exception 'Multiple permissive policies for one command: %', v_bad; end if;
+end $$;
+
+-- merged policies keep the same row access (grants are revoked in production;
+-- granted here inside the rolled-back transaction only to exercise RLS)
+grant select on members, health_declarations to authenticated;
+select test.login('e6000000-0000-0000-0000-000000000002');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from health_declarations) <> 1 or (select count(*) from members) <> 1
+     or (select count(*) from profiles) <> 1 or (select count(*) from user_roles) <> 1 then
+    raise exception 'Member must see only own rows after the policy merge';
+  end if;
+end $$;
+reset role;
+select test.login('e6000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from members) <> 2 or (select count(*) from health_declarations) <> 2
+     or (select count(*) from profiles) <> 1 then
+    raise exception 'Staff row access changed after the policy merge';
+  end if;
+end $$;
+reset role;
+select test.login('e6000000-0000-0000-0000-000000000001');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from members) <> 2 or (select count(*) from profiles) <> 4
+     or (select count(*) from user_roles) <> 4 then
+    raise exception 'Admin row access changed after the policy merge';
+  end if;
+end $$;
+reset role;
+select test.login('e6000000-0000-0000-0000-000000000004');
+set local role authenticated;
+do $$
+begin
+  -- admin without health permission sees no health rows
+  if (select count(*) from health_declarations) <> 0 then raise exception 'Admin without health_access sees health rows'; end if;
+end $$;
+reset role;
+select test.login('e1000000-0000-0000-0000-0000000000ff');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from members) + (select count(*) from profiles) <> 0 then
+    raise exception 'An unknown user sees rows';
+  end if;
+end $$;
+reset role;
+rollback;
+
+-- ===== 11_2_correctness tests =====
+-- 11.2 business-correctness tests. Parts 1-6 roll back; part 7 (concurrency)
+-- commits its own fixtures because two real connections (dblink) must see them.
+
+create or replace function test.c2_fixtures()
+returns void
+language plpgsql
+as $$
+begin
+  insert into auth.users (id, email) values
+    ('e5000000-0000-0000-0000-000000000001', 'c2.owner@example.test'),
+    ('e5000000-0000-0000-0000-000000000002', 'c2.staff@example.test'),
+    ('e5000000-0000-0000-0000-000000000003', 'c2.member@example.test'),
+    ('e5000000-0000-0000-0000-000000000004', 'c2.other@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    ('e5100000-0000-0000-0000-000000000001', 'Correct Gym LLC', 'Correct Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'cg2@example.test'),
+    ('e5100000-0000-0000-0000-000000000002', 'Other Gym LLC', 'Other Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543211', 'og2@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('e5000000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'c2.owner@example.test', 'Owner', 'active'),
+    ('e5000000-0000-0000-0000-000000000002', 'e5100000-0000-0000-0000-000000000001', 'c2.staff@example.test', 'Staff', 'active'),
+    ('e5000000-0000-0000-0000-000000000003', 'e5100000-0000-0000-0000-000000000001', 'c2.member@example.test', 'Member', 'active'),
+    ('e5000000-0000-0000-0000-000000000004', 'e5100000-0000-0000-0000-000000000002', 'c2.other@example.test', 'Other Owner', 'active');
+  insert into user_roles (user_id, gym_id, role, assigned_by) values
+    ('e5000000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'admin', 'e5000000-0000-0000-0000-000000000001'),
+    ('e5000000-0000-0000-0000-000000000002', 'e5100000-0000-0000-0000-000000000001', 'staff', 'e5000000-0000-0000-0000-000000000001'),
+    ('e5000000-0000-0000-0000-000000000003', 'e5100000-0000-0000-0000-000000000001', 'member', 'e5000000-0000-0000-0000-000000000001'),
+    ('e5000000-0000-0000-0000-000000000004', 'e5100000-0000-0000-0000-000000000002', 'admin', 'e5000000-0000-0000-0000-000000000004');
+  insert into staff_profiles (id, gym_id, user_id, staff_code, full_name, phone, email, designation, joining_date) values
+    ('e5200000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'e5000000-0000-0000-0000-000000000002', 'ST-01', 'Staff One', '+919876500101', 'c2.staff@example.test', 'Trainer', date '2026-01-01');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('e5300000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'CG2-0001', 'e5000000-0000-0000-0000-000000000003', 'Member One', '+919876510001', 'E', '+919876510002', date '2026-01-01', 'active'),
+    ('e5300000-0000-0000-0000-000000000002', 'e5100000-0000-0000-0000-000000000001', 'CG2-0002', null, 'Member Two', '+919876510003', 'E', '+919876510004', date '2026-01-01', 'active'),
+    ('e5300000-0000-0000-0000-000000000003', 'e5100000-0000-0000-0000-000000000002', 'OG2-0001', null, 'Other Member', '+919876510005', 'E', '+919876510006', date '2026-01-01', 'active');
+  insert into notification_preferences (member_id, gym_id, whatsapp_enabled, email_enabled, service_updates, payment_reminders, rejoining_marketing) values
+    ('e5300000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', true, false, true, true, true),
+    ('e5300000-0000-0000-0000-000000000002', 'e5100000-0000-0000-0000-000000000001', true, false, true, true, true);
+  insert into membership_plans (id, gym_id, name, plan_type, duration_months, price_minor, tax_rate_bps, tax_inclusive, freeze_allowed, max_freeze_days, is_active) values
+    ('e5400000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'Monthly', 'monthly', 1, 150000, 0, false, true, 10, true),
+    ('e5400000-0000-0000-0000-000000000002', 'e5100000-0000-0000-0000-000000000001', 'Quarterly', 'quarterly', 3, 400000, 0, false, false, 0, true);
+  update notification_templates set is_active = true where gym_id = 'e5100000-0000-0000-0000-000000000001' and channel = 'whatsapp';
+  update gyms set settings = settings || '{"whatsapp_mode":"cloud_api"}'::jsonb where id = 'e5100000-0000-0000-0000-000000000001';
+end;
+$$;
+
+create or replace function test.c2_expect(p_sql text, p_code text, p_label text)
+returns void
+language plpgsql
+as $$
+begin
+  begin
+    execute p_sql;
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> p_code then
+      declare v_hint text; begin get stacked diagnostics v_hint = pg_exception_hint;
+      raise exception '%: expected %, got % (%)', p_label, p_code, sqlerrm, v_hint; end;
+    end if;
+    return;
+  when others then
+    raise exception '%: expected app error %, got SQLSTATE % (%)', p_label, p_code, sqlstate, sqlerrm;
+  end;
+  raise exception '%: expected error % but the call succeeded', p_label, p_code;
+end;
+$$;
+grant execute on all functions in schema test to anon, authenticated, service_role;
+
+-- ===========================================================================
+-- Part 1: member merge moves every child record and the login
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare
+  v_src uuid := 'e5300000-0000-0000-0000-000000000001';  -- has the member login
+  v_tgt uuid := 'e5300000-0000-0000-0000-000000000002';
+  m memberships; i invoices; p payments; r record; v_left bigint; v_bad text := '';
+begin
+  -- source: an old paid period with a credit note; target: a later period
+  m := membership_create(jsonb_build_object('member_id', v_src, 'plan_id', 'e5400000-0000-0000-0000-000000000001',
+        'start_date', business_today() - 120));
+  select * into i from invoices where membership_id = m.id;
+  perform invoice_adjustment_create(i.id, 'credit_note', 10000, 'loyalty credit');
+  p := payment_record(jsonb_build_object('member_id', v_src, 'membership_id', m.id, 'amount_minor', 140000, 'mode', 'cash'));
+  perform membership_create(jsonb_build_object('member_id', v_tgt, 'plan_id', 'e5400000-0000-0000-0000-000000000001',
+        'start_date', business_today()));
+  perform member_note_add(v_src, 'Prefers morning batch', 'general');
+  perform privacy_request_create(v_src, 'access', 'Wants a copy of records');
+  insert into payment_orders (gym_id, order_ref, member_id, plan_id, kind, created_via, plan_name_snapshot, base_minor,
+      discount_minor, taxable_minor, tax_minor, tax_rate_bps, tax_inclusive, amount_minor, start_date, expires_at, created_by,
+      vpa_snapshot, payee_name_snapshot)
+    values ('e5100000-0000-0000-0000-000000000001', 'RGP-AAAAAA', v_src, 'e5400000-0000-0000-0000-000000000001', 'new', 'desk',
+      'Monthly', 150000, 0, 150000, 0, 0, false, 150000, business_today(), now() + interval '30 minutes', auth.uid(),
+      'gym@okicici', 'Correct Gym');
+  insert into coupons (gym_id, code, kind, amount_minor) values ('e5100000-0000-0000-0000-000000000001', 'MERGE1', 'flat', 500);
+  insert into coupon_redemptions (gym_id, coupon_id, member_id, plan_id, kind, reference, base_minor, discount_minor)
+    select gym_id, id, v_src, 'e5400000-0000-0000-0000-000000000001', 'new', 'merge-test', 150000, 500 from coupons where code = 'MERGE1';
+  perform health_declaration_submit(v_src, jsonb_build_object('privacy_acknowledged', true,
+        'emergency_contact_name', 'Contact', 'emergency_contact_phone', '9876510099'));
+  insert into health_access_log (gym_id, member_id, accessed_by, actor_role, access_kind)
+    values ('e5100000-0000-0000-0000-000000000001', v_src, auth.uid(), 'admin', 'profile_view');
+
+  perform member_merge(v_src, v_tgt, 'Same person registered twice');
+
+  -- every table with a foreign key to members (except the merge bookkeeping)
+  for r in
+    select c.conrelid::regclass::text as tbl, a.attname as col
+    from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and c.confrelid = 'members'::regclass and c.conrelid <> 'members'::regclass
+  loop
+    execute format('select count(*) from %s where %I = $1', r.tbl, r.col) into v_left using v_src;
+    if v_left > 0 then v_bad := v_bad || format('%s.%s=%s ', r.tbl, r.col, v_left); end if;
+  end loop;
+  if (select count(*) from consent_records where subject_id = v_src) > 0 then v_bad := v_bad || 'consent_records '; end if;
+  if v_bad <> '' then raise exception 'merge left records on the merged-away member: %', v_bad; end if;
+
+  if (select auth_user_id from members where id = v_tgt) is distinct from 'e5000000-0000-0000-0000-000000000003'::uuid
+     or (select auth_user_id from members where id = v_src) is not null then
+    raise exception 'merge did not carry the member login to the kept record';
+  end if;
+  if (select merged_into_member_id from members where id = v_src) <> v_tgt then raise exception 'source not marked merged'; end if;
+  if not exists (select 1 from invoice_adjustments where member_id = v_tgt) then raise exception 'credit note not moved'; end if;
+  if not exists (select 1 from audit_logs where action = 'member.merged' and entity_id = v_tgt and (context ->> 'login') = 'moved') then
+    raise exception 'merge audit missing login outcome';
+  end if;
+  -- the append-only guards still hold outside a merge
+  begin
+    update invoice_adjustments set reason = 'tampered' where member_id = v_tgt;
+    raise exception 'invoice adjustment became editable';
+  exception when check_violation then null; end;
+  begin
+    update health_access_log set member_id = v_src where member_id = v_tgt;
+    raise exception 'health access log became editable';
+  exception when check_violation then null; end;
+end $$;
+rollback;
+
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+begin
+  perform membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000001',
+    'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', business_today()));
+  perform membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000002',
+    'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', business_today() + 10));
+  perform test.c2_expect($q$select member_merge('e5300000-0000-0000-0000-000000000001', 'e5300000-0000-0000-0000-000000000002', 'duplicate record')$q$,
+    'CONFLICT', 'merge with overlapping periods must be refused');
+  perform test.c2_expect($q$select member_merge('e5300000-0000-0000-0000-000000000001', 'e5300000-0000-0000-0000-000000000003', 'duplicate record')$q$,
+    'NOT_FOUND', 'merge across gyms');
+end $$;
+-- staff cannot merge
+select test.login('e5000000-0000-0000-0000-000000000002');
+do $$
+begin
+  perform test.c2_expect($q$select member_merge('e5300000-0000-0000-0000-000000000001', 'e5300000-0000-0000-0000-000000000002', 'duplicate record')$q$,
+    'FORBIDDEN', 'staff merge');
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 2: membership maths, plans, GST, freeze / extend / hold
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare
+  t record; m1 memberships; m2 memberships; m3 memberships; pl membership_plans; i invoices; v_next date;
+begin
+  -- End-date rule as implemented (owner decision pending on month-end starts):
+  -- start + N calendar months - 1 day; PostgreSQL clamps 31 Jan + 1 month to
+  -- 28 Feb, so a 31 Jan start ends 27 Feb.
+  if membership_end_date('2026-01-15', 1, null) <> '2026-02-14' then raise exception 'monthly end date'; end if;
+  if membership_end_date('2026-01-31', 1, null) <> '2026-02-27' then raise exception 'month-end rule changed: %', membership_end_date('2026-01-31', 1, null); end if;
+  if membership_end_date('2028-01-31', 1, null) <> '2028-02-28' then raise exception 'leap-year month-end rule'; end if;
+  if membership_end_date('2026-03-31', 1, null) <> '2026-04-29' then raise exception '31 Mar + 1 month'; end if;
+  if membership_end_date('2026-03-01', 12, null) <> '2027-02-28' then raise exception 'yearly end date'; end if;
+  if membership_end_date('2026-03-01', 0, 10) <> '2026-03-10' then raise exception 'custom days end date'; end if;
+
+  -- GST maths: integer paise, half-up rounding, inclusive and exclusive
+  select * into t from calc_invoice_totals(118000, 0, 1800, true);
+  if (t.taxable_minor, t.tax_minor, t.total_minor) <> (100000, 18000, 118000) then raise exception 'inclusive GST %', t; end if;
+  select * into t from calc_invoice_totals(100000, 0, 1800, false);
+  if (t.taxable_minor, t.tax_minor, t.total_minor) <> (100000, 18000, 118000) then raise exception 'exclusive GST %', t; end if;
+  select * into t from calc_invoice_totals(99999, 0, 1800, true);
+  if (t.tax_minor, t.taxable_minor + t.tax_minor) <> (15254, 99999) then raise exception 'inclusive rounding %', t; end if;
+  select * into t from calc_invoice_totals(33333, 0, 1800, false);
+  if (t.tax_minor, t.total_minor) <> (6000, 39333) then raise exception 'exclusive rounding %', t; end if;
+  select * into t from calc_invoice_totals(150000, 20000, 500, false);
+  if (t.discount_minor, t.taxable_minor, t.tax_minor, t.total_minor) <> (20000, 130000, 6500, 136500) then raise exception 'discount before tax %', t; end if;
+
+  -- Plans: tax is not stored while GST is off (SOP 12.3)
+  pl := plan_save('{"name":"Taxed","plan_type":"monthly","duration_months":1,"price_minor":100000,"tax_rate_bps":1800,"tax_inclusive":false}');
+  if pl.tax_rate_bps <> 0 then raise exception 'plan kept a tax rate while GST is off'; end if;
+  perform test.c2_expect($q$select plan_save('{"name":"Bad","plan_type":"monthly","duration_months":1,"price_minor":100000,"grace_days":-1}')$q$,
+    'VALIDATION', 'negative grace days');
+
+  -- Discount equal to the price: clean validation error (was a raw check violation)
+  perform test.c2_expect($q$select membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000002',
+      'plan_id','e5400000-0000-0000-0000-000000000001','discount_minor',150000))$q$, 'VALIDATION', 'discount = price');
+
+  -- Renewal starts the day after the current end; price snapshot survives a plan price change
+  m1 := membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000001',
+        'plan_id','e5400000-0000-0000-0000-000000000001','start_date', business_today() - 5, 'discount_minor', 10000));
+  if m1.total_minor <> 140000 or m1.discount_minor <> 10000 then raise exception 'membership totals %', m1; end if;
+  update membership_plans set price_minor = 175000 where id = 'e5400000-0000-0000-0000-000000000001';
+  m2 := membership_renew(m1.id, '{"plan_id":"e5400000-0000-0000-0000-000000000001"}');
+  if m2.start_date <> m1.end_date + 1 then raise exception 'renewal must start after the current end: % vs %', m2.start_date, m1.end_date; end if;
+  if m2.price_minor <> 175000 or (select price_minor from memberships where id = m1.id) <> 150000 then raise exception 'price snapshot'; end if;
+  select * into i from invoices where membership_id = m1.id;
+  if i.total_minor <> 140000 or i.discount_minor <> 10000 then raise exception 'invoice snapshot %', i; end if;
+  perform test.c2_expect(format($q$select membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000001',
+      'plan_id','e5400000-0000-0000-0000-000000000001','start_date', %L))$q$, m1.end_date), 'CONFLICT', 'overlapping period');
+
+  -- Freeze: may not run into the renewal that already starts after this period
+  perform test.c2_expect(format($q$select membership_freeze(%L, business_today(), business_today() + 4, 'travel freeze')$q$, m1.id),
+    'CONFLICT', 'freeze overlapping the next membership');
+  -- Extension: same
+  perform test.c2_expect(format($q$select membership_extend(%L, 3, 'goodwill extension')$q$, m1.id),
+    'CONFLICT', 'extension overlapping the next membership');
+  if exists (select 1 from memberships a join memberships b on a.member_id = b.member_id and a.id < b.id
+             and a.status <> 'cancelled' and b.status <> 'cancelled' and a.start_date <= b.end_date and a.end_date >= b.start_date
+             where a.member_id = 'e5300000-0000-0000-0000-000000000001') then
+    raise exception 'overlapping memberships exist';
+  end if;
+
+  -- Hold release follows the dates (an expired period does not come back 'active')
+  m3 := membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000002',
+        'plan_id','e5400000-0000-0000-0000-000000000002','start_date', business_today() - 200));
+  m3 := membership_set_hold(m3.id, true, 'medical leave');
+  if m3.status <> 'on_hold' then raise exception 'hold not applied'; end if;
+  m3 := membership_set_hold(m3.id, false, 'back from leave');
+  if m3.status <> 'expired' then raise exception 'released hold on an ended period must be expired, got %', m3.status; end if;
+  -- Extending an expired period re-derives the status
+  m3 := membership_extend(m3.id, 120, 'compensation for closure');
+  v_next := m3.end_date + 1;
+  if m3.status not in ('active', 'expiring_soon') then raise exception 'extended period status %', m3.status; end if;
+  if not exists (select 1 from audit_logs where entity_id = m3.id and action = 'membership.extended') then raise exception 'extension not audited'; end if;
+
+  -- Freeze days are capped per membership (plan max 10), not per freeze
+  m3 := membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000002',
+        'plan_id','e5400000-0000-0000-0000-000000000001','start_date', v_next));
+  m3 := membership_freeze(m3.id, v_next + 2, v_next + 7, 'travel freeze');   -- 6 days
+  if m3.end_date <> membership_end_date(v_next, 1, null) + 6 or m3.freeze_days_used <> 6 then raise exception 'freeze maths %', m3; end if;
+  if m3.status = 'frozen' then raise exception 'a freeze starting later must not mark the membership frozen today'; end if;
+  perform test.c2_expect(format($q$select membership_freeze(%L, %L, %L, 'second freeze')$q$, m3.id, v_next + 10, v_next + 14),
+    'VALIDATION', 'cumulative freeze days above the plan maximum');
+  perform test.c2_expect(format($q$select membership_freeze(%L, %L, %L, 'overlapping freeze')$q$, m3.id, v_next + 5, v_next + 6),
+    'CONFLICT', 'freeze overlapping the recorded freeze');
+  m3 := membership_freeze(m3.id, v_next + 10, v_next + 13, 'second freeze');  -- 4 more = 10
+  if m3.freeze_days_used <> 10 then raise exception 'freeze days used %', m3.freeze_days_used; end if;
+
+end $$;
+do $$
+declare m memberships; i1 invoices; i2 invoices;
+begin
+  m := membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000002',
+        'plan_id','e5400000-0000-0000-0000-000000000001','start_date', business_today() + 100, 'create_invoice', false));
+  perform test.c2_expect(format($q$select invoice_finalize(%L, business_today() + 1)$q$, m.id), 'VALIDATION', 'future invoice date');
+  perform test.c2_expect(format($q$select invoice_finalize(%L, business_today() - 400)$q$, m.id), 'VALIDATION', 'invoice dated in an earlier FY');
+  i1 := invoice_finalize(m.id);
+  i2 := invoice_finalize(m.id);
+  if i1.id <> i2.id then raise exception 'invoice_finalize issued a second invoice'; end if;
+  if i1.invoice_no !~ ('^RG/' || financial_year_for(business_today()) || '/[0-9]{5}$') then raise exception 'invoice number format %', i1.invoice_no; end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 3: part payments, balances, credit/debit notes, reversals, disputes,
+-- cancellation, reminder stop
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare
+  v_mem uuid := 'e5300000-0000-0000-0000-000000000002';
+  m memberships; i invoices; p1 payments; p2 payments; v_ovd uuid; v_manual uuid;
+begin
+  m := membership_create(jsonb_build_object('member_id', v_mem, 'plan_id', 'e5400000-0000-0000-0000-000000000001',
+        'start_date', business_today() - 20));
+  select * into i from invoices where membership_id = m.id;
+  if (i.total_minor, i.amount_paid_minor, i.balance_minor) <> (150000, 0, 150000) then raise exception 'new invoice %', i; end if;
+  insert into notification_outbox (gym_id, member_id, membership_id, category, channel, template_key, scheduled_at,
+      cycle_key, idempotency_key, anchor_kind, anchor_date)
+    values (m.gym_id, v_mem, m.id, 'membership_overdue', 'whatsapp', 'whatsapp_membership_overdue', now() + interval '1 day',
+      m.id || ':x', 'c2-overdue-1', 'due', m.due_date) returning id into v_ovd;
+  insert into notification_outbox (gym_id, member_id, membership_id, category, channel, template_key, scheduled_at,
+      cycle_key, idempotency_key, anchor_kind, anchor_date, status)
+    values (m.gym_id, v_mem, m.id, 'membership_overdue', 'whatsapp', 'whatsapp_membership_overdue', now() - interval '1 hour',
+      m.id || ':y', 'c2-overdue-2', 'due', m.due_date, 'ready_manual') returning id into v_manual;
+
+  -- part payment
+  p1 := payment_record(jsonb_build_object('member_id', v_mem, 'membership_id', m.id, 'amount_minor', 50000, 'mode', 'upi', 'reference', '123456789012'));
+  select * into i from invoices where id = i.id;
+  if (i.amount_paid_minor, i.balance_minor) <> (50000, 100000) then raise exception 'part payment balance %', i; end if;
+  if (select status from notification_outbox where id = v_ovd) <> 'scheduled' then raise exception 'part payment must not stop reminders'; end if;
+  perform test.c2_expect(format($q$select payment_record(jsonb_build_object('member_id', %L, 'membership_id', %L, 'amount_minor', 100001, 'mode', 'cash'))$q$, v_mem, m.id),
+    'VALIDATION', 'overpayment');
+  perform test.c2_expect(format($q$select payment_record(jsonb_build_object('member_id', %L, 'membership_id', %L, 'amount_minor', 100, 'mode', 'card'))$q$, v_mem, m.id),
+    'VALIDATION', 'card payment without reference');
+
+  -- credit note 30000 then pay the remaining 70000: reminders stop (before: total - paid > 0 kept them)
+  perform invoice_adjustment_create(i.id, 'credit_note', 30000, 'loyalty discount after invoicing');
+  select * into i from invoices where id = i.id;
+  if i.balance_minor <> 70000 then raise exception 'balance after credit note %', i.balance_minor; end if;
+  p2 := payment_record(jsonb_build_object('member_id', v_mem, 'membership_id', m.id, 'amount_minor', 70000, 'mode', 'cash'));
+  select * into i from invoices where id = i.id;
+  if i.balance_minor <> 0 then raise exception 'not settled %', i; end if;
+  if (select status from notification_outbox where id = v_ovd) <> 'cancelled' then raise exception 'settling after a credit note kept the overdue reminder'; end if;
+  if (select status from notification_outbox where id = v_manual) <> 'cancelled' then raise exception 'own-WhatsApp queue row survived the payment'; end if;
+  if ((select context ->> 'balance_after' from audit_logs where entity_id = p2.id and action = 'payment.recorded'))::integer <> 0 then
+    raise exception 'payment audit balance_after wrong';
+  end if;
+  -- receipts: one per payment, sequential per FY
+  if (select count(*) from receipts where payment_id in (p1.id, p2.id)) <> 2 then raise exception 'receipts missing'; end if;
+  if p1.receipt_no !~ ('^RG/RCP/' || financial_year_for(business_today()) || '/[0-9]{5}$') then raise exception 'receipt format %', p1.receipt_no; end if;
+
+  -- debit note re-opens a balance
+  perform invoice_adjustment_create(i.id, 'debit_note', 5000, 'late fee agreed with member');
+  select * into i from invoices where id = i.id;
+  if i.balance_minor <> 5000 then raise exception 'debit note balance %', i.balance_minor; end if;
+  perform test.c2_expect(format($q$select invoice_adjustment_create(%L, 'credit_note', 125001, 'too large credit')$q$, i.id),
+    'VALIDATION', 'credit note above net value');
+
+  -- dispute: flag keeps the payment counted until resolved; resolve reversed removes it
+  perform payment_flag_dispute(p1.id, 'Bank says not received');
+  select * into i from invoices where id = i.id;
+  if i.amount_paid_minor <> 120000 then raise exception 'flagging a dispute must not change the balance'; end if;
+  perform payment_dispute_resolve(p1.id, 'reversed', 'Bank confirmed failure');
+  select * into i from invoices where id = i.id;
+  if (i.amount_paid_minor, i.balance_minor) <> (70000, 55000) then raise exception 'after disputed reversal %', i; end if;
+  if not exists (select 1 from tasks where membership_id = m.id and task_type = 'payment_follow_up' and status = 'open') then
+    raise exception 'reversal with balance must open a follow-up';
+  end if;
+  perform test.c2_expect(format($q$select invoice_cancel(%L, 'cancel with payment')$q$, i.id), 'CONFLICT', 'cancel invoice with a paid payment');
+end $$;
+rollback;
+
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare
+  v_mem uuid := 'e5300000-0000-0000-0000-000000000002';
+  m memberships; i invoices; p1 payments; p2 payments;
+begin
+  -- Fully paid, then a large credit note leaves a refund due. Reversing one
+  -- payment only reduces the refund: no "balance outstanding" follow-up.
+  m := membership_create(jsonb_build_object('member_id', v_mem, 'plan_id', 'e5400000-0000-0000-0000-000000000001'));
+  select * into i from invoices where membership_id = m.id;
+  p1 := payment_record(jsonb_build_object('member_id', v_mem, 'membership_id', m.id, 'amount_minor', 100000, 'mode', 'cash'));
+  p2 := payment_record(jsonb_build_object('member_id', v_mem, 'membership_id', m.id, 'amount_minor', 50000, 'mode', 'cash'));
+  perform invoice_adjustment_create(i.id, 'credit_note', 100000, 'plan downgraded after payment');
+  select * into i from invoices where id = i.id;
+  if (i.balance_minor, i.refund_due_minor) <> (0, 100000) then raise exception 'refund due %', i; end if;
+  perform payment_reverse(p2.id, 'Duplicate cash entry');
+  select * into i from invoices where id = i.id;
+  if (i.balance_minor, i.refund_due_minor) <> (0, 50000) then raise exception 'after reversal %', i; end if;
+  if exists (select 1 from tasks where membership_id = m.id and task_type = 'payment_follow_up') then
+    raise exception 'reversal that leaves no balance opened a balance follow-up';
+  end if;
+  if not exists (select 1 from audit_logs where entity_id = p2.id and action = 'payment.reversed') then raise exception 'reversal not audited'; end if;
+  -- refunds & adjustments report lists the credit note and the reversal
+  if jsonb_array_length(report_run('refunds_adjustments', '{}') -> 'rows') < 2 then raise exception 'refunds report incomplete'; end if;
+  -- cancellation: reverse the remaining payment, then cancel; the invoice is closed and reminders stop
+  perform payment_reverse(p1.id, 'Member left, refunded');
+  perform invoice_cancel(i.id, 'Membership cancelled by owner');
+  select * into i from invoices where id = i.id;
+  if i.status <> 'cancelled' or i.balance_minor <> 0 then raise exception 'cancelled invoice %', i; end if;
+  if not exists (select 1 from invoice_adjustments where invoice_id = i.id and adjustment_type = 'cancellation') then
+    raise exception 'cancellation adjustment missing';
+  end if;
+end $$;
+-- staff cannot touch money (SOP 2)
+select test.login('e5000000-0000-0000-0000-000000000002');
+do $$
+begin
+  perform test.c2_expect($q$select payment_reverse(gen_random_uuid(), 'staff reversal')$q$, 'FORBIDDEN', 'staff reversal');
+  perform test.c2_expect($q$select plan_save('{"name":"Cheap","plan_type":"monthly","duration_months":1,"price_minor":100}')$q$, 'FORBIDDEN', 'staff plan price');
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 4: scheduler (overdue cadence per settings, idempotency across runs and
+-- IST midnight, payment stop, rejoining rules, pause)
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+create temporary table c2_ids (k text primary key, id uuid) on commit drop;
+do $$
+declare m memberships; e memberships;
+begin
+  -- IST business-date edges
+  if (timestamptz '2026-12-03 18:29:59+00' at time zone 'Asia/Kolkata')::date <> '2026-12-03'
+     or (timestamptz '2026-12-03 18:30:00+00' at time zone 'Asia/Kolkata')::date <> '2026-12-04' then
+    raise exception 'IST midnight boundary';
+  end if;
+  if financial_year_for('2027-03-31') <> '26-27' or financial_year_for('2027-04-01') <> '27-28' then raise exception 'FY boundary'; end if;
+  -- unpaid monthly period starting 01 Jun 2026 (fee due that day)
+  m := membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000001',
+        'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', '2026-06-01'));
+  insert into c2_ids values ('overdue', m.id);
+  -- a period that ended 31 May 2026 for the rejoin rules
+  e := membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000002',
+        'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', '2026-05-01'));
+  perform payment_record(jsonb_build_object('member_id', e.member_id, 'membership_id', e.id, 'amount_minor', 150000, 'mode', 'cash'));
+  insert into c2_ids values ('ended', e.id);
+end $$;
+select test.login_service();
+do $$
+declare v_m uuid := (select id from c2_ids where k = 'overdue'); v_e uuid := (select id from c2_ids where k = 'ended');
+  v_days date[] := array['2026-06-04','2026-06-04','2026-06-05','2026-06-07','2026-06-07','2026-06-10','2026-06-13','2026-06-16']::date[];
+  d date; v_occ int[];
+begin
+  foreach d in array v_days loop perform reminder_schedule(d); end loop;
+  select array_agg(occurrence order by occurrence) into v_occ from notification_outbox
+  where membership_id = v_m and category = 'membership_overdue' and channel = 'whatsapp';
+  -- default policy (no settings stored): first notice due + 3 days, then every 3 days, at most 3
+  if v_occ is distinct from array[1, 2, 3] then raise exception 'default overdue cadence produced %', v_occ; end if;
+  if (select scheduled_at from notification_outbox where membership_id = v_m and category = 'membership_overdue' and occurrence = 1)
+     <> timestamptz '2026-06-04 11:00:00+05:30' then raise exception 'overdue notice not scheduled at the rule send time (IST)'; end if;
+  if (select count(*) from notification_outbox where membership_id = v_m and category = 'membership_overdue'
+      and (scheduled_at at time zone 'Asia/Kolkata')::date = '2026-06-07') <> 1 then raise exception 'second run on the same day duplicated'; end if;
+  -- rejoin: expiry notice on the end date, 7-day rejoin message + task (member opted in)
+  perform reminder_schedule('2026-05-31');
+  perform reminder_schedule('2026-05-31');
+  if (select count(*) from notification_outbox where membership_id = v_e and category = 'membership_expired') <> 1 then
+    raise exception 'expiry notice missing or duplicated';
+  end if;
+  if (select count(*) from notification_outbox where membership_id = v_e and category = 'membership_rejoin_7d') <> 1 then
+    raise exception 'rejoin message missing';
+  end if;
+  if (select count(*) from tasks where membership_id = v_e and task_type = 'renewal_follow_up') <> 1 then
+    raise exception 'rejoin follow-up task missing or duplicated';
+  end if;
+end $$;
+rollback;
+
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000001');
+create temporary table c2_ids (k text primary key, id uuid) on commit drop;
+do $$
+declare m memberships; e memberships;
+begin
+  perform settings_update(jsonb_build_object('settings', jsonb_build_object('reminder_policy', jsonb_build_object(
+    'overdue_repeat_days', 2, 'overdue_max_reminders', 5, 'overdue_stop', 'paid_or_max', 'max_delivery_attempts', 5))));
+  m := membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000001',
+        'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', '2026-06-01'));
+  insert into c2_ids values ('overdue', m.id);
+  e := membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000002',
+        'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', '2026-05-01'));
+  perform payment_record(jsonb_build_object('member_id', e.member_id, 'membership_id', e.id, 'amount_minor', 150000, 'mode', 'cash'));
+  insert into c2_ids values ('ended', e.id);
+  -- the member opted out of rejoining messages: no message, but the internal task stays
+  perform notification_preferences_save('e5300000-0000-0000-0000-000000000002', jsonb_build_object(
+    'whatsapp_enabled', true, 'email_enabled', false, 'service_updates', true, 'payment_reminders', true, 'rejoining_marketing', false));
+end $$;
+select test.login_service();
+do $$
+declare v_m uuid := (select id from c2_ids where k = 'overdue'); v_e uuid := (select id from c2_ids where k = 'ended'); v_occ int[];
+begin
+  perform reminder_schedule('2026-06-04');
+  perform reminder_schedule('2026-06-06');
+  select array_agg(occurrence order by occurrence) into v_occ from notification_outbox where membership_id = v_m and category = 'membership_overdue';
+  if v_occ is distinct from array[1, 2] then raise exception 'policy cadence (every 2 days) produced %', v_occ; end if;
+  if exists (select 1 from notification_outbox where membership_id = v_m and max_attempts <> 5) then
+    raise exception 'max_delivery_attempts policy not applied';
+  end if;
+  perform reminder_schedule('2026-06-07');
+  if exists (select 1 from notification_outbox where membership_id = v_e and category::text like 'membership_rejoin%') then
+    raise exception 'opted-out member received a rejoining message';
+  end if;
+  if (select count(*) from tasks where membership_id = v_e and task_type = 'renewal_follow_up') <> 1 then
+    raise exception 'rejoin task must be created regardless of marketing permission';
+  end if;
+end $$;
+-- pay the balance: the remaining cadence stops
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare v_m uuid := (select id from c2_ids where k = 'overdue');
+begin
+  perform payment_record(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000001', 'membership_id', v_m, 'amount_minor', 150000, 'mode', 'cash'));
+end $$;
+select test.login_service();
+do $$
+declare v_m uuid := (select id from c2_ids where k = 'overdue');
+begin
+  perform reminder_schedule('2026-06-08');
+  if (select count(*) from notification_outbox where membership_id = v_m and category = 'membership_overdue') <> 2 then
+    raise exception 'overdue reminders continued after payment';
+  end if;
+  if exists (select 1 from notification_outbox where membership_id = v_m and category = 'membership_overdue' and status = 'scheduled') then
+    raise exception 'pending overdue reminders not cancelled by payment';
+  end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 5: attendance (server time, after-midnight check-out, duplicates,
+-- corrections, monthly maths)
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+insert into attendance_records (id, gym_id, staff_id, attendance_date, shift_no, check_in_at, status)
+values ('e5500000-0000-0000-0000-000000000001', 'e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001',
+  business_today() - 1, 1, now() - interval '2 hours', 'present');
+select test.login('e5000000-0000-0000-0000-000000000002');
+do $$
+declare r attendance_records;
+begin
+  perform test.c2_expect('select attendance_check_in()', 'CONFLICT', 'check-in while the overnight shift is open');
+  r := attendance_check_out();
+  if r.id <> 'e5500000-0000-0000-0000-000000000001' or r.check_out_at is null or r.worked_minutes not between 119 and 121 then
+    raise exception 'overnight shift was not closed: %', r;
+  end if;
+  r := attendance_check_in();
+  if r.attendance_date <> business_today() or r.check_in_at <> now() then raise exception 'check-in must use server time'; end if;
+  perform test.c2_expect('select attendance_check_in()', 'CONFLICT', 'second open check-in');
+end $$;
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare r attendance_records;
+begin
+  perform test.c2_expect($q$select attendance_correct('e5500000-0000-0000-0000-000000000001', '25:00', null, 'present', 'typo fix')$q$,
+    'VALIDATION', 'invalid correction time');
+  r := attendance_correct('e5500000-0000-0000-0000-000000000001', '22:00', '02:00', 'present', 'night shift entered late');
+  if r.worked_minutes <> 240 or not r.is_corrected then raise exception 'overnight correction %', r; end if;
+  if (select count(*) from attendance_corrections where attendance_id = r.id) <> 1 then raise exception 'correction history missing'; end if;
+  if not exists (select 1 from audit_logs where entity_id = r.id and action = 'attendance.corrected') then raise exception 'correction not audited'; end if;
+end $$;
+rollback;
+
+begin;
+select test.c2_fixtures();
+-- November 2026: 30 days, Sundays (weekly off 0) on 1, 8, 15, 22, 29
+insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, check_out_at, status, worked_minutes, late_minutes) values
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-02', 1, '2026-11-02 06:00+05:30', '2026-11-02 14:00+05:30', 'present', 480, 0),
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-03', 1, '2026-11-03 09:45+05:30', '2026-11-03 17:45+05:30', 'late', 480, 30),
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-04', 1, '2026-11-04 06:00+05:30', '2026-11-04 09:20+05:30', 'half_day', 200, 0),
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-05', 1, null, null, 'leave', null, 0),
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-06', 1, '2026-11-06 06:00+05:30', '2026-11-06 09:00+05:30', 'present', 180, 0),
+  ('e5100000-0000-0000-0000-000000000001', 'e5200000-0000-0000-0000-000000000001', '2026-11-06', 2, '2026-11-06 17:00+05:30', '2026-11-06 20:00+05:30', 'present', 180, 0);
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare v jsonb;
+begin
+  v := attendance_monthly('2026-11', 'e5200000-0000-0000-0000-000000000001') -> 0;
+  if (v ->> 'working_days')::int <> 25 or (v ->> 'present_days')::int <> 4 or (v ->> 'late_marks')::int <> 1
+     or (v ->> 'half_days')::int <> 1 or (v ->> 'leave_days')::int <> 1 or (v ->> 'absent_days')::int <> 20
+     or (v ->> 'weekly_offs')::int <> 5 or (v ->> 'recorded_minutes')::int <> 1520 then
+    raise exception 'monthly summary maths: %', v;
+  end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 6: health versions + access log, privacy requests, tasks, audit trail
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+select test.login('e5000000-0000-0000-0000-000000000003');  -- the member themself
+do $$
+declare d1 health_declarations; d2 health_declarations;
+begin
+  d1 := health_declaration_submit('e5300000-0000-0000-0000-000000000001', jsonb_build_object('privacy_acknowledged', true,
+        'emergency_contact_name', 'Contact', 'emergency_contact_phone', '9876510099', 'injuries', 'Knee'));
+  d2 := health_declaration_submit('e5300000-0000-0000-0000-000000000001', jsonb_build_object('privacy_acknowledged', true,
+        'emergency_contact_name', 'Contact', 'emergency_contact_phone', '9876510099', 'injuries', 'None now'));
+  if (d1.version, d2.version) <> (1, 2) then raise exception 'declaration versions % %', d1.version, d2.version; end if;
+  perform test.c2_expect($q$select health_declaration_submit('e5300000-0000-0000-0000-000000000002', '{"privacy_acknowledged":true,"emergency_contact_name":"Xy","emergency_contact_phone":"9876510099"}')$q$,
+    'FORBIDDEN', 'member submitting for someone else');
+  perform member_portal_privacy_submit('correction', 'Please fix my date of birth');
+end $$;
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare v_req uuid; v_task tasks;
+begin
+  if (select count(*) from health_declarations where member_id = 'e5300000-0000-0000-0000-000000000001' and is_current) <> 1 then
+    raise exception 'exactly one current declaration expected';
+  end if;
+  perform health_list('e5300000-0000-0000-0000-000000000001');
+  if not exists (select 1 from health_access_log where member_id = 'e5300000-0000-0000-0000-000000000001' and accessed_by = auth.uid()) then
+    raise exception 'health access was not logged';
+  end if;
+  select id into v_req from privacy_requests where member_id = 'e5300000-0000-0000-0000-000000000001';
+  perform test.c2_expect(format($q$select privacy_request_resolve(%L, 'completed', null)$q$, v_req), 'VALIDATION', 'closing a privacy request needs a note');
+  perform privacy_request_resolve(v_req, 'completed', 'Date of birth corrected');
+  perform test.c2_expect(format($q$select privacy_request_resolve(%L, 'rejected', 'changed my mind')$q$, v_req), 'CONFLICT', 'reopen closed request');
+  v_task := task_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000002', 'title', 'Call about renewal',
+    'assigned_to', 'e5000000-0000-0000-0000-000000000002'));
+  perform test.c2_expect(format($q$select task_reschedule(%L, business_today() - 1, 'member asked later')$q$, v_task.id), 'VALIDATION', 'reschedule into the past');
+  v_task := task_reschedule(v_task.id, business_today() + 3, 'member asked later');
+  if v_task.due_date <> business_today() + 3 then raise exception 'reschedule'; end if;
+  v_task := task_escalate(v_task.id, 'member unhappy, owner to call');
+  if v_task.status <> 'escalated' or v_task.assigned_to <> 'e5000000-0000-0000-0000-000000000001' then raise exception 'escalation %', v_task; end if;
+  -- SOP 6 audit list: each sensitive action leaves an audit row
+  if (select count(distinct action) from audit_logs where gym_id = 'e5100000-0000-0000-0000-000000000001' and action in (
+      'health_declaration.submitted', 'privacy.request_submitted', 'privacy.request_completed', 'task.rescheduled', 'task.escalated')) <> 5 then
+    raise exception 'audit trail incomplete: %', (select array_agg(distinct action) from audit_logs where gym_id = 'e5100000-0000-0000-0000-000000000001');
+  end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 6b: registration welcome in own-WhatsApp mode (IT-1); scheduler
+-- reports reminders skipped for inactive templates (IT-2)
+-- ===========================================================================
+begin;
+select test.c2_fixtures();
+update gyms set settings = settings || '{"whatsapp_mode":"own_click","whatsapp_own_number":"+919876543210"}'::jsonb
+where id = 'e5100000-0000-0000-0000-000000000001';
+select test.login('e5000000-0000-0000-0000-000000000001');
+do $$
+declare v jsonb; v_id uuid; r jsonb;
+begin
+  v := member_create(jsonb_build_object('full_name', 'Welcome Person', 'phone', '9876519999',
+    'emergency_contact_name', 'Contact', 'emergency_contact_phone', '9876519998',
+    'whatsapp_enabled', true, 'service_updates', true));
+  v_id := (v -> 'member' ->> 'id')::uuid;
+  if (select status::text from notification_outbox where member_id = v_id and category = 'welcome' and channel = 'whatsapp')
+     is distinct from 'ready_manual' then
+    raise exception 'welcome for a new (enquiry) member must wait in the WhatsApp queue, got %: %',
+      (select status from notification_outbox where member_id = v_id and category = 'welcome'),
+      (select cancel_reason from notification_outbox where member_id = v_id and category = 'welcome');
+  end if;
+  -- other categories are still refused for an enquiry
+  insert into notification_outbox (gym_id, member_id, category, channel, template_key, scheduled_at, cycle_key, idempotency_key)
+  values ('e5100000-0000-0000-0000-000000000001', v_id, 'invoice_ready', 'whatsapp', 'whatsapp_invoice_ready', now(), 'x', 'c2-enquiry-invoice');
+  if (select status::text from notification_outbox where idempotency_key = 'c2-enquiry-invoice') <> 'cancelled' then
+    raise exception 'non-welcome message for an enquiry should be withdrawn';
+  end if;
+  -- IT-2: with every WhatsApp template off, the run explains why nothing was queued
+  update notification_templates set is_active = false where gym_id = 'e5100000-0000-0000-0000-000000000001';
+  perform membership_create(jsonb_build_object('member_id', 'e5300000-0000-0000-0000-000000000001',
+        'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', business_today()));  -- fee due today
+  r := reminder_schedule();
+  if (r ->> 'skipped_inactive_template')::int < 1 or (r ->> 'queued')::int <> 0 then
+    raise exception 'scheduler did not report inactive templates: %', r;
+  end if;
+end $$;
+rollback;
+
+-- ===========================================================================
+-- Part 7: concurrency (two real sessions via dblink; fixtures committed)
+-- ===========================================================================
+create extension if not exists dblink;
+create or replace function test.c2_try(p_sql text)
+returns text
+language plpgsql
+as $$
+declare v text;
+begin
+  execute p_sql into v;
+  return 'ok:' || coalesce(v, '');
+exception when others then
+  return 'error:' || sqlerrm;
+end;
+$$;
+grant execute on all functions in schema test to anon, authenticated, service_role;
+
+begin;
+select test.c2_fixtures();
+commit;
+
+create or replace function test.c2_new_invoice(p_member uuid)
+returns text
+language plpgsql
+as $$
+declare m memberships;
+begin
+  m := membership_create(jsonb_build_object('member_id', p_member, 'plan_id', 'e5400000-0000-0000-0000-000000000001', 'start_date', business_today()));
+  return (select invoice_no from invoices where membership_id = m.id);
+end;
+$$;
+grant execute on all functions in schema test to anon, authenticated, service_role;
+
+create or replace function test.c2_race(p_a text, p_b text, out a text, out b text, out busy integer)
+language plpgsql
+as $$
+declare
+  v_conn text := 'dbname=' || current_database();
+  v_setup text := $s$select set_config('request.jwt.claim.sub', 'e5000000-0000-0000-0000-000000000001', false),
+                          set_config('request.jwt.claims', '{"sub":"e5000000-0000-0000-0000-000000000001","role":"authenticated"}', false)$s$;
+begin
+  perform dblink_connect('c2_a', v_conn);
+  perform dblink_connect('c2_b', v_conn);
+  perform * from dblink('c2_a', v_setup) as t(x text, y text);
+  perform * from dblink('c2_b', v_setup) as t(x text, y text);
+  perform dblink_exec('c2_a', 'begin');
+  select r into a from dblink('c2_a', format('select test.c2_try(%L)', p_a)) as t(r text);
+  perform dblink_send_query('c2_b', format('select test.c2_try(%L)', p_b));
+  perform pg_sleep(0.3);
+  busy := dblink_is_busy('c2_b');
+  perform dblink_exec('c2_a', 'commit');
+  select r into b from dblink_get_result('c2_b') as t(r text);
+  perform * from dblink_get_result('c2_b') as t(r text);
+  perform dblink_disconnect('c2_a');
+  perform dblink_disconnect('c2_b');
+end;
+$$;
+
+-- 7a: invoice FY numbering: two admins finalise at once -> consecutive, no gap, no duplicate
+do $$
+declare r record; v_nos text[];
+begin
+  select * into r from test.c2_race(
+    $q$select test.c2_new_invoice('e5300000-0000-0000-0000-000000000001')$q$,
+    $q$select test.c2_new_invoice('e5300000-0000-0000-0000-000000000002')$q$);
+  if r.a not like 'ok:%' or r.b not like 'ok:%' then raise exception 'invoice race failed: % / %', r.a, r.b; end if;
+  if r.busy <> 1 then raise exception 'second invoice did not wait for the FY counter lock'; end if;
+  select array_agg(invoice_no order by invoice_no) into v_nos from invoices where gym_id = 'e5100000-0000-0000-0000-000000000001';
+  if cardinality(v_nos) <> 2 or v_nos[1] = v_nos[2]
+     or right(v_nos[2], 5)::int - right(v_nos[1], 5)::int <> 1 then
+    raise exception 'invoice numbers not consecutive/unique: %', v_nos;
+  end if;
+end $$;
+
+-- 7b: two overlapping memberships for one member at once -> exactly one wins
+do $$
+declare r record;
+begin
+  select * into r from test.c2_race(
+    $q$select (membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000001','plan_id','e5400000-0000-0000-0000-000000000001','start_date', business_today() + 400, 'create_invoice', false))).id::text$q$,
+    $q$select (membership_create(jsonb_build_object('member_id','e5300000-0000-0000-0000-000000000001','plan_id','e5400000-0000-0000-0000-000000000002','start_date', business_today() + 410, 'create_invoice', false))).id::text$q$);
+  if r.a not like 'ok:%' or r.b <> 'error:CONFLICT' then raise exception 'overlap race: % / %', r.a, r.b; end if;
+  if (select count(*) from memberships where member_id = 'e5300000-0000-0000-0000-000000000001' and start_date >= business_today() + 400) <> 1 then
+    raise exception 'concurrent creates produced overlapping memberships';
+  end if;
+end $$;
+
+-- 7c: the same mobile number registered at two desks at once -> second sees the duplicate
+do $$
+declare r record;
+begin
+  select * into r from test.c2_race(
+    $q$select (member_create('{"full_name":"Race One","phone":"9876577777","emergency_contact_name":"Contact","emergency_contact_phone":"9876577778"}') -> 'member' ->> 'member_code')$q$,
+    $q$select (member_create('{"full_name":"Race Two","phone":"+91 98765 77777","emergency_contact_name":"Contact","emergency_contact_phone":"9876577778"}') -> 'member' ->> 'member_code')$q$);
+  if r.a not like 'ok:%' or r.b <> 'error:DUPLICATE_MEMBER' then raise exception 'duplicate race: % / %', r.a, r.b; end if;
+  if r.busy <> 1 then raise exception 'second registration did not wait'; end if;
+  if (select count(*) from members where phone = '+919876577777') <> 1 then raise exception 'duplicate member created'; end if;
+end $$;
+
+-- 7d: member codes stay unique under concurrent registrations of different people
+do $$
+declare r record;
+begin
+  select * into r from test.c2_race(
+    $q$select (member_create('{"full_name":"Code One","phone":"9876566661","emergency_contact_name":"Contact","emergency_contact_phone":"9876577778"}') -> 'member' ->> 'member_code')$q$,
+    $q$select (member_create('{"full_name":"Code Two","phone":"9876566662","emergency_contact_name":"Contact","emergency_contact_phone":"9876577778"}') -> 'member' ->> 'member_code')$q$);
+  if r.a not like 'ok:%' or r.b not like 'ok:%' or r.a = r.b then raise exception 'member code race: % / %', r.a, r.b; end if;
+end $$;
+
+-- 7e: two health declarations at once -> versions 1 and 2, no raw unique violation
+do $$
+declare r record;
+begin
+  select * into r from test.c2_race(
+    $q$select (health_declaration_submit('e5300000-0000-0000-0000-000000000002', '{"privacy_acknowledged":true,"emergency_contact_name":"Contact","emergency_contact_phone":"9876510099"}')).version::text$q$,
+    $q$select (health_declaration_submit('e5300000-0000-0000-0000-000000000002', '{"privacy_acknowledged":true,"emergency_contact_name":"Contact","emergency_contact_phone":"9876510099"}')).version::text$q$);
+  if r.a <> 'ok:1' or r.b <> 'ok:2' then raise exception 'health version race: % / %', r.a, r.b; end if;
+end $$;
+
+-- ===== 11_3_scale tests =====
+-- 11.3 scale tests. Everything runs in one transaction and rolls back.
+-- Each block fails on the code before 11.3 and passes after it.
+\set ON_ERROR_STOP 1
+begin;
+
+create or replace function test.c3_fixtures()
+returns void
+language plpgsql
+as $$
+declare
+  v_gym constant uuid := 'e6100000-0000-0000-0000-000000000001';
+begin
+  insert into auth.users (id, email) values
+    ('e6000000-0000-0000-0000-000000000001', 'c3.owner@example.test'),
+    ('e6000000-0000-0000-0000-000000000002', 'c3.staff@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    (v_gym, 'Scale Gym LLP', 'Scale Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'sg3@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('e6000000-0000-0000-0000-000000000001', v_gym, 'c3.owner@example.test', 'Owner', 'active'),
+    ('e6000000-0000-0000-0000-000000000002', v_gym, 'c3.staff@example.test', 'Staff', 'active');
+  insert into user_roles (user_id, gym_id, role, assigned_by) values
+    ('e6000000-0000-0000-0000-000000000001', v_gym, 'admin', 'e6000000-0000-0000-0000-000000000001'),
+    ('e6000000-0000-0000-0000-000000000002', v_gym, 'staff', 'e6000000-0000-0000-0000-000000000001');
+  insert into staff_profiles (id, gym_id, user_id, staff_code, full_name, phone, email, designation, joining_date) values
+    ('e6200000-0000-0000-0000-000000000001', v_gym, 'e6000000-0000-0000-0000-000000000002', 'ST-01', 'Staff One',
+     '+919876500101', 'c3.staff@example.test', 'Trainer', date '2024-01-01');
+  insert into members (id, gym_id, member_code, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status)
+  select ('e6300000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, v_gym, 'SG-' || lpad(g::text, 5, '0'),
+    'Scale Member ' || g, '+9198765' || lpad(g::text, 5, '0'), 'E', '+919876500000', current_date - 400, 'active'
+  from generate_series(1, 60) g;
+  insert into notification_preferences (member_id, gym_id, whatsapp_enabled, email_enabled, service_updates, payment_reminders, rejoining_marketing)
+  select id, gym_id, true, false, true, true, true from members where gym_id = v_gym;
+  insert into membership_plans (id, gym_id, name, plan_type, duration_months, price_minor) values
+    ('e6400000-0000-0000-0000-000000000001', v_gym, 'Monthly', 'monthly', 1, 150000);
+  update notification_templates set is_active = true where gym_id = v_gym and channel = 'whatsapp';
+  -- 60 members with one membership + finalised invoice each
+  insert into memberships (gym_id, member_id, plan_id, plan_name_snapshot, start_date, end_date, due_date, price_minor, total_minor, status)
+  select v_gym, m.id, 'e6400000-0000-0000-0000-000000000001', 'Monthly', current_date - 20, current_date + 10, current_date - 20, 150000, 150000, 'active'
+  from members m where m.gym_id = v_gym;
+  insert into invoices (gym_id, member_id, membership_id, invoice_no, financial_year, invoice_date, status, member_name_snapshot,
+    member_phone_snapshot, plan_name_snapshot, service_period_start, service_period_end, taxable_minor, total_minor, balance_minor, due_date, finalised_at)
+  select v_gym, ms.member_id, ms.id, 'SG/' || row_number() over (order by ms.id), financial_year_for(current_date - 20), current_date - 20 + (row_number() over (order by ms.id))::int % 5,
+    'finalised', 'Scale', '+919876500000', 'Monthly', ms.start_date, ms.end_date, 150000, 150000, 150000, ms.start_date, now()
+  from memberships ms where ms.gym_id = v_gym;
+
+  insert into payments (gym_id, member_id, membership_id, invoice_id, receipt_no, amount_minor, mode, status, received_at, recorded_by)
+  select i.gym_id, i.member_id, i.membership_id, i.id, 'SGR/' || row_number() over (order by i.id), 1000 * (row_number() over (order by i.id))::int,
+    'cash', 'paid', now() - make_interval(days => 3 * (row_number() over (order by i.id))::int), 'e6000000-0000-0000-0000-000000000001'
+  from invoices i where i.gym_id = v_gym;
+end;
+$$;
+
+select test.c3_fixtures();
+
+-- ---------------------------------------------------------------------------
+-- 1. Every foreign key has an index led by its columns (advisor 0001)
+-- ---------------------------------------------------------------------------
+do $$
+declare v_bad text;
+begin
+  select string_agg(c.conrelid::regclass || '.' || c.conname, ', ') into v_bad
+  from pg_constraint c
+  where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+    and not exists (
+      select 1 from pg_index i
+      where i.indrelid = c.conrelid and i.indisvalid
+        and (string_to_array(i.indkey::text, ' ')::smallint[])[1:cardinality(c.conkey)] = c.conkey::smallint[]);
+  if v_bad is not null then raise exception '11.3 unindexed foreign keys: %', v_bad; end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Import member lookup by code has an index (was a sequential scan per row;
+--    the 5,000-member plan check is in loadtest/RESULTS.md)
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'members'
+                 and indexdef like '%(gym_id, upper(member_code))%') then
+    raise exception '11.3 no index on members (gym_id, upper(member_code)) for import lookups';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 3. task_list is bounded: closed tasks older than 90 days are left out of
+--    'all', at most 500 rows by default, 'active' group, limit/offset
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_gym constant uuid := 'e6100000-0000-0000-0000-000000000001';
+  v jsonb;
+  v2 jsonb;
+begin
+  -- 5 open, 2 escalated, 700 closed long ago, 3 closed recently
+  insert into tasks (gym_id, member_id, assigned_to, task_type, title, due_date, status, created_at, completed_at)
+  select v_gym, ('e6300000-0000-0000-0000-' || lpad((1 + g % 60)::text, 12, '0'))::uuid, 'e6000000-0000-0000-0000-000000000002',
+    'renewal_follow_up', 'T' || g, current_date + g,
+    case when g <= 5 then 'open' when g <= 7 then 'escalated' else 'completed' end::task_status,
+    now() - interval '400 days',
+    case when g <= 7 then null when g <= 10 then now() - interval '2 days' else now() - interval '300 days' end
+  from generate_series(1, 710) g;
+  update tasks set updated_at = completed_at where gym_id = v_gym and completed_at is not null;
+
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  v := task_list('{}');
+  if jsonb_array_length(v) <> 10 then raise exception '11.3 task_list default: expected 10 rows (7 open + 3 recent), got %', jsonb_array_length(v); end if;
+  if (v -> 0 ->> 'status') <> 'open' or (v -> 9 ->> 'status') <> 'completed' then
+    raise exception '11.3 task_list order: open work first, closed last';
+  end if;
+  v := task_list('{"status":"all","closed_days":3650}');
+  if jsonb_array_length(v) <> 500 then raise exception '11.3 task_list cap: expected 500, got %', jsonb_array_length(v); end if;
+  v := task_list('{"status":"active"}');
+  if jsonb_array_length(v) <> 7 or exists (select 1 from jsonb_array_elements(v) e where e ->> 'status' not in ('open', 'in_progress', 'escalated')) then
+    raise exception '11.3 task_list active group wrong: %', jsonb_array_length(v);
+  end if;
+  v := task_list('{"status":"completed","limit":5}');
+  if jsonb_array_length(v) <> 5 then raise exception '11.3 task_list limit ignored'; end if;
+  v2 := task_list('{"status":"completed","limit":5,"offset":5}');
+  if (v -> 4 ->> 'id') = (v2 -> 0 ->> 'id') or jsonb_array_length(v2) <> 5 then raise exception '11.3 task_list offset ignored'; end if;
+  begin
+    perform task_list('{"status":"bogus"}');
+    raise exception '11.3 task_list accepted an unknown status';
+  exception when sqlstate 'P0001' then
+    if sqlerrm <> 'VALIDATION' then raise; end if;
+  end;
+  -- staff still see only their own tasks
+  perform test.login('e6000000-0000-0000-0000-000000000002');
+  v := task_list('{"status":"active"}');
+  if jsonb_array_length(v) <> 7 then raise exception '11.3 task_list staff scope: %', jsonb_array_length(v); end if;
+  execute 'reset role';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 4. report_run pages in the database; totals cover every row; chunks add up
+--    to the unpaged result; without limit nothing changes
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_gym constant uuid := 'e6100000-0000-0000-0000-000000000001';
+  v_full jsonb;
+  v_page jsonb;
+  v_rows jsonb := '[]';
+  v_off integer := 0;
+  v_type text;
+begin
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  foreach v_type in array array['member_register', 'invoice_register', 'outstanding_fees', 'active_members'] loop
+    v_full := report_run(v_type, '{}');
+    if jsonb_array_length(v_full -> 'rows') <> 60 then
+      raise exception '11.3 % unpaged: expected 60 rows, got %', v_type, jsonb_array_length(v_full -> 'rows');
+    end if;
+    if (v_full ->> 'total_rows')::integer is distinct from 60 then raise exception '11.3 % total_rows missing', v_type; end if;
+    v_page := report_run(v_type, '{"limit":25}');
+    if jsonb_array_length(v_page -> 'rows') <> 25 or (v_page ->> 'total_rows')::integer <> 60 then
+      raise exception '11.3 % limit: rows %, total_rows %', v_type, jsonb_array_length(v_page -> 'rows'), v_page ->> 'total_rows';
+    end if;
+    if (v_page -> 'totals') <> (v_full -> 'totals') then
+      raise exception '11.3 % paged totals differ: % vs %', v_type, v_page -> 'totals', v_full -> 'totals';
+    end if;
+    v_rows := '[]'; v_off := 0;
+    loop
+      v_page := report_run(v_type, jsonb_build_object('limit', 25, 'offset', v_off));
+      exit when jsonb_array_length(v_page -> 'rows') = 0;
+      v_rows := v_rows || (v_page -> 'rows');
+      v_off := v_off + 25;
+    end loop;
+    if (select array_agg(e::text order by e::text) from jsonb_array_elements(v_rows) e)
+       <> (select array_agg(e::text order by e::text) from jsonb_array_elements(v_full -> 'rows') e) then
+      raise exception '11.3 % chunks do not add up to the full report', v_type;
+    end if;
+  end loop;
+  -- report types answered by report_run itself page too
+  v_page := report_run('payment_disputes', '{"limit":1}');
+  if (v_page ->> 'total_rows') is null then raise exception '11.3 payment_disputes has no total_rows'; end if;
+  execute 'reset role';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 5. attendance_history without dates is bounded to the last 62 days
+-- ---------------------------------------------------------------------------
+do $$
+declare v jsonb;
+begin
+  insert into attendance_records (gym_id, staff_id, attendance_date, status, shift_no)
+  select 'e6100000-0000-0000-0000-000000000001', 'e6200000-0000-0000-0000-000000000001', d::date, 'absent', 1
+  from generate_series(current_date - 199, current_date - 1, interval '1 day') d;
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  v := attendance_history(null, null, null);
+  if jsonb_array_length(v) <> 61 then raise exception '11.3 attendance_history undated: expected 61 rows, got %', jsonb_array_length(v); end if;
+  v := attendance_history(null, current_date - 300, null);
+  if jsonb_array_length(v) <> 199 then raise exception '11.3 attendance_history with dates changed: %', jsonb_array_length(v); end if;
+  execute 'reset role';
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 6. dashboard trend equals a direct per-month computation
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_gym constant uuid := 'e6100000-0000-0000-0000-000000000001';
+  v jsonb;
+  r record;
+  v_expect bigint;
+begin
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  v := dashboard_data();
+  execute 'reset role';
+  for r in select e from jsonb_array_elements(v -> 'collection_trend') e loop
+    select coalesce(sum(amount_minor), 0) into v_expect from payments
+    where gym_id = v_gym and status = 'paid' and to_char(received_at at time zone 'Asia/Kolkata', 'YYYY-MM') = r.e ->> 'month';
+    if (r.e ->> 'collected_minor')::bigint <> v_expect then
+      raise exception '11.3 dashboard trend % collected % <> %', r.e ->> 'month', r.e ->> 'collected_minor', v_expect;
+    end if;
+  end loop;
+  if jsonb_array_length(v -> 'collection_trend') <> 6 then raise exception '11.3 dashboard trend length'; end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 7. whatsapp_queue_list re-checks only the page it shows; rows past the
+--    7-day window are retired in bulk
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_gym constant uuid := 'e6100000-0000-0000-0000-000000000001';
+  v jsonb;
+  v_far uuid;
+  v_old uuid;
+begin
+  update gyms set settings = settings || '{"whatsapp_mode":"own_click"}'::jsonb where id = v_gym;
+  -- 60 receipts waiting in the queue (members' own payments)
+  insert into notification_outbox (gym_id, member_id, category, channel, template_key, scheduled_at, status, cycle_key, idempotency_key)
+  select p.gym_id, p.member_id, 'payment_receipt', 'whatsapp', 'payment_receipt', now() - make_interval(mins => (row_number() over (order by p.id))::int),
+    'scheduled', 'payment:' || p.id, 'c3r:' || p.id
+  from payments p where p.gym_id = v_gym;
+  if (select count(*) from notification_outbox where gym_id = v_gym and status::text = 'ready_manual') <> 60 then
+    raise exception '11.3 fixture: receipts did not reach the WhatsApp queue';
+  end if;
+  -- the newest row sorts last (page 2 of 50); make it ineligible
+  select id, member_id into v_far from notification_outbox where gym_id = v_gym and status::text = 'ready_manual' order by scheduled_at desc limit 1;
+  update notification_preferences set whatsapp_enabled = false
+  where member_id = (select member_id from notification_outbox where id = v_far);
+  -- one row is 8 days old
+  select id into v_old from notification_outbox where gym_id = v_gym and status::text = 'ready_manual' and id <> v_far order by scheduled_at limit 1;
+  update notification_outbox set scheduled_at = now() - interval '8 days' where id = v_old;
+
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  v := whatsapp_queue_list('{"page":1,"page_size":50}');
+  execute 'reset role';
+  if (select status::text from notification_outbox where id = v_old) <> 'cancelled' then
+    raise exception '11.3 whatsapp queue: row past the 7-day window was not retired';
+  end if;
+  if (select status::text from notification_outbox where id = v_far) <> 'ready_manual' then
+    raise exception '11.3 whatsapp queue: page 1 re-checked a row it does not show (per-call work is not bounded)';
+  end if;
+  execute 'set local role authenticated';
+  v := whatsapp_queue_list('{"page":2,"page_size":50}');
+  execute 'reset role';
+  if (select status::text from notification_outbox where id = v_far) <> 'cancelled' then
+    raise exception '11.3 whatsapp queue: the shown page was not re-checked';
+  end if;
+  if exists (select 1 from jsonb_array_elements(v -> 'rows') e where (e ->> 'id')::uuid = v_far) then
+    raise exception '11.3 whatsapp queue: an ineligible row was shown';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. payments_list / invoices_list: totals over the whole filter, one page of rows
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v jsonb;
+  v2 jsonb;
+begin
+  perform test.login('e6000000-0000-0000-0000-000000000001');
+  execute 'set local role authenticated';
+  v := payments_list('{"page":2,"page_size":25}');
+  v2 := payments_list('{"page":1,"page_size":100}');
+  if (v ->> 'total')::integer <> 60 or jsonb_array_length(v -> 'rows') <> 25 or (v -> 'totals') <> (v2 -> 'totals')
+     or (v -> 'rows' -> 0 ->> 'id') <> (v2 -> 'rows' -> 25 ->> 'id') or (v -> 'rows' -> 0 ->> 'member_code') is null then
+    raise exception '11.3 payments_list paging wrong';
+  end if;
+  v := invoices_list('{"page":3,"page_size":25}');
+  v2 := invoices_list('{"page":1,"page_size":100}');
+  if (v ->> 'total')::integer <> 60 or jsonb_array_length(v -> 'rows') <> 10 or (v -> 'totals') <> (v2 -> 'totals')
+     or (v -> 'rows' -> 0 ->> 'id') <> (v2 -> 'rows' -> 50 ->> 'id') or (v -> 'rows' -> 0 ->> 'member_code') is null then
+    raise exception '11.3 invoices_list paging wrong';
+  end if;
+  execute 'reset role';
+end $$;
+
+rollback;

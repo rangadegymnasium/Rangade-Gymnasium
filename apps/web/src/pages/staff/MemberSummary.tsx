@@ -32,6 +32,7 @@ import {
 import type { MemberNote, MemberNoteCategory, StaffMemberSummary } from '@/types/domain';
 import { staffKeys } from './shared';
 import { FollowUpDialog } from './FollowUpDialog';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 
 const NOTE_CATEGORY_LABEL: Record<MemberNoteCategory, string> = {
   general: 'General',
@@ -84,6 +85,9 @@ export default function StaffMemberSummary() {
   return (
     <div className="space-y-6">
       {header}
+      {/* lg+: validity, follow-up and contact on the left; notes on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="min-w-0 space-y-6">
       <AccessCard member={m} />
 
       <Button size="lg" fullWidth onClick={() => setFollowUpOpen(true)} leftIcon={<CalendarPlus aria-hidden className="size-5" />}>
@@ -109,8 +113,12 @@ export default function StaffMemberSummary() {
           ]}
         />
       </Card>
+      </div>
 
+      <div className="min-w-0">
       <NotesSection member={m} />
+      </div>
+      </div>
 
       <p className="text-xs text-muted">Payments, balances and health details are not shown to staff. Ask the gym owner if a member has a question about fees or health.</p>
 
@@ -199,6 +207,7 @@ function NotesSection({ member }: { member: StaffMemberSummary }) {
   const qc = useQueryClient();
   const { user } = useAuth();
   const [archiving, setArchiving] = useState<MemberNote | null>(null);
+  const once = useSingleFlight();
   const {
     register,
     handleSubmit,
@@ -256,7 +265,7 @@ function NotesSection({ member }: { member: StaffMemberSummary }) {
       )}
 
       <Card className="rounded-3xl">
-        <form noValidate className="space-y-3" onSubmit={handleSubmit((v) => { if (!add.isPending) add.mutate(v); })}>
+        <form noValidate className="space-y-3" onSubmit={handleSubmit((v) => once(() => add.mutateAsync(v)))}>
           <h3 className="flex items-center gap-2 font-display text-base font-semibold">
             <NotebookPen aria-hidden className="size-4" /> Add a note
           </h3>

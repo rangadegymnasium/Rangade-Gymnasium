@@ -1,0 +1,9 @@
+{
+  "extends": "../../apps/web/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vitest/globals"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["../../apps/web/src/*"] }
+  },
+  "include": ["./*.ts", "./*.mts", "../../apps/web/src/vite-env.d.ts"]
+}

@@ -156,7 +156,7 @@ export default function AdminStaff() {
           <div className="text-sm font-medium text-muted">Active staff</div>
           <div className="mt-1 font-display text-3xl font-bold tabular">{staff.isPending ? '…' : counts.active}</div>
           <div className="mt-1 text-sm text-muted tabular">{staff.isPending ? '' : `${counts.present} checked in today`}</div>
-          <Link to="/admin/attendance" className="mt-3 inline-block text-sm font-semibold text-info-fg hover:underline">View attendance</Link>
+          <Link to="/admin/attendance" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">View attendance</Link>
         </Card>
         <Card className="lg:col-span-2" as="section" aria-label="Shift settings">
           <SectionHeader as="h2" title="Shift settings" description="Used for late marks, half days and split shifts." to="/admin/settings?section=attendance" toLabel="Change in Settings" />

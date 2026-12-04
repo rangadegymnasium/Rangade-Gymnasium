@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { can } from '@/lib/permissions';
 import { useAuth } from '@/app/auth-context';
-import { LoadingState, PageHeader, PermissionDenied, QueryState, Tabs } from '@/components/ui';
+import { LoadingState, PageHeader, PermissionDenied, QueryState, Select, Tabs } from '@/components/ui';
 import { IntegrationStatusCard } from './comms/integration-status';
 import { gymQueryKey } from './settings/gym-settings';
 import {
@@ -41,13 +41,18 @@ export default function AdminSettings() {
   const canManage = can(user?.role, 'settings:manage') && user?.permissions.manage_settings !== false;
   const gym = useQuery({ queryKey: gymQueryKey, queryFn: () => api.settings.gym(), enabled: canManage });
 
+  const goTo = (v: string) => setParams(v === 'profile' ? {} : { section: v }, { replace: true });
+
   if (!canManage) return <PermissionDenied description="Only the gym owner or an admin can change settings." backTo="/admin" />;
 
   return (
     <div>
       <PageHeader title="Settings" description="Gym details, invoices, attendance, privacy and integrations" />
-      <Tabs label="Settings sections" value={section} onValueChange={(v) => setParams(v === 'profile' ? {} : { section: v }, { replace: true })}
-        items={SECTIONS.map((s) => ({ value: s.value, label: s.label }))} className="mb-4" />
+      {/* Nine sections don't fit a phone's tab strip (the current one scrolled out of view), so phones get a picker. */}
+      <Select label="Settings section" value={section} onChange={(e) => goTo(e.target.value)} containerClassName="mb-4 md:hidden"
+        options={SECTIONS.map((s) => ({ value: s.value, label: s.label }))} />
+      <Tabs label="Settings sections" value={section} onValueChange={goTo}
+        items={SECTIONS.map((s) => ({ value: s.value, label: s.label }))} className="mb-4 hidden md:block" />
       {section === 'attendance' ? (
         <div className="max-w-4xl"><AttendanceSection /></div>
       ) : section === 'website' ? (

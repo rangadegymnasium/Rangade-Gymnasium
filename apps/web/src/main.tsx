@@ -12,18 +12,8 @@ import { ConfigErrorScreen, runtimeConfigProblems } from '@/app/runtime-config';
 import App from '@/app/App';
 import { Toaster } from '@/components/ui';
 // Latin + Latin Extended only (English/Marathi-transliterated names); other scripts fall back to system fonts.
-import '@fontsource/space-grotesk/latin-500.css';
-import '@fontsource/space-grotesk/latin-ext-500.css';
-import '@fontsource/space-grotesk/latin-600.css';
-import '@fontsource/space-grotesk/latin-ext-600.css';
-import '@fontsource/space-grotesk/latin-700.css';
-import '@fontsource/space-grotesk/latin-ext-700.css';
-import '@fontsource/inter/latin-400.css';
-import '@fontsource/inter/latin-ext-400.css';
-import '@fontsource/inter/latin-500.css';
-import '@fontsource/inter/latin-ext-500.css';
-import '@fontsource/inter/latin-600.css';
-import '@fontsource/inter/latin-ext-600.css';
+// fonts.css adds the unicode-range the per-subset @fontsource files lack, so Latin Extended loads only when used.
+import '@/app/fonts.css';
 import '@/styles.css';
 
 // CSP has no 'unsafe-eval': stop zod probing `new Function` (which logs a CSP violation on every load).

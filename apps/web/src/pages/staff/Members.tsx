@@ -59,7 +59,7 @@ export default function StaffMembers() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader title="Members" description="Check membership status before granting access." />
 
       <div role="search">

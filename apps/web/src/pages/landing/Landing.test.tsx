@@ -47,7 +47,8 @@ function renderLanding() {
 
 afterEach(() => { calls.length = 0; });
 
-describe('Landing page', () => {
+// getAllByRole over the full landing DOM is slow in jsdom (3–5 s on a loaded machine): allow 15 s.
+describe('Landing page', { timeout: 15_000 }, () => {
   it('renders without a session, with login, call, plans and contact', async () => {
     renderLanding();
     expect(await screen.findByRole('heading', { level: 1, name: /Nalasopara East/i })).toBeInTheDocument();

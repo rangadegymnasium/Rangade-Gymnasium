@@ -81,6 +81,7 @@ export function PasswordInput(props: React.ComponentProps<typeof Input>) {
   return (
     <Input
       {...props}
+      className={cn('pr-12', props.className)}
       type={visible ? 'text' : 'password'}
       rightAdornment={
         <button
@@ -88,7 +89,7 @@ export function PasswordInput(props: React.ComponentProps<typeof Input>) {
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? 'Hide password' : 'Show password'}
           aria-pressed={visible}
-          className="focus-ring -mr-1 flex size-9 items-center justify-center rounded-lg text-muted hover:text-fg"
+          className="focus-ring -mr-3 flex size-11 items-center justify-center rounded-lg text-muted hover:text-fg"
         >
           {visible ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
         </button>

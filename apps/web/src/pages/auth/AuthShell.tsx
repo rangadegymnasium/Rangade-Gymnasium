@@ -49,11 +49,11 @@ export function LegalLinks({ className }: { className?: string }) {
     <>
       <p className={cn('text-center text-xs text-muted', className)}>
         By signing in you agree to the{' '}
-        <button type="button" onClick={() => setOpen('terms')} className="focus-ring rounded font-semibold text-fg underline-offset-4 hover:underline">
+        <button type="button" onClick={() => setOpen('terms')} className="focus-ring inline-flex min-h-11 items-center rounded px-1 font-semibold text-fg underline-offset-4 hover:underline">
           Terms of use
         </button>{' '}
         and acknowledge the{' '}
-        <button type="button" onClick={() => setOpen('privacy')} className="focus-ring rounded font-semibold text-fg underline-offset-4 hover:underline">
+        <button type="button" onClick={() => setOpen('privacy')} className="focus-ring inline-flex min-h-11 items-center rounded px-1 font-semibold text-fg underline-offset-4 hover:underline">
           Privacy notice
         </button>
         .

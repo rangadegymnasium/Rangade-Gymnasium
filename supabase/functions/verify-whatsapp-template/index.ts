@@ -1,13 +1,11 @@
-import { errorResponse, handleOptions, jsonResponse, ResponseError, serviceClient, verifyGymAdmin } from '../_shared/http.ts';
+import { errorResponse, jsonResponse, readJson, ResponseError, serve, serviceClient, verifyGymAdmin } from '../_shared/http.ts';
 
-Deno.serve(async (request) => {
-  const options = handleOptions(request);
-  if (options) return options;
+serve(async (request) => {
   try {
     if (request.method !== 'POST') throw new ResponseError(405, 'Method not allowed.');
     const { client, profile } = await verifyGymAdmin(request);
-    const body = await request.json() as { template_id?: string };
-    if (!body.template_id) throw new ResponseError(400, 'Template ID is required.');
+    const body = await readJson(request) as { template_id?: unknown };
+    if (typeof body.template_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.template_id)) throw new ResponseError(400, 'Template ID is required.');
     const { data: template, error: templateError } = await client.from('notification_templates')
       .select('id, channel, provider_template_name, language')
       .eq('id', body.template_id)
@@ -30,7 +28,7 @@ Deno.serve(async (request) => {
       data?: Array<{ name?: string; status?: string; language?: string }>;
       error?: { message?: string };
     };
-    if (!response.ok) throw new ResponseError(502, payload.error?.message ?? `WhatsApp template lookup returned HTTP ${response.status}.`);
+    if (!response.ok) throw new ResponseError(502, `WhatsApp template lookup failed (HTTP ${response.status}): ${String(payload.error?.message ?? 'no details').slice(0, 200)}`);
     const providerTemplate = payload.data?.find((item) =>
       item.name === template.provider_template_name && item.language === template.language,
     );

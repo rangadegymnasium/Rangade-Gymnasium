@@ -105,7 +105,7 @@ export function TemplatesPanel() {
                     );
                   })}
                 </div>
-                <p className="mt-2 text-xs text-subtle">Suggested tokens: {info.suggested.map((s) => `{{${s}}}`).join(', ')}</p>
+                <p className="mt-2 text-xs text-muted">Suggested tokens: {info.suggested.map((s) => `{{${s}}}`).join(', ')}</p>
               </Card>
             ))}
           </div>
@@ -151,7 +151,7 @@ function TemplateRow({ template, onEdit, onPreview }: { template: NotificationTe
         </div>
       </div>
       <p className="mt-2 line-clamp-2 whitespace-pre-line text-muted">{template.body}</p>
-      {isWa && template.approved_at && <p className="mt-1 text-xs text-subtle">Approval checked {formatDateTime(template.approved_at)}</p>}
+      {isWa && template.approved_at && <p className="mt-1 text-xs text-muted">Approval checked {formatDateTime(template.approved_at)}</p>}
       {isWa && template.is_active && !template.approved_at && <p className="mt-1 text-xs text-warn-fg">Active but not approved — WhatsApp sends will be skipped until approved.</p>}
       {unknown.length > 0 && <p className="mt-1 text-xs text-danger-fg">Unknown tokens will be blank when sent: {unknown.join(', ')}</p>}
       <div className="mt-2 flex flex-wrap gap-1">

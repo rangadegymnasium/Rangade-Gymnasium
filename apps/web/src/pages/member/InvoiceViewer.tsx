@@ -74,7 +74,7 @@ export default function MemberInvoiceViewer() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-2xl space-y-5">
       {header}
       {inv.status === 'cancelled' && (
         <Notice tone="danger" title="This invoice was cancelled">

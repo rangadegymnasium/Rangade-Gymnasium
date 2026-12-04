@@ -95,7 +95,7 @@ export function DetailsStep({
         <Textarea label="Internal note" optional rows={2} hint="Visible to admins only. Do not record health information here." {...register('notes')} error={errors.notes?.message} />
       </Card>
 
-      <div className="flex justify-between gap-3">
+      <div className="flex flex-wrap justify-between gap-3">
         <Button variant="ghost" onClick={onBack}>Back</Button>
         <Button type="submit" loading={checking} loadingText="Checking…">Continue to privacy notice</Button>
       </div>
@@ -222,7 +222,7 @@ export function PrivacyConsentStep({
 
       <Notice tone="info">Continuing creates the member record with status “Enquiry”. The status changes once a membership is assigned.</Notice>
 
-      <div className="flex justify-between gap-3">
+      <div className="flex flex-wrap justify-between gap-3">
         <Button variant="ghost" onClick={onBack} disabled={saving}>Back</Button>
         <Button type="submit" loading={saving} loadingText="Creating member…">Create member and continue</Button>
       </div>

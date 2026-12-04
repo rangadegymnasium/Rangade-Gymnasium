@@ -256,6 +256,18 @@ export function useAttendanceAction(today: TodayAttendance | undefined) {
     if (state.kind === 'unknown') void verify(state.action);
   }, [state, verify]);
 
+  // Coming back online after an unconfirmed punch: ask the server straight away instead of leaving the
+  // button locked until the staff member notices the "Check status" button.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const reconnected = online && !wasOnline.current;
+    wasOnline.current = online;
+    const current = stateRef.current;
+    if (reconnected && current.kind === 'unknown') void verify(current.action);
+  }, [online, verify]);
+
   const busy = mutation.isPending || state.kind === 'verifying';
   const locked = state.kind === 'unknown';
   return { run, recheck, state, busy, locked, online, dismiss: () => setState({ kind: 'idle' }) };
@@ -280,7 +292,7 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
           <p className="font-semibold">{state.action === 'check_in' ? 'Check-in saved' : 'Check-out saved'}</p>
           {state.at && <p className="tabular">Server time {formatTime(state.at)}</p>}
         </div>
-        <button type="button" onClick={onDismiss} className="focus-ring -m-1 rounded-lg p-1 text-xs font-semibold underline">
+        <button type="button" onClick={onDismiss} className="focus-ring -my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-semibold underline">
           OK
         </button>
       </div>
@@ -319,7 +331,7 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
         <p className="font-semibold">{state.action === 'check_in' ? 'Check-in not saved' : 'Check-out not saved'}</p>
         <p className="text-muted">{state.message}</p>
       </div>
-      <button type="button" onClick={onDismiss} className="focus-ring -m-1 rounded-lg p-1 text-xs font-semibold text-muted underline">
+      <button type="button" onClick={onDismiss} className="focus-ring -my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-semibold text-muted underline">
         Dismiss
       </button>
     </div>

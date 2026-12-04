@@ -21,6 +21,8 @@ export interface CouponFieldProps {
    * and send `quote.code` as `coupon_code`; the server re-validates on redemption.
    */
   onQuote: (quote: CouponQuote | null) => void;
+  /** Called with the normalised code as typed (empty when cleared), so a form can wait for its quote. */
+  onCodeChange?: (code: string) => void;
   /** Initial code (e.g. restored from a draft). */
   defaultCode?: string;
   disabled?: boolean;
@@ -29,7 +31,7 @@ export interface CouponFieldProps {
 }
 
 /** Debounced coupon input that shows the server quote (discount and new total) or why it does not apply. */
-export function CouponField({ planId, memberId, kind, onQuote, defaultCode = '', disabled, label = 'Coupon code', className }: CouponFieldProps) {
+export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, defaultCode = '', disabled, label = 'Coupon code', className }: CouponFieldProps) {
   const [code, setCode] = useState(defaultCode);
   const normalised = normaliseCouponCode(code);
   const debounced = useDebouncedValue(normalised, 400);
@@ -47,6 +49,11 @@ export function CouponField({ planId, memberId, kind, onQuote, defaultCode = '',
 
   const onQuoteRef = useRef(onQuote);
   onQuoteRef.current = onQuote;
+  const onCodeChangeRef = useRef(onCodeChange);
+  onCodeChangeRef.current = onCodeChange;
+  useEffect(() => {
+    onCodeChangeRef.current?.(normalised);
+  }, [normalised]);
   const current = enabled && settled && !quote.isFetching ? quote.data ?? null : null;
   useEffect(() => {
     onQuoteRef.current(current);

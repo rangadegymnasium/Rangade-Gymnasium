@@ -115,7 +115,7 @@ export function RulesPanel() {
                     <p className="mt-0.5 text-sm text-muted">
                       {describeOffset(rule)} · <span className="tabular">{rule.send_time}</span> · {[rule.channel_whatsapp && 'WhatsApp', rule.channel_email && 'Email'].filter(Boolean).join(' + ') || 'No channel'}
                     </p>
-                    <p className="text-xs text-subtle">{categoryLabel(rule.trigger_key)}</p>
+                    <p className="text-xs text-muted">{categoryLabel(rule.trigger_key)}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <Switch

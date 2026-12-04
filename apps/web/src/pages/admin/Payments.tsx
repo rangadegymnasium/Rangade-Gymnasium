@@ -167,7 +167,7 @@ export default function AdminPayments() {
           {
             label: 'Under review',
             value: underReview > 0 && review !== 'under_review' ? (
-              <button type="button" className="focus-ring rounded hover:underline" onClick={() => set({ review: 'under_review' })} aria-label={`Show ${underReview} payments under review`}>{underReview}</button>
+              <button type="button" className="focus-ring inline-flex min-h-11 min-w-11 items-center rounded hover:underline" onClick={() => set({ review: 'under_review' })} aria-label={`Show ${underReview} payments under review`}>{underReview}</button>
             ) : pending(String(underReview)),
             tone: underReview > 0 ? 'danger' : 'default',
           },

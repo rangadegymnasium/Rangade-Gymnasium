@@ -316,7 +316,7 @@ export default function ImportData() {
           Download {IMPORT_KIND_LABEL[kind].toLowerCase()} template
         </Button>
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-medium">Column guide</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">Column guide</summary>
           <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[12rem_1fr]">
             {IMPORT_COLUMNS[kind].map((column) => (
               <div key={column.key} className="contents">

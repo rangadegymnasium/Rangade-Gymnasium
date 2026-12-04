@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabaseSessionStorage } from '@/app/session-storage';
 import { formatINRPlain } from '@/lib/money';
 import { ApiError, type ApiErrorCode } from '@/lib/api/errors';
+import { toAuthApiError } from '@/lib/api/auth-errors';
 import { createSupabaseCouponsApi } from '@/lib/api/modules/coupons';
 import { createSupabaseImportsApi } from '@/lib/api/modules/imports';
 import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
@@ -113,9 +114,27 @@ async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T
   return data as T;
 }
 
+// Keeps extra keys the RPC returns with the page (payments/invoices `totals`).
 function asPaged<T>(value: unknown): Paged<T> {
-  const page = value as Paged<T>;
-  return { rows: page.rows ?? [], total: page.total ?? 0, page: page.page ?? 1, page_size: page.page_size ?? 20 };
+  const page = (value ?? {}) as Paged<T>;
+  return { ...page, rows: page.rows ?? [], total: page.total ?? 0, page: page.page ?? 1, page_size: page.page_size ?? 20 };
+}
+
+const REPORT_EXPORT_CHUNK = 2000;
+
+/** Every row of a report, fetched in database-paged chunks (one undated report can be several MB). */
+async function fullReport(type: ReportType, filters: ReportFilters): Promise<ReportResult> {
+  const { limit: _limit, offset: _offset, ...rest } = filters;
+  const first = await rpc<ReportResult>('report_run', { p_type: type, p_filters: { ...rest, limit: REPORT_EXPORT_CHUNK, offset: 0 } });
+  // A server without paging ignores limit and returns everything at once.
+  if (typeof first.total_rows !== 'number') return first;
+  const rows = [...first.rows];
+  while (rows.length < first.total_rows) {
+    const page = await rpc<ReportResult>('report_run', { p_type: type, p_filters: { ...rest, limit: REPORT_EXPORT_CHUNK, offset: rows.length } });
+    if (page.rows.length === 0) break;
+    rows.push(...page.rows);
+  }
+  return { ...first, rows, total_rows: rows.length, offset: 0, limit: null };
 }
 
 function csvCell(value: unknown): string {
@@ -149,7 +168,7 @@ export const supabaseApi: AppApi = {
         void getClient().rpc('auth_login_failure_record', {
           p_email: email.trim(), p_reason: error.code ?? error.status?.toString() ?? 'invalid_credentials',
         }).then(() => undefined, () => undefined);
-        throw toApiError(error);
+        throw toAuthApiError(error);
       }
       try {
         const state = await bootstrapSession();
@@ -170,11 +189,11 @@ export const supabaseApi: AppApi = {
     async requestPasswordReset(email) {
       const redirectTo = `${window.location.origin}/reset-password`;
       const { error } = await getClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
-      if (error) throw toApiError(error);
+      if (error) throw toAuthApiError(error);
     },
     async updatePassword(password) {
       const { error } = await getClient().auth.updateUser({ password });
-      if (error) throw toApiError(error);
+      if (error) throw toAuthApiError(error);
       // End sessions on other devices after a password change.
       await getClient().auth.signOut({ scope: 'others' }).catch(() => undefined);
     },
@@ -419,7 +438,7 @@ export const supabaseApi: AppApi = {
   reports: {
     run: (type: ReportType, filters: ReportFilters) => rpc<ReportResult>('report_run', { p_type: type, p_filters: filters }),
     async exportCsv(type: ReportType, filters: ReportFilters) {
-      const result = await rpc<ReportResult>('report_run', { p_type: type, p_filters: filters });
+      const result = await fullReport(type, filters);
       await rpc('report_export_log', { p_type: type, p_filters: filters, p_rows: result.rows.length, p_format: 'csv' });
       const headers = result.columns.map((column) => column.label);
       const rows = result.rows.map((row) => result.columns.map((column) => {
@@ -432,7 +451,7 @@ export const supabaseApi: AppApi = {
       };
     },
     async exportPdf(type: ReportType, filters: ReportFilters) {
-      const result = await rpc<ReportResult>('report_run', { p_type: type, p_filters: filters });
+      const result = await fullReport(type, filters);
       if (result.columns.length === 0) throw new ApiError('VALIDATION', 'This report has no columns to export.');
       await rpc('report_export_log', { p_type: type, p_filters: filters, p_rows: result.rows.length, p_format: 'pdf' });
       const { buildReportPdf } = await import('@/lib/pdf/report-pdf');

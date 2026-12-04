@@ -34,11 +34,11 @@ export function Timeline({ items, className, label = 'Activity' }: { items: Time
           </span>
           <div className="min-w-0 flex-1 pt-1">
             <div className="flex items-start justify-between gap-3">
-              <p className="text-sm font-semibold text-fg">{item.title}</p>
+              <p className="min-w-0 flex-1 break-words text-sm font-semibold text-fg">{item.title}</p>
               {item.trailing && <div className="shrink-0 text-right text-sm">{item.trailing}</div>}
             </div>
             {item.time && <p className="mt-0.5 text-xs tabular text-muted">{item.time}</p>}
-            {item.description && <div className="mt-1 text-sm text-muted">{item.description}</div>}
+            {item.description && <div className="break-anywhere mt-1 text-sm text-muted">{item.description}</div>}
           </div>
         </li>
       ))}

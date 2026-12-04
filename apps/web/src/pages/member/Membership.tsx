@@ -62,11 +62,16 @@ export default function MemberMembership() {
   return (
     <div className="space-y-6">
       {header}
+      {/* lg+: plan, exceptions and fees on the left; renewal actions, history and requests on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="min-w-0 space-y-6">
       <MembershipHero membership={current} daysRemaining={summary.data.days_remaining} compact />
 
       {current && <Exceptions membership={current} />}
 
       {current && <FeeCard membership={current} nextDue={summary.data.next_due_date} />}
+      </div>
+      <div className="min-w-0 space-y-6">
 
       <BuyMembershipCta hasMembership={Boolean(current)} />
 
@@ -123,6 +128,8 @@ export default function MemberMembership() {
           <RequestList limit={4} />
         </Card>
       </section>
+      </div>
+      </div>
 
       <RenewalRequestSheet
         open={renewOpen}

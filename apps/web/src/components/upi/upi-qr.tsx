@@ -82,14 +82,15 @@ export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = 
 
   return (
     <div className={cn('flex flex-col items-center gap-3', className)}>
-      <div className="rounded-2xl bg-white p-3 shadow-card" style={{ width: size + 24, height: size + 24 }}>
+      {/* Scales down to the available width (320px phones, dialogs) and stays square; never wider than `size`. */}
+      <div className="aspect-square w-full rounded-2xl bg-white p-3 shadow-card" style={{ maxWidth: size + 24 }}>
         {svg ? (
           <img
             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
             width={size}
             height={size}
             alt={label}
-            className="block select-none"
+            className="block size-full select-none"
             draggable={false}
           />
         ) : failed ? (

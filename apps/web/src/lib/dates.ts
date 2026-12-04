@@ -40,8 +40,14 @@ export function isValidDateString(value: string | null | undefined): value is st
 
 export function formatDate(value: string | null | undefined, pattern = 'dd MMM yyyy'): string {
   if (!value) return '—';
-  const date = parseISO(value.length <= 10 ? `${value}T00:00:00` : value);
-  return isValid(date) ? format(date, pattern) : '—';
+  if (value.length <= 10) {
+    const date = parseISO(`${value}T00:00:00`);
+    return isValid(date) ? format(date, pattern) : '—';
+  }
+  // A timestamp: show its calendar date in the gym's timezone, not the device's (a 01:30 IST payment showed as the
+  // previous day on a browser set to a US/UTC timezone).
+  const instant = new Date(value);
+  return isValid(instant) ? format(parseISO(`${gymToday(instant)}T00:00:00`), pattern) : '—';
 }
 
 export function formatDateShort(value: string | null | undefined): string {

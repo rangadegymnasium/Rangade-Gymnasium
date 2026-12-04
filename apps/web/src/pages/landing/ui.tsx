@@ -17,7 +17,7 @@ export function buttonClass(variant: keyof Omit<typeof btn, 'base'> = 'primary',
 
 export function Section({ id, labelledBy, className, children }: { id: string; labelledBy: string; className?: string; children: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={labelledBy} className={cn('scroll-mt-24 px-5 py-16 sm:px-8 sm:py-24', className)}>
+    <section id={id} aria-labelledby={labelledBy} className={cn('scroll-mt-24 overflow-x-clip px-5 py-16 sm:px-8 sm:py-24', className)}>
       <div className="mx-auto w-full max-w-6xl">{children}</div>
     </section>
   );
@@ -27,7 +27,7 @@ export function SectionHeading({ id, eyebrow, title, intro, center }: { id: stri
   return (
     <div className={cn('mb-10 max-w-2xl', center && 'mx-auto text-center')}>
       <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-brand">{eyebrow}</p>
-      <h2 id={id} className="font-display text-3xl font-bold leading-[1.1] tracking-tight text-fg sm:text-[2.6rem]">{title}</h2>
+      <h2 id={id} className="break-words font-display text-3xl font-bold leading-[1.1] tracking-tight text-fg sm:text-[2.6rem]">{title}</h2>
       {intro && <p className="mt-4 text-[15px] leading-relaxed text-muted sm:text-base">{intro}</p>}
     </div>
   );

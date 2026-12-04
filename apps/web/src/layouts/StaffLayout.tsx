@@ -1,4 +1,6 @@
 import { ClipboardCheck, Clock, HelpCircle, Home, ListChecks, MessageCircle, User, Users } from 'lucide-react';
+import { useAuth } from '@/app/auth-context';
+import { canSendWhatsapp } from '@/lib/whatsapp';
 import { MobileShell, type AccountLink, type MobileTab } from '@/layouts/MobileShell';
 
 // TSD 13.5 / DSD 3.1: Home | Members | Attendance | Tasks | Profile
@@ -18,5 +20,8 @@ const accountLinks: AccountLink[] = [
 ];
 
 export default function StaffLayout() {
-  return <MobileShell tabs={tabs} roleLabel="Staff" homePath="/staff" accountLinks={accountLinks} />;
+  const { user } = useAuth();
+  // The WhatsApp queue needs the owner-granted permission; don't offer a link that only leads to "no access".
+  const links = canSendWhatsapp(user) ? accountLinks : accountLinks.filter((link) => link.to !== '/staff/whatsapp');
+  return <MobileShell tabs={tabs} roleLabel="Staff" homePath="/staff" accountLinks={links} />;
 }

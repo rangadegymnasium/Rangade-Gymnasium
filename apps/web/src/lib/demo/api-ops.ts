@@ -374,14 +374,24 @@ export const demoTasksApi: AppApi['tasks'] = {
     } else if (profile.role === 'member') {
       rows = rows.filter((task) => task.member_id === profile.member_id);
     }
-    if (filters?.status && filters.status !== 'all') rows = rows.filter((task) => task.status === filters.status);
+    const status = filters?.status ?? 'all';
+    const activeStatuses: TaskStatus[] = ['open', 'in_progress', 'escalated'];
+    // Same bounds as task_list (11.3.3): closed tasks only from the last `closed_days` days with status 'all'.
+    const closedSince = Date.now() - Math.min(3650, Math.max(1, filters?.closed_days ?? 90)) * 86_400_000;
+    if (status === 'active') rows = rows.filter((task) => activeStatuses.includes(task.status));
+    else if (status !== 'all') rows = rows.filter((task) => task.status === status);
+    else rows = rows.filter((task) => activeStatuses.includes(task.status) || Date.parse(task.completed_at ?? task.created_at) >= closedSince);
     if (filters?.member_id) rows = rows.filter((task) => task.member_id === filters.member_id);
     if (filters?.assigned_to) rows = rows.filter((task) => task.assigned_to === filters.assigned_to);
     if (filters?.task_type && filters.task_type !== 'all') rows = rows.filter((task) => task.task_type === filters.task_type);
     rows.sort((a, b) => {
-      const statusRank = (status: TaskStatus) => (status === 'open' ? 0 : status === 'in_progress' ? 1 : 2);
-      return statusRank(a.status) - statusRank(b.status) || a.due_date.localeCompare(b.due_date);
+      const statusRank = (value: TaskStatus) => (value === 'open' ? 0 : value === 'in_progress' ? 1 : value === 'escalated' ? 2 : 3);
+      const closed = statusRank(a.status) === 3 && statusRank(b.status) === 3;
+      return statusRank(a.status) - statusRank(b.status)
+        || (closed ? (b.completed_at ?? b.created_at).localeCompare(a.completed_at ?? a.created_at) : a.due_date.localeCompare(b.due_date));
     });
+    const offset = Math.max(0, filters?.offset ?? 0);
+    rows = rows.slice(offset, offset + Math.min(1000, Math.max(1, filters?.limit ?? 500)));
     // Members see their own requests without staff assignment details (matches task_list).
     return profile.role === 'member' ? rows.map(({ assignee_name: _assignee, ...task }): Task => ({ ...task, assigned_to: null })) : rows;
   },

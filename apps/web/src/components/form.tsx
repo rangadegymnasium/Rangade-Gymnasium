@@ -108,11 +108,12 @@ export function FieldError({ id, message }: { id?: string; message?: string | nu
 /* ------------------------------------------------------------------ */
 
 export const controlStyles = cn(
-  'block w-full min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] text-fg placeholder:text-subtle shadow-none transition-colors',
+  'block w-full min-w-0 min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-fg placeholder:text-subtle shadow-none transition-colors',
   'focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30',
   'disabled:cursor-not-allowed disabled:opacity-60',
   'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/30',
-  'lg:min-h-10 lg:text-sm',
+  // 16px below lg (and on touch screens) so iOS does not zoom into the field; dense 40px/14px on desktop.
+  'text-base lg:min-h-10 lg:text-sm coarse:min-h-11 coarse:text-base',
 );
 
 function hasFieldChrome(p: FieldBaseProps) {
@@ -287,6 +288,42 @@ export function Switch({ label, description, className, id, ...props }: SwitchPr
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Layout helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+const formGridCols = { 1: '', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-2 lg:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4' } as const;
+
+/**
+ * Responsive field grid: 1 column on phones, 2 from sm, 3 (or 4) from lg. Children get min-w-0 so long values and
+ * native date inputs never overflow. Span a field across the row with `className="sm:col-span-full"` (see `fullRow`).
+ */
+export function FormGrid({ columns = 2, className, children, ...props }: React.HTMLAttributes<HTMLDivElement> & { columns?: 1 | 2 | 3 | 4 }) {
+  return (
+    <div {...props} className={cn('grid grid-cols-1 gap-4 [&>*]:min-w-0', formGridCols[columns], className)}>
+      {children}
+    </div>
+  );
+}
+
+/** Class for a FormGrid child that should take the whole row (textarea, consent, address). */
+export const fullRow = 'sm:col-span-full';
+
+/** Form button row: full-width stacked buttons on phones (primary first), right-aligned row from sm. Put the primary button last. */
+export function FormActions({ className, children, align = 'end' }: { className?: string; children: React.ReactNode; align?: 'start' | 'end' | 'between' }) {
+  return (
+    <div
+      className={cn(
+        'flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:flex-wrap sm:items-center [&>*]:w-full sm:[&>*]:w-auto',
+        align === 'end' ? 'sm:justify-end' : align === 'between' ? 'sm:justify-between' : 'sm:justify-start',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Group of related controls with a legend (radio groups, consent blocks). */
 export function Fieldset({ legend, description, children, className }: { legend: React.ReactNode; description?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
@@ -334,7 +371,7 @@ export function RadioGroup({ name, label, options, value, onChange, error, requi
               {...(inputProps ?? { checked: value === o.value, onChange: () => onChange?.(o.value) })}
               className="mt-0.5 size-4 border-line bg-surface text-brand-600 focus:ring-0 focus:ring-offset-0"
             />
-            <span className="text-sm">
+            <span className="min-w-0 break-words text-sm">
               <span className="font-medium text-fg">{o.label}</span>
               {o.description && <span className="mt-0.5 block text-xs text-muted">{o.description}</span>}
             </span>

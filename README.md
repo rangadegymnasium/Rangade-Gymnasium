@@ -156,13 +156,13 @@ npm run android:debug                   # debug APK (JDK 21)
 npm run android:release                 # signed release .aab for Google Play
 ```
 
-**Releases.** Pushing a tag `vX.Y.Z` (matching `package.json`) runs `.github/workflows/release.yml`, which builds the APK and publishes it to GitHub Releases as `rangade-gymnasium.apk` with a SHA-256 checksum. It is release-signed when the `RG_KEYSTORE_BASE64`, `RG_KEYSTORE_PASSWORD`, `RG_KEY_ALIAS` and `RG_KEY_PASSWORD` repository secrets exist, otherwise published as a preview (debug-signed) build. There is no iOS CI build (needs an Apple Developer account and macOS signing). Steps, keystore creation/backup, Play Console and App Store: [docs/releasing.md](docs/releasing.md).
+**Releases.** Pushing a tag `vX.Y.Z` (matching `package.json`) runs `.github/workflows/release.yml`, which builds the APK and publishes it to GitHub Releases as `rangade-gymnasium.apk` with a SHA-256 checksum. It is release-signed when the `RG_KEYSTORE_BASE64`, `RG_KEYSTORE_PASSWORD`, `RG_KEY_ALIAS` and `RG_KEY_PASSWORD` repository secrets exist, otherwise published as a preview (debug-signed) build. CI compiles the iOS app for the simulator (unsigned) on `main`; a signed iOS release needs an Apple Developer account and is done from Xcode. Steps, keystore creation/backup, Play Console and App Store: [docs/releasing.md](docs/releasing.md).
 
 Never commit keystores or `android/keystore.properties`; Apple signing is set in Xcode. On native, the session is stored in secure storage, the hardware back button and safe areas are handled, and inactivity auto-logout applies. The app requests no location, camera, contacts or push permission. iOS release timing is an open owner decision (D-01).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, unit tests, production build with a bundle budget check, SQL/RLS tests on Postgres 17, Playwright e2e in demo mode, and (on `main`) an Android debug build uploaded as a workflow artifact. CI uses placeholder Supabase values and never touches the live project. `.github/workflows/release.yml` publishes APKs for version tags (see above).
+`.github/workflows/ci.yml` runs on every pull request and push to `main`: typecheck, unit tests, production build with a bundle budget check, SQL/RLS tests on Postgres 17, Playwright e2e in demo mode, a blocking `npm audit --omit=dev --audit-level=high` on runtime dependencies, and (on `main`) an Android debug build uploaded as a workflow artifact plus an unsigned iOS simulator build. Dependabot (`.github/dependabot.yml`) opens grouped weekly npm and GitHub Actions update PRs. CI uses placeholder Supabase values and never touches the live project. `.github/workflows/release.yml` publishes APKs for version tags (see above).
 
 ## Documentation
 

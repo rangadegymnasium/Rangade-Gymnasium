@@ -55,19 +55,23 @@ export default function StaffAttendance() {
     <div className="space-y-6">
       <PageHeader title="Attendance" description="Check in at the start of your shift and check out when you leave." />
 
+      {/* lg+: today and this month on the left, history on the right. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+      <div className="min-w-0 space-y-6">
       <AttendanceHeroCard />
 
       <section aria-labelledby="month-title">
         <SectionHeader title={<span id="month-title">This month</span>} description={monthName} />
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-3">
           <MetricCard label="Present" value={summary.present} unit="days" loading={history.isPending} tone="positive" icon={<CalendarCheck2 />} />
           <MetricCard label="Late" value={summary.late} unit="days" loading={history.isPending} tone="warn" icon={<Clock />} />
           <MetricCard label="Hours" value={(summary.minutes / 60).toFixed(1)} loading={history.isPending} tone="info" icon={<Timer />} />
         </div>
         <p className="mt-2 text-xs text-muted">Totals include only completed shifts. The admin’s monthly report is the official record.</p>
       </section>
+      </div>
 
-      <section aria-labelledby="history-title">
+      <section aria-labelledby="history-title" className="min-w-0">
         <SectionHeader title={<span id="history-title">Recent history</span>} description="Last 30 days" />
         {history.isPending ? (
           <LoadingState label="Loading attendance history" />
@@ -114,6 +118,8 @@ export default function StaffAttendance() {
           </Card>
         )}
       </section>
+
+      </div>
 
       <Notice tone="info" title="Something wrong?">
         You can’t edit attendance yourself. Ask the gym owner to correct it — they record a reason and the original entry stays in the history.

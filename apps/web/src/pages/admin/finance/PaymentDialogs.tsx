@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -72,7 +72,10 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
   const qc = useQueryClient();
   const [member, setMember] = useState<MemberListItem | null>(null);
   const [memberError, setMemberError] = useState<string | undefined>();
-  const [done, setDone] = useState<Payment | null>(null);
+  // Balance is computed at success time: after invalidation the refetched cycle already includes this payment,
+  // so subtracting the amount again from the live value showed a too-low "balance after payment".
+  const [done, setDone] = useState<{ payment: Payment; balanceAfter: number | null } | null>(null);
+  const outstandingAtSubmit = useRef<number | null>(null);
   const pdf = usePdfDelivery();
 
   // Resolve the deep-linked member by code (exact match only).
@@ -135,10 +138,11 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
       notes: v.notes || undefined,
     }),
     meta: { silentError: true },
-    onSuccess: (p) => {
+    onSuccess: (p, v) => {
       notify.success('Payment recorded', p.receipt_no ? `Receipt ${p.receipt_no}` : undefined);
+      const before = outstandingAtSubmit.current;
+      setDone({ payment: p, balanceAfter: before !== null && v.membership_id ? Math.max(0, before - p.amount_minor) : null });
       invalidatePaymentData(qc);
-      setDone(p);
     },
   });
 
@@ -149,11 +153,12 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
       setError('amount', { message: `This is more than the outstanding balance of ${formatINR(selected.outstanding_minor)}` });
       return;
     }
+    outstandingAtSubmit.current = selected ? selected.outstanding_minor : null;
     record.mutate(v);
   });
 
   if (done) {
-    const balanceAfter = selected ? Math.max(0, selected.outstanding_minor - done.amount_minor) : null;
+    const { payment: paid, balanceAfter } = done;
     return (
       <Dialog
         open
@@ -164,22 +169,22 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
         <div className="space-y-4 pb-2">
           <div className="flex items-center gap-3 text-positive-fg">
             <CheckCircle2 aria-hidden className="size-6" />
-            <span className="font-display text-2xl font-bold tabular">{formatINR(done.amount_minor)}</span>
+            <span className="font-display text-2xl font-bold tabular">{formatINR(paid.amount_minor)}</span>
           </div>
           <DescriptionList
             columns={2}
             items={[
               { label: 'Member', value: member?.full_name },
-              { label: 'Receipt no.', value: <span className="tabular">{done.receipt_no ?? '—'}</span> },
-              { label: 'Mode', value: PAYMENT_MODE_LABEL[done.mode] },
+              { label: 'Receipt no.', value: <span className="tabular">{paid.receipt_no ?? '—'}</span> },
+              { label: 'Mode', value: PAYMENT_MODE_LABEL[paid.mode] },
               { label: 'Balance after payment', value: balanceAfter === null ? '—' : <span className="tabular">{formatINR(balanceAfter)}</span> },
             ]}
           />
           <p className="text-sm text-muted">Pending fee reminders for this billing cycle are cancelled when the balance is cleared.</p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={pdf.pendingKey === 'dl'} onClick={() => void pdf.run('dl', () => api.payments.receiptPdf(done.id), 'download')}>Download receipt</Button>
-            <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={pdf.pendingKey === 'share'} onClick={() => void pdf.run('share', () => api.payments.receiptPdf(done.id), 'share', 'Payment receipt')}>Share receipt</Button>
-            {done.invoice_id && <ShareInvoiceWhatsappButton invoiceId={done.invoice_id} invoiceNo={done.invoice_no ?? 'for this payment'} />}
+            <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={pdf.pendingKey === 'dl'} onClick={() => void pdf.run('dl', () => api.payments.receiptPdf(paid.id), 'download')}>Download receipt</Button>
+            <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={pdf.pendingKey === 'share'} onClick={() => void pdf.run('share', () => api.payments.receiptPdf(paid.id), 'share', 'Payment receipt')}>Share receipt</Button>
+            {paid.invoice_id && <ShareInvoiceWhatsappButton invoiceId={paid.invoice_id} invoiceNo={paid.invoice_no ?? 'for this payment'} />}
           </div>
         </div>
       </Dialog>

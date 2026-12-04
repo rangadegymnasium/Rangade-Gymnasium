@@ -8,6 +8,7 @@ import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
 import { healthDeclarationSchema, type HealthDeclarationFormValues } from '@/lib/validation';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 import {
   Button,
   Card,
@@ -97,10 +98,19 @@ export default function MemberHealth() {
   return (
     <div className="space-y-6">
       {header}
-      <PrivacyNotice />
-      {current ? <CurrentVersion declaration={current} /> : null}
-      <DeclarationForm memberId={member.id} current={current} fallback={{ name: member.emergency_contact_name, phone: member.emergency_contact_phone }} />
-      <VersionHistory versions={versions} />
+      {/* lg+: the form on the left, privacy notice and version history beside it. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="min-w-0 space-y-6 lg:order-2">
+          <PrivacyNotice />
+          {current ? <CurrentVersion declaration={current} /> : null}
+        </div>
+        <div className="min-w-0 lg:order-1 lg:row-span-2">
+          <DeclarationForm memberId={member.id} current={current} fallback={{ name: member.emergency_contact_name, phone: member.emergency_contact_phone }} />
+        </div>
+        <div className="min-w-0 lg:order-3">
+          <VersionHistory versions={versions} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -126,7 +136,7 @@ function PrivacyNotice() {
 
 function CurrentVersion({ declaration: d }: { declaration: HealthDeclaration }) {
   return (
-    <div className="flex items-center gap-3 rounded-[24px] border border-white/5 bg-surface p-4">
+    <div className="flex flex-wrap items-center gap-3 rounded-[24px] border border-white/5 bg-surface p-4">
       <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mint/20 text-positive-fg"><HeartPulse className="size-6" /></span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Current declaration · version <span className="tabular">{d.version}</span></p>
@@ -139,6 +149,7 @@ function CurrentVersion({ declaration: d }: { declaration: HealthDeclaration }) 
 
 function DeclarationForm({ memberId, current, fallback }: { memberId: string; current: HealthDeclaration | null; fallback: { name: string; phone: string } }) {
   const qc = useQueryClient();
+  const once = useSingleFlight();
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useForm<HealthDeclarationFormValues>({
     resolver: zodResolver(healthDeclarationSchema),
     defaultValues: defaults(current, fallback),
@@ -175,7 +186,7 @@ function DeclarationForm({ memberId, current, fallback }: { memberId: string; cu
         description={current ? 'Saving creates a new version. Earlier versions stay in your history.' : 'Leave anything blank that doesn’t apply.'}
       />
       <Card className="rounded-[28px] border-white/5">
-        <form noValidate onSubmit={handleSubmit((v) => submit.mutate(v))} className="space-y-5">
+        <form noValidate onSubmit={handleSubmit((v) => once(() => submit.mutateAsync(v)))} className="space-y-5">
           <Fieldset legend="Health and safety" description="All optional.">
             {fields.map((f) => (
               <Textarea key={f.name} label={f.label} optional rows={2} hint={f.hint} {...register(f.name)} error={errors[f.name]?.message} />

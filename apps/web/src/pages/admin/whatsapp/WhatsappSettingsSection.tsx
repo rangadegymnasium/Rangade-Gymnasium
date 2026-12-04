@@ -122,7 +122,7 @@ export function WhatsappSettingsSection({ gym }: { gym: Gym }) {
         {mode === 'own_click' && (
           <Notice tone="info" icon={<MessageCircle />} title="Before you start">
             Switch on the WhatsApp message templates under Reminders → Templates (no Meta approval needed for this mode), and sign in to the gym’s WhatsApp on the phone or computer used at the desk.{' '}
-            <Link to="/admin/whatsapp" className="font-semibold underline">Open the WhatsApp queue</Link>
+            <Link to="/admin/whatsapp" className="inline-flex min-h-11 items-center font-semibold underline">Open the WhatsApp queue</Link>
           </Notice>
         )}
         {save.error ? <Notice tone="danger">{userMessageForError(save.error)}</Notice> : null}

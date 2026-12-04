@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import forms from '@tailwindcss/forms';
+import plugin from 'tailwindcss/plugin';
 
 /**
  * Rangade Gymnasium design tokens (DSD 4.1 / PRD 8.1).
@@ -124,5 +125,15 @@ export default {
       },
     },
   },
-  plugins: [forms],
+  plugins: [
+    forms,
+    plugin(({ addVariant }) => {
+      // Touch-first screens (phones, tablets, touch laptops): dense desktop sizes (lg:h-9 …) are undone with
+      // `coarse:h-11` so targets stay ≥ 44px on a 1024px+ iPad. Plugin variants are emitted before the screen
+      // variants, so the selector is doubled (`.x.x`, higher specificity) to win over lg:/xl: regardless of order.
+      addVariant('coarse', '@media (pointer: coarse) { &&}');
+      // Short landscape phones (e.g. 844×390): compact chrome so content still has room.
+      addVariant('short', '@media (max-height: 500px)');
+    }),
+  ],
 } satisfies Config;

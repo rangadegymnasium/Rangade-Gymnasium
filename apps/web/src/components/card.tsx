@@ -77,13 +77,13 @@ export function MetricCard({ label, value, unit, hint, icon, tone = 'default', t
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <div className="text-sm font-medium text-muted">{label}</div>
+        <div className="min-w-0 break-words text-sm font-medium text-muted">{label}</div>
         {icon && <span aria-hidden className={cn('flex size-9 shrink-0 items-center justify-center rounded-full [&>svg]:size-[18px]', toneIcon[tone])}>{icon}</span>}
       </div>
       {loading ? (
         <div className="skeleton mt-2 h-9 w-24 rounded-lg" aria-hidden />
       ) : (
-        <div className={cn('mt-1 font-display font-bold leading-none tracking-tight tabular text-fg', size === 'lg' ? 'text-4xl sm:text-5xl' : 'text-3xl')}>
+        <div className={cn('mt-1 break-words font-display font-bold leading-none tracking-tight tabular text-fg', size === 'lg' ? 'text-4xl sm:text-5xl' : 'text-[1.75rem] sm:text-3xl')}>
           {value}
           {unit && <span className="ml-1 text-base font-medium text-muted">{unit}</span>}
         </div>
@@ -106,15 +106,44 @@ export function MetricCard({ label, value, unit, hint, icon, tone = 'default', t
       )}
     </>
   );
-  const classes = cn('group block rounded-card border border-line bg-surface p-4 text-fg shadow-card sm:p-5', className);
+  // min-w-0: metric tiles are grid/flex children; without it a long value widens the track and overflows the page.
+  const classes = cn('group block min-w-0 rounded-card border border-line bg-surface p-4 text-fg shadow-card sm:p-5', className);
   if (to) {
     return (
-      <Link to={to} className={cn(classes, 'focus-ring transition-colors hover:border-brand/60')} aria-label={`${label}: ${typeof value === 'string' || typeof value === 'number' ? value : ''}${unit ? ` ${unit}` : ''}. ${linkLabel}`}>
+      // Accessible name comes from the visible content (label, value, hint, link text); an aria-label that drops
+      // the hint/trend fails WCAG 2.5.3 label-in-name.
+      <Link to={to} className={cn(classes, 'focus-ring transition-colors hover:border-brand/60')}>
         {body}
       </Link>
     );
   }
   return <div className={classes}>{body}</div>;
+}
+
+export interface CardGridProps extends DivProps {
+  /** Most columns on wide screens (default 4). */
+  columns?: 2 | 3 | 4;
+  /** Smallest comfortable tile width; tiles drop to fewer columns instead of squeezing below it (default 13rem). */
+  minItemWidth?: string;
+  /** Gap (CSS length, default 0.75rem; 1rem from sm). */
+  gap?: 'sm' | 'md';
+}
+
+/**
+ * Responsive grid for cards / metric tiles: 1 column on small phones, then 2/3/4 as room allows, never narrower than
+ * `minItemWidth`, never more than `columns`. Children get min-w-0 so long values wrap instead of overflowing.
+ */
+export function CardGrid({ columns = 4, minItemWidth = '13rem', gap = 'md', className, style, children, ...props }: CardGridProps) {
+  const g = gap === 'sm' ? '0.75rem' : 'var(--card-grid-gap)';
+  return (
+    <div
+      {...props}
+      className={cn('grid [--card-grid-gap:0.75rem] sm:[--card-grid-gap:1rem] [&>*]:min-w-0', gap === 'sm' ? 'gap-3' : 'gap-3 sm:gap-4', className)}
+      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, max(${minItemWidth}, (100% - ${columns - 1} * ${g}) / ${columns})), 1fr))`, ...style }}
+    >
+      {children}
+    </div>
+  );
 }
 
 /** @deprecated use MetricCard. Kept for existing pages. */
@@ -136,8 +165,8 @@ export interface SectionHeaderProps {
 
 export function SectionHeader({ title, description, action, to, toLabel = 'See all', className, as: As = 'h2' }: SectionHeaderProps) {
   return (
-    <div className={cn('mb-3 flex items-end justify-between gap-3', className)}>
-      <div className="min-w-0">
+    <div className={cn('mb-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-1', className)}>
+      <div className="min-w-0 flex-1">
         <As className="font-display text-lg font-semibold leading-tight text-fg">{title}</As>
         {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
       </div>
@@ -158,7 +187,7 @@ export function DescriptionList({ items, columns = 2, className }: { items: Arra
       {items.map((item) => (
         <div key={item.label} className="min-w-0">
           <dt className="text-xs font-medium uppercase tracking-wide text-muted">{item.label}</dt>
-          <dd className="mt-0.5 break-words text-sm text-fg">{item.value ?? '—'}</dd>
+          <dd className="break-anywhere mt-0.5 text-sm text-fg">{item.value ?? '—'}</dd>
         </div>
       ))}
     </dl>

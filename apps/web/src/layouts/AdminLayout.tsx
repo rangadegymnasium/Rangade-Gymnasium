@@ -17,6 +17,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  X,
   ShieldCheck,
   UserCog,
   Users,
@@ -26,6 +27,7 @@ import {
 import { useAuth } from '@/app/auth-context';
 import type { RolePermissions } from '@/types/domain';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 
 interface NavLeaf {
@@ -55,7 +57,8 @@ export const adminNav: NavEntry[] = [
     label: 'Payments & Invoices',
     icon: Wallet,
     children: [
-      { to: '/admin/payments', label: 'Payments' },
+      // `end`: otherwise Payments is also highlighted on /admin/payments/upi.
+      { to: '/admin/payments', label: 'Payments', end: true },
       { to: '/admin/payments/upi', label: 'UPI verification' },
       { to: '/admin/invoices', label: 'Invoices' },
       { to: '/admin/coupons', label: 'Coupons', permission: 'manage_coupons' },
@@ -96,7 +99,7 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
   const linkClass = (active: boolean, nested = false) =>
     cn(
-      'focus-ring flex min-h-11 items-center gap-3 rounded-xl text-sm font-medium transition-colors lg:min-h-10',
+      'focus-ring flex min-h-11 items-center gap-3 rounded-xl text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
       nested ? 'pl-11 pr-3' : collapsed ? 'justify-center px-0' : 'px-3',
       active ? 'bg-brand text-ink' : 'text-muted hover:bg-white/5 hover:text-fg',
     );
@@ -137,7 +140,7 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
               aria-controls={groupId}
               onClick={() => setOpen((s) => ({ ...s, [entry.label]: !expanded }))}
               className={cn(
-                'focus-ring flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-colors lg:min-h-10',
+                'focus-ring flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
                 groupActive ? 'text-fg' : 'text-muted hover:bg-white/5 hover:text-fg',
               )}
             >
@@ -165,7 +168,7 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
 function Brand({ collapsed, gymName }: { collapsed: boolean; gymName: string }) {
   return (
-    <Link to="/admin" className={cn('focus-ring flex min-h-11 items-center gap-3 rounded-xl', collapsed && 'justify-center')} aria-label={`${gymName} dashboard`}>
+    <Link to="/admin" className={cn('focus-ring flex min-h-11 min-w-11 items-center gap-3 rounded-xl', collapsed && 'justify-center')} aria-label={collapsed ? `${gymName} dashboard` : undefined}>
       <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
       {!collapsed && (
         <span className="min-w-0 leading-tight">
@@ -177,7 +180,7 @@ function Brand({ collapsed, gymName }: { collapsed: boolean; gymName: string }) 
   );
 }
 
-function GlobalSearch({ className }: { className?: string }) {
+function GlobalSearch({ className, autoFocus, onSubmitted }: { className?: string; autoFocus?: boolean; onSubmitted?: () => void }) {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const submit = (e: React.FormEvent) => {
@@ -186,6 +189,7 @@ function GlobalSearch({ className }: { className?: string }) {
     if (!term) return;
     navigate(`/admin/members?q=${encodeURIComponent(term)}`);
     setQ('');
+    onSubmitted?.();
   };
   return (
     <form role="search" onSubmit={submit} className={cn('relative', className)}>
@@ -197,7 +201,8 @@ function GlobalSearch({ className }: { className?: string }) {
         aria-label="Search members by name, mobile or member ID"
         placeholder="Search members by name, mobile or ID…"
         enterKeyHint="search"
-        className="block h-10 w-full rounded-xl border border-line bg-surface-raised pl-10 pr-3 text-sm text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30"
+        autoFocus={autoFocus}
+        className="block h-11 w-full rounded-xl border border-line bg-surface-raised pl-10 pr-3 text-base text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 lg:h-10 lg:text-sm coarse:h-11 coarse:text-base"
       />
     </form>
   );
@@ -209,7 +214,9 @@ function UserMenu() {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <button type="button" className="focus-ring flex min-h-11 items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-surface-raised" aria-label="Account menu">
+        <button type="button" className="focus-ring flex min-h-11 items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-surface-raised">
+          {/* Name comes from content (no aria-label) so it always includes the visible name (WCAG 2.5.3). */}
+          <span className="sr-only">Account menu</span>
           <Avatar name={user?.display_name} size="sm" />
           <span className="hidden max-w-[10rem] truncate text-sm font-medium text-fg md:block">{user?.display_name}</span>
           <ChevronDown aria-hidden className="hidden size-4 text-muted md:block" />
@@ -242,23 +249,34 @@ function UserMenu() {
 }
 
 /**
- * Admin workspace (DSD 7): light dense canvas, dark collapsible sidebar (desktop), drawer navigation on tablet/mobile,
- * top bar with member search and user menu.
+ * Admin workspace (DSD 7): light dense canvas, dark sidebar. Below lg: off-canvas drawer (focus-trapped, Esc / overlay /
+ * swipe to close). lg–xl: icon rail by default (expandable). ≥ xl: full sidebar by default. An explicit collapse/expand
+ * choice is remembered. Top bar: member search (an icon that opens a search row on phones) and user menu.
  */
 export default function AdminLayout() {
   useDocumentTheme('light', '#1A1A1A');
   const { gymName } = useAuth();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+  const isXl = useMediaQuery('(min-width: 1280px)');
+  // null = no explicit choice: rail on lg (1024–1279, e.g. landscape tablets), full sidebar from xl.
+  const [collapsePref, setCollapsePref] = useState<boolean | null>(() => {
+    try {
+      const v = localStorage.getItem(COLLAPSE_KEY);
+      return v === '1' ? true : v === '0' ? false : null;
+    } catch { return null; }
   });
+  const collapsed = collapsePref ?? !isXl;
+  const setCollapsed = (next: boolean) => {
+    setCollapsePref(next);
+    try { localStorage.setItem(COLLAPSE_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+  };
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
-  useEffect(() => {
-    try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch { /* ignore */ }
-  }, [collapsed]);
-
-  useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+  useEffect(() => { setDrawerOpen(false); setSearchOpen(false); }, [location.pathname]);
+  // Rotating a tablet to landscape (≥ lg) shows the sidebar; don't leave the drawer open over it.
+  const isLg = useMediaQuery('(min-width: 1024px)');
+  useEffect(() => { if (isLg) setDrawerOpen(false); }, [isLg]);
 
   return (
     <div className="theme-light flex min-h-dvh bg-canvas text-fg">
@@ -266,9 +284,11 @@ export default function AdminLayout() {
         Skip to content
       </a>
 
+      {/* The column wrapper stretches to the page height so the dark sidebar never ends above long pages; the aside inside stays sticky. */}
+      <div className="theme-dark hidden shrink-0 bg-canvas lg:block">
       <aside
         aria-label="Admin navigation"
-        className={cn('theme-dark sticky top-[var(--demo-banner-h,0px)] hidden h-[calc(100dvh_-_var(--demo-banner-h,0px))] shrink-0 flex-col bg-canvas transition-[width] duration-200 lg:flex', collapsed ? 'w-[76px]' : 'w-64')}
+        className={cn('sticky top-[var(--demo-banner-h,0px)] flex h-[calc(100dvh_-_var(--demo-banner-h,0px))] flex-col bg-canvas pl-safe transition-[width] duration-200', collapsed ? 'w-[76px]' : 'w-64')}
       >
         <div className={cn('px-4 pb-4 pt-5', collapsed && 'px-3')}>
           <Brand collapsed={collapsed} gymName={gymName} />
@@ -279,34 +299,47 @@ export default function AdminLayout() {
         <div className={cn('border-t border-line p-3', collapsed && 'flex justify-center')}>
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
             aria-expanded={!collapsed}
-            className={cn('focus-ring flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-white/5 hover:text-fg', !collapsed && 'w-full')}
+            className={cn('focus-ring flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-white/5 hover:text-fg coarse:min-h-11', !collapsed && 'w-full')}
           >
             {collapsed ? <ChevronsRight aria-hidden className="size-[18px]" /> : <ChevronsLeft aria-hidden className="size-[18px]" />}
             {!collapsed && 'Collapse'}
           </button>
         </div>
       </aside>
+      </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-[var(--demo-banner-h,0px)] z-30 border-b border-line bg-surface/95 pt-safe backdrop-blur">
-          <div className="flex h-16 items-center gap-3 px-4 lg:px-8">
-            <IconButton className="lg:hidden" label="Open navigation" icon={<Menu aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
+          <div className="flex h-16 items-center gap-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] short:h-14 sm:gap-3 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8">
+            <IconButton className="lg:hidden" label="Open navigation" aria-expanded={drawerOpen} icon={<Menu aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
             <div className="lg:hidden">
               <Brand collapsed gymName={gymName} />
             </div>
-            <GlobalSearch className="hidden max-w-md flex-1 sm:block" />
+            <GlobalSearch className="hidden min-w-0 max-w-md flex-1 sm:block" />
             <div className="ml-auto flex items-center gap-1">
-              <IconButton className="sm:hidden" label="Search members" icon={<Search aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
+              <IconButton
+                className="sm:hidden"
+                label={searchOpen ? 'Close member search' : 'Search members'}
+                aria-expanded={searchOpen}
+                aria-controls="admin-mobile-search"
+                icon={searchOpen ? <X aria-hidden className="size-5" /> : <Search aria-hidden className="size-5" />}
+                onClick={() => setSearchOpen((o) => !o)}
+              />
               <UserMenu />
             </div>
           </div>
+          {searchOpen && (
+            <div id="admin-mobile-search" className="border-t border-line px-4 py-2 sm:hidden">
+              <GlobalSearch autoFocus onSubmitted={() => setSearchOpen(false)} />
+            </div>
+          )}
         </header>
 
-        <main id="main" tabIndex={-1} className="flex-1 outline-none">
-          <div className="mx-auto w-full max-w-7xl px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:px-8 lg:py-8">
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+          <div className="mx-auto w-full max-w-7xl py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:py-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8 lg:py-8 2xl:max-w-screen-2xl">
             <Suspense fallback={<LoadingState className="py-6" />}>
               <Outlet />
             </Suspense>

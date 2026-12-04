@@ -17,14 +17,20 @@ export default function MemberUpiOrder() {
     // While the gym is verifying, check back every 30 s (cheap single-row RPC).
     refetchInterval: (query) => (query.state.data?.status === 'submitted' ? 30_000 : false),
   });
-  const verified = order.data?.status === 'verified';
+  const status = order.data?.status;
+  const verified = status === 'verified';
   useEffect(() => {
+    if (!status || status === 'pending') return;
+    // Any change the gym made (verified / rejected / expired) also changes the Home "open order" card and the
+    // order lists, which otherwise kept saying "awaiting verification" until their cache went stale.
+    void qc.invalidateQueries({ queryKey: upiKeys.list({ status: 'open', mine: true }) });
+    void qc.invalidateQueries({ queryKey: upiKeys.list({ mine: true }) });
     if (!verified) return;
     // The membership, invoice and receipt changed: refresh the member screens.
     for (const key of [memberKeys.summary, memberKeys.memberships, memberKeys.payments, memberKeys.invoices]) {
       void qc.invalidateQueries({ queryKey: key });
     }
-  }, [verified, qc]);
+  }, [status, verified, qc]);
 
   const header = <PageHeader title="UPI payment" backTo="/member/buy" backLabel="Buy / renew" />;
   if (order.isPending) return <>{header}<LoadingState variant="detail" label="Loading order" /></>;
@@ -32,7 +38,7 @@ export default function MemberUpiOrder() {
 
   const data = order.data;
   return (
-    <div className="space-y-6">
+    <div className="mx-auto w-full max-w-xl space-y-6">
       {header}
       <Card className="rounded-[28px]">
         <UpiOrderPanel

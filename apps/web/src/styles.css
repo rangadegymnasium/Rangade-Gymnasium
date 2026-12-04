@@ -70,6 +70,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  /* Long unbroken strings (emails, UPI refs/UTRs, member IDs, URLs) wrap instead of pushing the page sideways.
+     Only breaks a word when it would otherwise overflow. No overflow-x guard on html/body on purpose: the
+     responsive e2e checks must see real overflow bugs, not have them clipped away. */
+  overflow-wrap: break-word;
 }
 
 @layer base {
@@ -90,6 +94,35 @@ body {
   .theme-dark [type='date']::-webkit-calendar-picker-indicator {
     filter: invert(1);
   }
+
+  /* Preformatted text (error details, CSV previews, message bodies) wraps on narrow screens. */
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Native date/time inputs have a large intrinsic min-width in Chrome/Safari that overflows narrow flex rows. */
+  input[type='date'],
+  input[type='datetime-local'],
+  input[type='month'],
+  input[type='time'] {
+    min-width: 0;
+  }
+  /* iOS Safari renders an empty date input shorter than other controls and centres its value. */
+  input[type='date']::-webkit-date-and-time-value,
+  input[type='datetime-local']::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.5em;
+  }
+
+  /* Phones/tablets: keep the mobile browser from zooming into focused fields (iOS zooms below 16px). */
+  @media (max-width: 1023.98px), (pointer: coarse) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    select,
+    textarea {
+      font-size: max(16px, 1em);
+    }
+  }
 }
 
 @layer utilities {
@@ -109,6 +142,24 @@ body {
   .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
   .pl-safe { padding-left: env(safe-area-inset-left); }
   .pr-safe { padding-right: env(safe-area-inset-right); }
+
+  /** Break long tokens (emails, UTRs, IDs) anywhere, including inside flex/grid min-content sizing. */
+  .break-anywhere {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  /**
+   * Horizontal scroll container with edge shadows that appear only when there is more content to that side
+   * (DataTable `minWidth`). Covers use the theme surface so they work in light and dark.
+   */
+  .scroll-shadow-x {
+    background:
+      linear-gradient(to right, rgb(var(--c-surface)) 30%, rgb(var(--c-surface) / 0)) left center / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, rgb(var(--c-surface)) 30%, rgb(var(--c-surface) / 0)) right center / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.2), transparent) left center / 0.875rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.2), transparent) right center / 0.875rem 100% no-repeat scroll;
+  }
 
   .scrollbar-none {
     scrollbar-width: none;

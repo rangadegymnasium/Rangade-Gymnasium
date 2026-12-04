@@ -64,7 +64,7 @@ export function HealthStep({
         <Notice tone="info" icon={<Lock />} title="Health declaration is restricted">
           Your account does not include the health-access permission. The member can complete the declaration from the member app, or the owner can record it from the member’s Health tab.
         </Notice>
-        <div className="flex justify-between gap-3">
+        <div className="flex flex-wrap justify-between gap-3">
           {onBack ? <Button variant="ghost" onClick={onBack}>Back</Button> : <span />}
           <Button onClick={onSkip}>Continue to plan</Button>
         </div>

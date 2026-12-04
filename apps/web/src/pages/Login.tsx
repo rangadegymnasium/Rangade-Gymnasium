@@ -35,7 +35,9 @@ function signInError(error: unknown): { tone: 'danger' | 'warn'; title: string; 
       case 'UNAUTHENTICATED':
       case 'NOT_FOUND':
       case 'VALIDATION':
-        return { tone: 'danger', title: 'We couldn’t sign you in', body: 'The email or password is incorrect. Check both and try again, or reset your password.' };
+        // Also used for paused/closed accounts that the auth server rejects before checking the password, so
+        // the wording must not depend on whether the account exists.
+        return { tone: 'danger', title: 'We couldn’t sign you in', body: 'The email or password is incorrect. Check both and try again, or reset your password. If the gym has paused your access, please speak to the front desk.' };
       case 'FORBIDDEN':
         return { tone: 'warn', title: 'This account is not active', body: 'Your access has been paused or closed by the gym. Please speak to the gym front desk or owner to restore it.' };
       case 'RATE_LIMITED':
@@ -49,6 +51,9 @@ function signInError(error: unknown): { tone: 'danger' | 'warn'; title: string; 
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { tone: 'warn', title: 'You’re offline', body: 'Connect to the internet and try again.' };
+  }
+  if (/network unavailable|failed to fetch|networkerror/i.test(userMessageForError(error))) {
+    return { tone: 'warn', title: 'Couldn’t reach the gym’s server', body: 'Check your connection and try again. Nothing about your account has changed.' };
   }
   return { tone: 'danger', title: 'Something went wrong', body: userMessageForError(error) };
 }
@@ -187,11 +192,9 @@ function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; on
       setSentTo(email.trim());
       cooldown.start();
     } catch (error) {
-      if (isApiError(error) && error.code === 'RATE_LIMITED') {
-        setFailure('Too many requests. Please wait a few minutes before asking for another link.');
-        cooldown.start();
-      } else if (isApiError(error) && (error.code === 'NOT_FOUND' || error.code === 'UNAUTHENTICATED' || error.code === 'FORBIDDEN')) {
-        // Never reveal whether an account exists: treat as sent.
+      if (isApiError(error) && (error.code === 'RATE_LIMITED' || error.code === 'NOT_FOUND' || error.code === 'UNAUTHENTICATED' || error.code === 'FORBIDDEN')) {
+        // Never reveal whether an account exists: treat as sent. The auth server rate-limits repeat requests only
+        // for addresses that have an account, so a distinct "too many requests" answer would confirm the account.
         setSentTo(email.trim());
         cooldown.start();
       } else {
@@ -210,6 +213,9 @@ function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; on
           <p className="font-display text-xl font-bold">Check your email</p>
           <p className="mt-1 text-sm text-muted">
             If an account matches <span className="break-all font-semibold text-fg">{sentTo}</span>, a password reset link is on its way. The link works once and expires soon.
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            Nothing after a few minutes? Check spam, then try again later — reset emails can only be sent a few times an hour.
           </p>
         </div>
         {failure && <Notice tone="warn">{failure}</Notice>}

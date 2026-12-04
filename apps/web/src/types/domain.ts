@@ -923,6 +923,10 @@ export interface ReportResult {
   rows: Array<Record<string, string | number | null>>;
   totals?: Array<{ label: string; value: string }>;
   generated_at: string;
+  /** Rows matching the filters (totals cover all of them); `rows` may be one page when `limit` was sent. */
+  total_rows?: number;
+  offset?: number;
+  limit?: number | null;
 }
 
 export interface IntegrationStatus {
