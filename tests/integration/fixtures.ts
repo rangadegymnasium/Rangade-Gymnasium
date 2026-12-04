@@ -1,6 +1,7 @@
 import { supabaseApi as api } from '@/lib/api/supabase';
 import type { CreateMemberInput, MembershipPlan, PlanInput } from '@/types/domain';
 import { invitedUsers, signInAsOwner, sql, today, uniquePhone } from './harness';
+import { loginEmailForMobile, normaliseMobile } from '../../apps/web/src/lib/login-id';
 
 export function memberInput(overrides: Partial<CreateMemberInput> = {}): CreateMemberInput {
   return {
@@ -39,12 +40,15 @@ export async function createPlan(overrides: Partial<PlanInput> = {}): Promise<Me
   });
 }
 
-/** Member with an activated portal login (emulated invite + real member_create). */
+export const IT_LOGIN_PASSWORD = 'Rangade2026it';
+
+/** Member with an activated portal login (emulated create_login + real member_create). */
 export async function createMemberWithLogin(name = 'Portal Member') {
-  const email = `member.${uniquePhone()}@it.test`;
-  const member = await createMember({ full_name: name, email, create_login: true });
+  const phone = uniquePhone();
+  const member = await createMember({ full_name: name, phone, create_login: true, login_password: IT_LOGIN_PASSWORD });
+  const email = loginEmailForMobile(normaliseMobile(phone) as string);
   const userId = invitedUsers.get(email);
-  if (!userId) throw new Error('invite emulation did not run');
+  if (!userId) throw new Error('create_login emulation did not run');
   return { member, userId, email };
 }
 
@@ -54,7 +58,7 @@ export async function createStaffWithLogin(name = 'Desk Staff') {
   staffSeq += 1;
   const email = `staff.${process.pid}.${staffSeq}.${uniquePhone()}@it.test`;
   const staff = await api.staff.create({
-    full_name: name, phone: uniquePhone(), email, designation: 'Front desk', joining_date: sql(`select ((now() at time zone 'Asia/Kolkata')::date - 30)::text`), create_login: true,
+    full_name: name, phone: uniquePhone(), email, designation: 'Front desk', joining_date: sql(`select ((now() at time zone 'Asia/Kolkata')::date - 30)::text`), create_login: true, password: IT_LOGIN_PASSWORD,
   });
   return { staff, userId: staff.user_id, email };
 }

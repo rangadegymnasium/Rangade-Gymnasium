@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,9 +7,11 @@ import { ShieldCheck } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { isValidIndianPhone } from '@/lib/phone';
 import { gymToday } from '@/lib/dates';
-import { Button, Checkbox, ConfirmDialog, DateInput, Dialog, Input, Notice, RadioGroup, notify } from '@/components/ui';
+import { Button, ConfirmDialog, DateInput, Dialog, Input, Notice, RadioGroup, notify } from '@/components/ui';
+import { isMobileLoginEmail, loginEmailForMobile, normaliseMobile, passwordProblem } from '@/lib/login-id';
 import type { AccountStatus, RolePermissions, StaffProfile } from '@/types/domain';
 import { errorText } from '../finance/shared';
+import { CredentialsHandover, LoginPasswordDialog, LoginPasswordField, loginIdForPhone } from './LoginCredentials';
 
 export const PERMISSION_LABEL: Record<keyof RolePermissions, string> = {
   health_access: 'Health declarations',
@@ -45,39 +47,83 @@ export function invalidateStaffData(qc: ReturnType<typeof useQueryClient>) {
 const staffSchema = z.object({
   full_name: z.string().trim().min(2, 'Enter the staff member’s name').max(120),
   phone: z.string().trim().refine(isValidIndianPhone, 'Enter a valid 10-digit mobile number'),
-  email: z.string().trim().email('Enter a valid email address'),
+  email: z.string().trim().email('Enter a valid email address').or(z.literal('')),
   designation: z.string().trim().min(2, 'Enter a designation, e.g. Trainer').max(80),
   joining_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the joining date'),
-  create_login: z.boolean(),
+  /** Login password (create only): login ID = the staff mobile number. */
+  password: z.string(),
 });
 type StaffForm = z.infer<typeof staffSchema>;
 
+const createStaffSchema = staffSchema.superRefine((v, ctx) => {
+  const problem = passwordProblem(v.password);
+  if (problem) ctx.addIssue({ code: 'custom', path: ['password'], message: problem });
+});
+
+/**
+ * Staff email is optional (sign-in uses the mobile number). The staff record still needs a unique email, so a blank
+ * one is stored as the internal, undeliverable mobile-login address (lib/login-id.ts), which the UI never shows.
+ */
+function staffEmail(email: string, phone: string, existing?: string): string {
+  if (email.trim()) return email.trim();
+  if (existing && isMobileLoginEmail(existing)) return existing;
+  const mobile = normaliseMobile(phone);
+  return mobile ? loginEmailForMobile(mobile) : '';
+}
+
+/** Staff email to show people: blank for the internal mobile-login address. */
+export function visibleStaffEmail(email: string | null | undefined): string {
+  return email && !isMobileLoginEmail(email) ? email : '';
+}
+
 export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null; onClose: () => void }) {
   const qc = useQueryClient();
-  const { register, handleSubmit, formState: { errors } } = useForm<StaffForm>({
-    resolver: zodResolver(staffSchema),
+  const [created, setCreated] = useState<{ name: string; phone: string; password: string } | null>(null);
+  const { register, handleSubmit, control, formState: { errors } } = useForm<StaffForm>({
+    resolver: zodResolver(staff ? staffSchema : createStaffSchema),
     defaultValues: {
       full_name: staff?.full_name ?? '',
       phone: staff?.phone ?? '',
-      email: staff?.email ?? '',
+      email: visibleStaffEmail(staff?.email),
       designation: staff?.designation ?? '',
       joining_date: staff?.joining_date ?? gymToday(),
-      create_login: true,
+      password: '',
     },
     mode: 'onTouched',
   });
   const save = useMutation({
     mutationFn: (v: StaffForm) => {
-      const { create_login, ...rest } = v;
-      return staff ? api.staff.update(staff.id, rest) : api.staff.create({ ...rest, create_login });
+      const { password, ...rest } = v;
+      const input = { ...rest, email: staffEmail(rest.email, rest.phone, staff?.email) };
+      // Every staff member gets a login: their mobile number + the password set here.
+      return staff ? api.staff.update(staff.id, input) : api.staff.create({ ...input, create_login: true, password });
     },
     meta: { silentError: true },
     onSuccess: (s, v) => {
-      notify.success(staff ? 'Staff profile saved' : 'Staff member added', !staff && v.create_login ? `An activation invite was sent to ${v.email}` : s.staff_code);
       invalidateStaffData(qc);
-      onClose();
+      if (staff) {
+        notify.success('Staff profile saved', s.staff_code);
+        onClose();
+        return;
+      }
+      notify.success('Staff member added', `Login ID ${loginIdForPhone(v.phone)}. Hand the password over in person; it is not shown again.`);
+      setCreated({ name: s.full_name, phone: v.phone, password: v.password });
     },
   });
+  if (created) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => { if (!o) onClose(); }}
+        title="Staff member added"
+        size="lg"
+        footer={<Button onClick={onClose}>Done</Button>}
+      >
+        <CredentialsHandover name={created.name} loginId={loginIdForPhone(created.phone)} password={created.password} />
+        <p className="mt-3 text-sm text-muted">Staff cannot change their own password. Reset it from the staff list if it is lost.</p>
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       open
@@ -96,12 +142,32 @@ export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null
       <form id="staff-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Full name" required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
-          <Input label="Mobile number" required type="tel" inputMode="numeric" {...register('phone')} error={errors.phone?.message} hint="10-digit Indian mobile" />
-          <Input label="Email" required type="email" {...register('email')} error={errors.email?.message} hint="Used for sign-in" />
+          <Input
+            label="Mobile number"
+            required
+            type="tel"
+            inputMode="numeric"
+            {...register('phone')}
+            error={errors.phone?.message}
+            hint={staff ? '10-digit Indian mobile. Changing it does not change their login ID.' : '10-digit Indian mobile. This is their login ID.'}
+          />
+          <Input label="Email" optional type="email" autoComplete="off" {...register('email')} error={errors.email?.message} hint="For contact only; not used to sign in" />
           <Input label="Designation / role" required {...register('designation')} error={errors.designation?.message} placeholder="Trainer, Front desk…" />
           <DateInput label="Joining date" required {...register('joining_date')} error={errors.joining_date?.message} />
         </div>
-        {!staff && <Checkbox label="Invite to sign in" description="Sends an activation email. The account stays ‘Invited’ until they set a password." {...register('create_login')} />}
+        {!staff && (
+          <fieldset className="space-y-2 rounded-2xl border border-line p-4">
+            <legend className="px-1 text-sm font-semibold text-fg">Sign-in</legend>
+            <p className="text-sm text-muted">They sign in with their mobile number and this password. Hand it over in person; staff cannot change it themselves.</p>
+            <Controller
+              control={control}
+              name="password"
+              render={({ field }) => (
+                <LoginPasswordField value={field.value} onChange={field.onChange} error={errors.password?.message} disabled={save.isPending} />
+              )}
+            />
+          </fieldset>
+        )}
         {save.isError && <Notice tone="danger" title="Not saved">{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
@@ -186,28 +252,22 @@ export function HealthAccessDialog({ staff, onClose }: { staff: StaffProfile; on
   );
 }
 
-export function ResendInviteDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+/** Admin resets a staff login's password (staff cannot change their own). */
+export function ResetStaffPasswordDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
   const qc = useQueryClient();
   return (
-    <ConfirmDialog
+    <LoginPasswordDialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Resend sign-in invite?"
-      description={`A new activation email is sent to ${staff.email}. Earlier invite links stop working.`}
-      confirmLabel="Resend invite"
-      onConfirm={async () => {
-        try {
-          await api.staff.resendInvite(staff.user_id);
-          notify.success('Invite sent again', staff.email);
-          invalidateStaffData(qc);
-        } catch (error) {
-          notify.error('Couldn’t resend the invite', errorText(error));
-          throw error;
-        }
+      mode="reset"
+      name={staff.full_name}
+      phone={staff.phone}
+      onSave={(password) => api.staff.setLoginPassword(staff.user_id, password)}
+      onSaved={() => {
+        notify.success('Password reset', `${staff.full_name} was signed out on all devices. Hand the new password over in person.`);
+        invalidateStaffData(qc);
       }}
-    >
-      <p className="text-sm text-fg">{staff.full_name} <span className="text-muted tabular">· {staff.staff_code}</span></p>
-    </ConfirmDialog>
+    />
   );
 }
 

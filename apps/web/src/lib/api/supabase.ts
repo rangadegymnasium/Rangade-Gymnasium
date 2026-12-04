@@ -66,6 +66,7 @@ import type {
   AttendanceCorrectionEntry,
   PausedMember,
 } from '@/types/domain';
+import { authEmailFromIdentifier, passwordProblem } from '@/lib/login-id';
 
 const API_ERROR_CODES: ApiErrorCode[] = [
   'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION', 'DUPLICATE_MEMBER',
@@ -160,13 +161,16 @@ export const supabaseApi: AppApi = {
   mode: 'supabase',
 
   auth: {
-    async signIn(email, password) {
-      const { error } = await getClient().auth.signInWithPassword({ email: email.trim(), password });
+    async signIn(identifier, password) {
+      // Members and staff sign in with their mobile number; the owner/admin with email (lib/login-id.ts).
+      const email = authEmailFromIdentifier(identifier);
+      if (!email) throw new ApiError('VALIDATION', 'Enter your 10-digit mobile number or email address.');
+      const { error } = await getClient().auth.signInWithPassword({ email, password });
       if (error) {
         // Server-side audit of the failure (hashed address, rate-capped). Never
         // blocks or changes the user-facing error.
         void getClient().rpc('auth_login_failure_record', {
-          p_email: email.trim(), p_reason: error.code ?? error.status?.toString() ?? 'invalid_credentials',
+          p_email: email, p_reason: error.code ?? error.status?.toString() ?? 'invalid_credentials',
         }).then(() => undefined, () => undefined);
         throw toAuthApiError(error);
       }
@@ -187,6 +191,9 @@ export const supabaseApi: AppApi = {
       return (await bootstrapSession()).user;
     },
     async requestPasswordReset(email) {
+      if (!email.includes('@')) {
+        throw new ApiError('VALIDATION', 'Mobile-number logins are reset by the gym. Ask the front desk for a new password.');
+      }
       const redirectTo = `${window.location.origin}/reset-password`;
       const { error } = await getClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
       if (error) throw toAuthApiError(error);
@@ -195,6 +202,21 @@ export const supabaseApi: AppApi = {
       const { error } = await getClient().auth.updateUser({ password });
       if (error) throw toAuthApiError(error);
       // End sessions on other devices after a password change.
+      await getClient().auth.signOut({ scope: 'others' }).catch(() => undefined);
+    },
+    async changePassword(currentPassword, newPassword) {
+      const problem = passwordProblem(newPassword);
+      if (problem) throw new ApiError('VALIDATION', problem);
+      const { data } = await getClient().auth.getUser();
+      const email = data.user?.email;
+      if (!email) throw new ApiError('UNAUTHENTICATED', 'Sign in again to change your password.');
+      const state = await bootstrapSession();
+      if (state.user?.role === 'staff') throw new ApiError('FORBIDDEN', 'Staff passwords are set by the gym admin.');
+      // Confirm the current password (also makes the session "recent" for Auth's secure password change).
+      const { error: verifyError } = await getClient().auth.signInWithPassword({ email, password: currentPassword });
+      if (verifyError) throw new ApiError('VALIDATION', 'Your current password is incorrect.');
+      const { error } = await getClient().auth.updateUser({ password: newPassword });
+      if (error) throw toAuthApiError(error);
       await getClient().auth.signOut({ scope: 'others' }).catch(() => undefined);
     },
     async refreshSession() {
@@ -222,16 +244,17 @@ export const supabaseApi: AppApi = {
     get(id: string) { return rpc<MemberDetail>('member_get', { p_member_id: id }); },
     async create(input: CreateMemberInput) {
       let authUserId: string | undefined;
+      const { login_password: loginPassword, ...memberInput } = input;
       if (input.create_login) {
-        if (!input.email?.trim()) throw new ApiError('VALIDATION', 'A member login needs an email address.');
+        if (!loginPassword) throw new ApiError('VALIDATION', 'Set a password for the member’s login.');
         const account = await invoke<{ user_id: string }>('admin-user', {
-          action: 'invite', role: 'member', email: input.email.trim(), display_name: input.full_name, phone: input.phone,
+          action: 'create_login', role: 'member', mobile: input.phone, phone: input.phone, password: loginPassword, display_name: input.full_name,
         });
         authUserId = account.user_id;
       }
       try {
         const payload = await rpc<{ member: Member; duplicates: MemberDuplicate[] }>('member_create', {
-          p_payload: { ...input, ...(authUserId ? { auth_user_id: authUserId } : {}) },
+          p_payload: { ...memberInput, ...(authUserId ? { auth_user_id: authUserId } : {}) },
         });
         if (authUserId) await invoke('admin-user', { action: 'activate', user_id: authUserId, role: 'member' });
         return payload;
@@ -250,7 +273,8 @@ export const supabaseApi: AppApi = {
     addNote: (memberId: string, body: string, category = 'general') => rpc<MemberNote>('member_note_add', { p_member_id: memberId, p_body: body, p_category: category }),
     archiveNote: (noteId: string, reason?: string) => rpc<MemberNote>('member_note_archive', { p_note_id: noteId, p_reason: reason ?? null }),
     staffSummary: (memberId: string) => rpc<StaffMemberSummary>('staff_member_summary', { p_member_id: memberId }),
-    inviteLogin: (memberId: string) => invoke<{ member_id: string; user_id: string }>('admin-user', { action: 'invite_member_login', member_id: memberId }),
+    createLogin: (memberId: string, password: string) => invoke<{ member_id: string; user_id: string }>('admin-user', { action: 'create_member_login', member_id: memberId, password }),
+    async setLoginPassword(userId: string, password: string) { await invoke('admin-user', { action: 'set_password', user_id: userId, password }); },
   },
 
   health: {
@@ -354,11 +378,13 @@ export const supabaseApi: AppApi = {
   staff: {
     list: () => rpc<StaffProfile[]>('staff_list'),
     async create(input: StaffInput) {
+      const { password, ...staffInput } = input;
+      if (!password) throw new ApiError('VALIDATION', 'Set a password for the staff login.');
       const account = await invoke<{ user_id: string }>('admin-user', {
-        action: 'invite', role: 'staff', email: input.email.trim(), display_name: input.full_name, phone: input.phone,
+        action: 'create_login', role: 'staff', mobile: input.phone, phone: input.phone, password, display_name: input.full_name,
       });
       try {
-        const staff = await rpc<StaffProfile>('staff_create', { p_payload: { ...input, user_id: account.user_id } });
+        const staff = await rpc<StaffProfile>('staff_create', { p_payload: { ...staffInput, create_login: true, user_id: account.user_id } });
         await invoke('admin-user', { action: 'activate', user_id: account.user_id, role: 'staff' });
         return staff;
       } catch (error) {
@@ -376,7 +402,7 @@ export const supabaseApi: AppApi = {
         reason === undefined
           ? { p_user_id: userId, p_permissions: permissions }
           : { p_user_id: userId, p_permissions: permissions, p_reason: reason }),
-    resendInvite: (userId: string) => invoke<{ user_id: string; resent: boolean }>('admin-user', { action: 'resend_invite', user_id: userId }),
+    async setLoginPassword(userId: string, password: string) { await invoke('admin-user', { action: 'set_password', user_id: userId, password }); },
     revokeSessions: (userId: string) => invoke<{ user_id: string; sessions_revoked: boolean }>('admin-user', { action: 'revoke_sessions', user_id: userId }),
   },
 

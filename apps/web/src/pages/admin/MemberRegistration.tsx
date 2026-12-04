@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, Download, FileText, Mail, Receipt, Share2 } from 'lucide-react';
+import { Check, CheckCircle2, Download, FileText, KeyRound, Receipt, Share2 } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { canViewHealth } from '@/lib/permissions';
@@ -30,6 +30,7 @@ import { HealthStep, type HealthStepValues } from './members/registration-health
 import { MembershipPlanForm, PaymentForm, type PaymentSubmit, type PlanSubmit } from './members/billing-forms';
 import { CONSENT_WORDING_VERSION, DEFAULT_HEALTH_FLAG_REASON, PRIVACY_NOTICE_VERSION, downloadBlob, shareOrDownload } from './members/shared';
 import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
+import { CredentialsHandover, LoginPasswordDialog, loginIdForPhone } from './ops/LoginCredentials';
 
 const STEPS = ['Duplicate check', 'Details', 'Privacy & consent', 'Health declaration', 'Plan', 'Payment', 'Invoice'] as const;
 
@@ -136,7 +137,8 @@ export default function AdminMemberRegistration() {
         duplicate_override_reason: override?.reason || undefined,
         privacy_notice_version: PRIVACY_NOTICE_VERSION,
         consent_wording_version: CONSENT_WORDING_VERSION,
-        create_login: Boolean(d.email) && consent.create_login,
+        create_login: consent.create_login,
+        login_password: consent.create_login ? consent.login_password : undefined,
         whatsapp_enabled: consent.whatsapp_enabled,
         email_enabled: Boolean(d.email) && consent.email_enabled,
         service_updates: consent.service_updates,
@@ -272,6 +274,7 @@ export default function AdminMemberRegistration() {
           <PrivacyConsentStep
             gymName={gymName}
             hasEmail={Boolean(state.details.email)}
+            phone={state.details.phone}
             defaults={state.consent ?? undefined}
             onBack={() => setStep(1)}
             onSubmit={(v) => createMember.mutate(v)}
@@ -494,17 +497,12 @@ function DoneStep({ state }: { state: WizardState }) {
     onError: (e) => toast.error('Couldn’t create the receipt PDF', { description: userMessageForError(e) }),
   });
 
-  const [invitedNow, setInvitedNow] = useState(false);
-  const invite = useMutation({
-    meta: { silentError: true },
-    mutationFn: () => api.members.inviteLogin(member.id),
-    onSuccess: () => {
-      setInvitedNow(true);
-      toast.success('Invitation sent', { description: `An activation email was sent to ${member.email}.` });
-    },
-    onError: (e) => toast.error('Couldn’t send the invitation', { description: userMessageForError(e) }),
-  });
-  const loginInvited = invitedNow || Boolean(member.auth_user_id) || Boolean(state.consent?.create_login && member.email);
+  const qc = useQueryClient();
+  const [loginDialog, setLoginDialog] = useState(false);
+  const [loginCreatedNow, setLoginCreatedNow] = useState(false);
+  // Password chosen at registration: shown once here for hand-over (never stored).
+  const registrationPassword = state.consent?.create_login && member.auth_user_id ? state.consent.login_password : null;
+  const hasLogin = loginCreatedNow || Boolean(member.auth_user_id);
 
   return (
     <div className="space-y-5">
@@ -561,20 +559,35 @@ function DoneStep({ state }: { state: WizardState }) {
         </Card>
       )}
 
-      <Notice tone={loginInvited ? 'positive' : 'info'} icon={<Mail />} title={loginInvited ? 'Member app invitation sent' : 'No member app login yet'}>
-        {loginInvited
-          ? `An invitation was emailed to ${member.email}. Ask the member to open it, set a password and confirm they can see their profile and membership.`
-          : member.email
-            ? 'The member did not ask for a login at registration. You can send an invitation now or later from the member’s record.'
-            : 'A login can be created later from the member’s record once an email address is added.'}
-        {!loginInvited && member.email && (
-          <div className="mt-3">
-            <Button size="sm" variant="secondary" leftIcon={<Mail aria-hidden className="size-4" />} loading={invite.isPending} loadingText="Sending…" onClick={() => invite.mutate()}>
-              Invite to member app
-            </Button>
-          </div>
-        )}
-      </Notice>
+      {registrationPassword ? (
+        <CredentialsHandover name={member.full_name} loginId={loginIdForPhone(member.phone)} password={registrationPassword} />
+      ) : (
+        <Notice tone={hasLogin ? 'positive' : 'info'} icon={<KeyRound />} title={hasLogin ? 'Member app login created' : 'No member app login yet'}>
+          {hasLogin
+            ? `The member signs in with their mobile number (${loginIdForPhone(member.phone)}). If the password is lost, reset it from the member’s record.`
+            : 'The member did not ask for a login at registration. You can create one now (mobile number + a password you set) or later from the member’s record.'}
+          {!hasLogin && (
+            <div className="mt-3">
+              <Button size="sm" variant="secondary" leftIcon={<KeyRound aria-hidden className="size-4" />} onClick={() => setLoginDialog(true)}>
+                Create member login
+              </Button>
+            </div>
+          )}
+        </Notice>
+      )}
+      <LoginPasswordDialog
+        open={loginDialog}
+        onOpenChange={setLoginDialog}
+        mode="create"
+        name={member.full_name}
+        phone={member.phone}
+        onSave={(password) => api.members.createLogin(member.id, password)}
+        onSaved={() => {
+          setLoginCreatedNow(true);
+          void qc.invalidateQueries({ queryKey: ['member', member.id] });
+          toast.success('Member login created', { description: `Login ID ${loginIdForPhone(member.phone)}. Hand the password over in person.` });
+        }}
+      />
 
       <div className="flex flex-wrap justify-end gap-2">
         <Link to="/admin/members/new" reloadDocument className={buttonStyles({ variant: 'secondary' })}>Register another</Link>

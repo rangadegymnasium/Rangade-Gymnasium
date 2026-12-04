@@ -1,0 +1,68 @@
+/**
+ * Member and staff logins are created by the admin with a mobile number + password (owner decision, 2026-12-04).
+ * Supabase Auth needs an email, so a mobile number maps to an internal address on the reserved `.invalid` domain
+ * (RFC 2606) that can never receive mail. The owner/admin keeps signing in with a real email.
+ * Keep in sync with supabase/functions/_shared/logins.ts.
+ */
+export const LOGIN_EMAIL_DOMAIN = 'login.rangade.invalid';
+export const PASSWORD_MIN = 10;
+export const PASSWORD_MAX = 72;
+
+/** Indian mobile number -> 10 digits (accepts +91 / 91 / 0 prefixes, spaces, dashes); null if invalid. */
+export function normaliseMobile(value: unknown): string | null {
+  let digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
+export function loginEmailForMobile(mobile: string): string {
+  return `${mobile}@${LOGIN_EMAIL_DOMAIN}`;
+}
+
+/** True for an internal mobile-login address. */
+export function isMobileLoginEmail(email: string | null | undefined): boolean {
+  return typeof email === 'string' && email.toLowerCase().endsWith(`@${LOGIN_EMAIL_DOMAIN}`);
+}
+
+/** What the user typed on the sign-in screen -> the Auth email; null when it is neither an email nor a mobile. */
+export function authEmailFromIdentifier(identifier: string): string | null {
+  const value = identifier.trim();
+  if (value.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value.toLowerCase() : null;
+  const mobile = normaliseMobile(value);
+  return mobile ? loginEmailForMobile(mobile) : null;
+}
+
+/** True when the identifier is a mobile number (not an email). */
+export function isMobileIdentifier(identifier: string): boolean {
+  return !identifier.includes('@') && normaliseMobile(identifier) !== null;
+}
+
+/** How to show a login to people: "98765 43210" for mobile logins, the email otherwise. */
+export function displayLoginId(email: string | null | undefined): string {
+  if (!email) return '';
+  if (!isMobileLoginEmail(email)) return email;
+  const mobile = email.split('@')[0] ?? '';
+  return mobile.length === 10 ? `${mobile.slice(0, 5)} ${mobile.slice(5)}` : mobile;
+}
+
+/** Problem with a new password, or null when it is acceptable (same rule as the server). */
+export function passwordProblem(password: string): string | null {
+  if (password.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
+  if (password.length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return 'Use letters and numbers.';
+  return null;
+}
+
+/** A readable random password for the admin to hand over (no look-alike characters). */
+export function generatePassword(length = 12): string {
+  const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const all = letters + digits;
+  const bytes = new Uint32Array(length);
+  crypto.getRandomValues(bytes);
+  const chars = Array.from(bytes, (n) => all[n % all.length] as string);
+  chars[0] = letters[(bytes[0] ?? 0) % letters.length] as string;
+  chars[length - 1] = digits[(bytes[length - 1] ?? 0) % digits.length] as string;
+  return chars.join('');
+}

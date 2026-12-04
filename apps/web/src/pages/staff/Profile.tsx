@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { HelpCircle, Lock, LogOut, Mail, Phone } from 'lucide-react';
+import { HelpCircle, KeyRound, Lock, LogOut, Mail, Phone } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatDate } from '@/lib/dates';
 import { ROLE_LABEL } from '@/lib/permissions';
+import { displayLoginId } from '@/lib/login-id';
 import { Avatar, Button, Card, Chip, DescriptionList, Notice, PageHeader, SectionHeader, Skeleton, StatusChip, notify } from '@/components/ui';
 import { useTodayAttendance } from './shared';
 
@@ -45,7 +46,7 @@ export default function StaffProfile() {
         <Avatar name={user?.display_name} size="xl" />
         <div className="min-w-0">
           <p className="truncate font-display text-xl font-bold">{staff?.full_name ?? user?.display_name}</p>
-          <p className="truncate text-sm text-muted">{user?.email}</p>
+          <p className="truncate text-sm text-muted tabular">{user?.email ? <>Login ID: {displayLoginId(user.email)}</> : null}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Chip tone="accent">{user ? ROLE_LABEL[user.role] : 'Staff'}</Chip>
             <StatusChip status={user?.account_status} kind="account" />
@@ -78,6 +79,10 @@ export default function StaffProfile() {
 
       <Notice tone="info" icon={<Lock className="text-info-fg" />} title="Role and permissions">
         Your role and what you can see are set by the gym owner. You can’t change them here.
+      </Notice>
+
+      <Notice tone="info" icon={<KeyRound className="text-info-fg" />} title="Password">
+        Your password is set by the gym admin. Ask them if you need a new one.
       </Notice>
 
       <Card id="help" className="scroll-mt-20 rounded-3xl">

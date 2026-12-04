@@ -33,6 +33,8 @@ import {
   requireStaffOrAdmin,
 } from './helpers';
 import type { DemoDb, DemoProfile } from './types';
+import { isMobileLoginEmail, loginEmailForMobile, normaliseMobile } from '@/lib/login-id';
+import { demoCreateMobileLogin } from './api-extras';
 
 function gymTime(date = new Date()): string {
   return new Intl.DateTimeFormat('en-GB', {
@@ -58,7 +60,7 @@ function staffCode(database: DemoDb): string {
   return `RG-ST-${String(highest + 1).padStart(4, '0')}`;
 }
 
-export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'resendInvite'> = {
+export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'setLoginPassword'> = {
   async list() {
     const database = db();
     requireAdmin(database);
@@ -83,11 +85,14 @@ export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePer
   async create(input: StaffInput) {
     const database = db();
     const profile = requireAdmin(database);
-    if (database.staff.some((person) => person.email.toLowerCase() === input.email.toLowerCase())) {
+    // Email is optional (sign-in uses the mobile number); only a real, non-empty email must be unique.
+    const contactEmail = input.email.trim().toLowerCase();
+    if (contactEmail && !isMobileLoginEmail(contactEmail) && database.staff.some((person) => person.email.toLowerCase() === contactEmail)) {
       throw new ApiError('CONFLICT', 'A staff member with this email already exists.');
     }
+    // Every staff member gets a login: their mobile number + the password the admin sets.
+    const userId = demoCreateMobileLogin(database, input.phone, input.password ?? '');
     const timestamp = nowIso();
-    const userId = newId();
     const staff: StaffProfile = {
       id: newId(),
       gym_id: database.gym.id,
@@ -99,26 +104,26 @@ export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePer
       designation: input.designation.trim(),
       joining_date: input.joining_date,
       employment_status: 'active',
-      account_status: input.create_login ? 'invited' : 'active',
+      account_status: 'active',
       created_at: timestamp,
     };
     database.staff.push(staff);
-    if (input.create_login) {
+    {
       database.profiles.push({
         id: userId,
         gym_id: database.gym.id,
-        email: input.email.trim(),
-        password: 'Staff@123',
+        email: loginEmailForMobile(normaliseMobile(input.phone) as string),
+        password: input.password ?? '',
         display_name: staff.full_name,
         phone: staff.phone,
         role: 'staff',
-        account_status: 'invited',
+        account_status: 'active',
         member_id: null,
         staff_id: staff.id,
       });
     }
     addAudit(database, 'staff.created', 'staff_profile', staff.id, {
-      context: { staff_code: staff.staff_code, designation: staff.designation, login_created: input.create_login },
+      context: { staff_code: staff.staff_code, designation: staff.designation, login_created: true },
       profile,
     });
     commit(database);
@@ -140,7 +145,8 @@ export const demoStaffApi: Omit<AppApi['staff'], 'setAccountStatus' | 'updatePer
     if (login) {
       login.display_name = staff.full_name;
       login.phone = staff.phone;
-      login.email = staff.email;
+      // The login ID (mobile-number login) never changes with the contact email.
+      if (!isMobileLoginEmail(login.email) && staff.email) login.email = staff.email;
     }
     addAudit(database, 'staff.updated', 'staff_profile', id, { context: { before, after: staff }, profile });
     commit(database);

@@ -6,6 +6,7 @@ import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Avatar, Button, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
+import { displayLoginId } from '@/lib/login-id';
 
 export interface MobileTab {
   to: string;
@@ -159,7 +160,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
           <Avatar name={user?.display_name} size="lg" />
           <div className="min-w-0">
             <p className="truncate font-display text-lg font-semibold">{user?.display_name}</p>
-            <p className="truncate text-sm text-muted">{user?.email}</p>
+            <p className="truncate text-sm text-muted">{displayLoginId(user?.email)}</p>
             <p className="text-xs capitalize text-muted">{roleLabel} · {gymName}</p>
           </div>
         </div>

@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, ChevronRight, FileLock2, HeartPulse, LogOut, PauseCircle, PencilLine, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, ChevronRight, FileLock2, HeartPulse, KeyRound, LogOut, PauseCircle, PencilLine, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
@@ -13,6 +13,8 @@ import { formatDate, gymToday, daysBetween } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
 import { memberProfileSchema } from '@/lib/validation';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
+import { displayLoginId } from '@/lib/login-id';
+import { ChangePasswordForm } from '@/pages/auth/password';
 import {
   Avatar,
   Button,
@@ -80,6 +82,7 @@ export default function MemberProfile() {
         <div className="min-w-0 space-y-7">
           <IdentityCard member={member} />
           <ContactForm member={member} />
+          <PasswordSection />
         </div>
         <div className="min-w-0 space-y-7">
           <PreferencesCard member={member} preferences={preferences} />
@@ -152,6 +155,33 @@ function IdentityCard({ member }: { member: Member }) {
         </Button>
       </div>
       <PrivacyRequestSheet open={correctionOpen} onOpenChange={setCorrectionOpen} initialType="correction" />
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sign-in and password (members change their own; staff cannot)       */
+/* ------------------------------------------------------------------ */
+
+function PasswordSection() {
+  const { user } = useAuth();
+  const loginId = displayLoginId(user?.email);
+  return (
+    <section id="password" aria-labelledby="password-heading" className="scroll-mt-20">
+      <SectionHeader
+        title={<span id="password-heading" className="flex items-center gap-2"><KeyRound aria-hidden className="size-5" /> Sign-in &amp; password</span>}
+        description="Change the password you use to sign in."
+      />
+      <Card className="rounded-[28px] border-white/5">
+        {loginId && (
+          <p className="mb-4 rounded-2xl bg-surface-sunken px-4 py-3 text-sm">
+            <span className="text-muted">Your login ID: </span>
+            <span className="break-all font-semibold tabular">{loginId}</span>
+          </p>
+        )}
+        <ChangePasswordForm />
+        <p className="mt-3 text-xs text-muted">Forgot your current password? Ask the gym front desk to reset it.</p>
+      </Card>
     </section>
   );
 }
@@ -475,7 +505,7 @@ function SignOut() {
         open={open}
         onOpenChange={setOpen}
         title="Sign out?"
-        description="You’ll need your email and password to sign in again."
+        description="You’ll need your login ID and password to sign in again."
         confirmLabel="Sign out"
         requireReason={false}
         onConfirm={async () => {

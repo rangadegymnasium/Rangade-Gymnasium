@@ -240,6 +240,8 @@ export interface CreateMemberInput {
   notes?: string;
   allow_duplicate?: boolean;
   create_login?: boolean;
+  /** With create_login: the password the admin gives the member (login ID = their mobile number). */
+  login_password?: string;
   whatsapp_enabled?: boolean;
   email_enabled?: boolean;
   service_updates?: boolean;
@@ -532,6 +534,8 @@ export interface StaffInput {
   designation: string;
   joining_date: string;
   create_login: boolean;
+  /** Login password the admin gives the staff member (login ID = their mobile number). Required when creating. */
+  password?: string;
 }
 
 export interface AttendanceRecord {

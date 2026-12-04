@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Clock, LogOut, MailPlus, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { Clock, KeyRound, LogOut, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, formatTime } from '@/lib/dates';
 import {
@@ -25,11 +25,12 @@ import {
   AccountStatusDialog,
   HealthAccessDialog,
   PERMISSION_LABEL,
-  ResendInviteDialog,
+  ResetStaffPasswordDialog,
   RevokeSessionsDialog,
   StaffFormDialog,
   grantedPermissions,
   hasHealthAccess,
+  visibleStaffEmail,
 } from './ops/StaffDialogs';
 import { WhatsappAccessDialog } from './whatsapp/WhatsappAccessDialog';
 
@@ -38,7 +39,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 type Action =
   | { kind: 'edit'; staff: StaffProfile | null }
   | { kind: 'status'; staff: StaffProfile; status: Exclude<AccountStatus, 'invited'> }
-  | { kind: 'health' | 'invite' | 'revoke' | 'whatsapp'; staff: StaffProfile }
+  | { kind: 'health' | 'password' | 'revoke' | 'whatsapp'; staff: StaffProfile }
   | null;
 
 export default function AdminStaff() {
@@ -59,7 +60,7 @@ export default function AdminStaff() {
     return (staff.data ?? []).filter((s) => {
       if (values.status !== 'all' && s.employment_status !== values.status && s.account_status !== values.status) return false;
       if (!q) return true;
-      return [s.full_name, s.staff_code, s.phone, s.email, s.designation].some((v) => v?.toLowerCase().includes(q));
+      return [s.full_name, s.staff_code, s.phone, visibleStaffEmail(s.email), s.designation].some((v) => v?.toLowerCase().includes(q));
     });
   }, [staff.data, values.q, values.status]);
 
@@ -77,8 +78,8 @@ export default function AdminStaff() {
         <Button size="sm" variant="ghost" aria-label={`Edit ${s.full_name}`} onClick={() => setAction({ kind: 'edit', staff: s })}><Pencil aria-hidden className="size-4" /></Button>
         <Button size="sm" variant="ghost" aria-label={`Health access for ${s.full_name}`} onClick={() => setAction({ kind: 'health', staff: s })}><ShieldCheck aria-hidden className="size-4" /></Button>
         {s.role !== 'admin' && <Button size="sm" variant="ghost" aria-label={`WhatsApp queue access for ${s.full_name}`} onClick={() => setAction({ kind: 'whatsapp', staff: s })}><MessageCircle aria-hidden className="size-4" /></Button>}
-        {status === 'invited' && (
-          <Button size="sm" variant="ghost" aria-label={`Resend sign-in invite to ${s.full_name}`} onClick={() => setAction({ kind: 'invite', staff: s })}><MailPlus aria-hidden className="size-4" /></Button>
+        {s.role !== 'admin' && status !== 'deactivated' && (
+          <Button size="sm" variant="ghost" aria-label={`Reset password for ${s.full_name}`} onClick={() => setAction({ kind: 'password', staff: s })}><KeyRound aria-hidden className="size-4" /></Button>
         )}
         {status === 'active' && (
           <Button size="sm" variant="ghost" aria-label={`Sign ${s.full_name} out of all devices`} onClick={() => setAction({ kind: 'revoke', staff: s })}><LogOut aria-hidden className="size-4" /></Button>
@@ -109,7 +110,7 @@ export default function AdminStaff() {
 
   const columns: DataTableColumn<StaffProfile>[] = [
     { id: 'code', header: 'Staff ID', sortable: true, sortValue: (s) => s.staff_code, cell: (s) => <span className="tabular font-medium">{s.staff_code}</span> },
-    { id: 'name', header: 'Name', sortable: true, sortValue: (s) => s.full_name, cell: (s) => <div><div className="font-medium text-fg">{s.full_name}</div><div className="text-xs text-muted">{s.email}</div></div> },
+    { id: 'name', header: 'Name', sortable: true, sortValue: (s) => s.full_name, cell: (s) => <div><div className="font-medium text-fg">{s.full_name}</div><div className="text-xs text-muted">{visibleStaffEmail(s.email)}</div></div> },
     { id: 'phone', header: 'Mobile', hideBelow: 'md', cell: (s) => <span className="tabular">{s.phone}</span> },
     { id: 'designation', header: 'Designation', hideBelow: 'md', cell: (s) => <Chip tone="neutral">{s.designation}</Chip> },
     { id: 'joined', header: 'Joined', hideBelow: 'lg', sortable: true, sortValue: (s) => s.joining_date, cell: (s) => <span className="tabular">{formatDate(s.joining_date)}</span> },
@@ -118,7 +119,7 @@ export default function AdminStaff() {
       cell: (s) => (
         <div className="flex flex-col items-start gap-1">
           <StatusChip status={s.employment_status} kind="account" />
-          {s.account_status === 'invited' && <StatusChip status="invited" kind="account" label="Invite pending" />}
+          {s.account_status === 'invited' && <StatusChip status="invited" kind="account" label="Login not activated" />}
         </div>
       ),
     },
@@ -188,7 +189,7 @@ export default function AdminStaff() {
         onClear={() => { set({ q: '', status: 'all' }); setSearch(''); }}
       >
         <Select aria-label="Employment status" value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-44"
-          options={[{ value: 'all', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'invited', label: 'Invite pending' }, { value: 'suspended', label: 'Suspended' }, { value: 'deactivated', label: 'Deactivated' }]} />
+          options={[{ value: 'all', label: 'All statuses' }, { value: 'active', label: 'Active' }, { value: 'invited', label: 'Login not activated' }, { value: 'suspended', label: 'Suspended' }, { value: 'deactivated', label: 'Deactivated' }]} />
       </FilterBar>
 
       <DataTable
@@ -218,7 +219,7 @@ export default function AdminStaff() {
       <p className="text-xs text-muted">Suspending or deactivating an account signs the person out everywhere. All changes are recorded in the audit log with your reason.</p>
 
       {(action?.kind === 'edit' || (creatingFromLink && !action)) && <StaffFormDialog staff={action?.kind === 'edit' ? action.staff : null} onClose={closeEdit} />}
-      {action?.kind === 'invite' && <ResendInviteDialog staff={action.staff} onClose={() => setAction(null)} />}
+      {action?.kind === 'password' && <ResetStaffPasswordDialog staff={action.staff} onClose={() => setAction(null)} />}
       {action?.kind === 'revoke' && <RevokeSessionsDialog staff={action.staff} onClose={() => setAction(null)} />}
       {action?.kind === 'status' && <AccountStatusDialog staff={action.staff} status={action.status} onClose={() => setAction(null)} />}
       {action?.kind === 'health' && <HealthAccessDialog staff={action.staff} onClose={() => setAction(null)} />}

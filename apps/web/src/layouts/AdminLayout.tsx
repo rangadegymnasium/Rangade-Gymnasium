@@ -30,6 +30,7 @@ import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
+import { displayLoginId } from '@/lib/login-id';
 
 interface NavLeaf {
   to: string;
@@ -227,7 +228,7 @@ function UserMenu() {
         <DropdownMenu.Content align="end" sideOffset={8} className="theme-light z-[70] min-w-56 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in">
           <div className="px-3 py-2">
             <p className="truncate text-sm font-semibold">{user?.display_name}</p>
-            <p className="truncate text-xs text-muted">{user?.email}</p>
+            <p className="truncate text-xs text-muted">{displayLoginId(user?.email)}</p>
             <p className="mt-0.5 text-xs capitalize text-muted">{user?.role}</p>
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />

@@ -84,7 +84,7 @@ test.describe('sign-in copy and controls', () => {
     const messages: string[] = [];
     for (const [email, password] of [['member@rangadegym.in', 'WrongPass1!'], ['nobody-here@example.com', 'WrongPass1!']]) {
       await page.goto('/login');
-      await page.getByRole('textbox', { name: /^email/i }).fill(email);
+      await page.getByRole('textbox', { name: /^mobile number or email/i }).fill(email);
       await page.getByRole('textbox', { name: /^password/i }).fill(password);
       await page.getByRole('button', { name: /^sign in/i }).click();
       const notice = page.getByText(/email or password is incorrect/i);

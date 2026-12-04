@@ -39,7 +39,7 @@ test.describe('AT-10 role route guards', () => {
     for (const expr of [
       "api.settings.gym().then(() => api.settings.audit({}))",
       "api.reports.exportCsv('collections', {})",
-      "api.staff.create({ full_name: 'X', phone: '9800000000', email: 'x@example.test', designation: 'X', joining_date: '2026-01-01', create_login: false })",
+      "api.staff.create({ full_name: 'X', phone: '9800000000', email: 'x@example.test', designation: 'X', joining_date: '2026-01-01', create_login: true, password: 'StaffPass123' })",
     ]) {
       const result = await callApi(page, expr);
       expect(result.ok, `staff: ${expr}`).toBe(false);

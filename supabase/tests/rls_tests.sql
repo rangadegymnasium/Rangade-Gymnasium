@@ -5292,3 +5292,63 @@ begin
 end $$;
 
 rollback;
+
+-- 11.4 Admin-managed logins: staff cannot change their own password
+do $$
+declare
+  v_gym uuid;
+  v_staff uuid := gen_random_uuid();
+  v_member uuid := gen_random_uuid();
+  v_hash text;
+begin
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Guard Gym', 'Guard Gym', 'Line 1', 'City', 'State', '400001', '9100000040', 'guard@example.com')
+  returning id into v_gym;
+  insert into auth.users (id, email, encrypted_password) values
+    (v_staff, '9100000041@login.rangade.invalid', 'old-staff'),
+    (v_member, '9100000042@login.rangade.invalid', 'old-member');
+  insert into public.profiles (id, gym_id, email, display_name, account_status) values
+    (v_staff, v_gym, '9100000041@login.rangade.invalid', 'Guard Staff', 'active'),
+    (v_member, v_gym, '9100000042@login.rangade.invalid', 'Guard Member', 'active');
+  insert into public.user_roles (user_id, gym_id, role) values (v_staff, v_gym, 'staff'), (v_member, v_gym, 'member');
+
+  update auth.users set encrypted_password = 'self-change' where id = v_staff;
+  select encrypted_password into v_hash from auth.users where id = v_staff;
+  if v_hash <> 'old-staff' then raise exception '11.4: staff changed own password without admin allowance'; end if;
+
+  perform public.account_password_change_allow(v_staff);
+  update auth.users set encrypted_password = 'admin-set' where id = v_staff;
+  select encrypted_password into v_hash from auth.users where id = v_staff;
+  if v_hash <> 'admin-set' then raise exception '11.4: admin-allowed staff password change was blocked'; end if;
+
+  -- allowance is single use
+  update auth.users set encrypted_password = 'again' where id = v_staff;
+  select encrypted_password into v_hash from auth.users where id = v_staff;
+  if v_hash <> 'admin-set' then raise exception '11.4: password allowance was reusable'; end if;
+
+  -- expired allowance does not count
+  insert into public.password_change_allowances values (v_staff, now() - interval '1 second');
+  update auth.users set encrypted_password = 'late' where id = v_staff;
+  select encrypted_password into v_hash from auth.users where id = v_staff;
+  if v_hash <> 'admin-set' then raise exception '11.4: expired allowance was honoured'; end if;
+  delete from public.password_change_allowances where user_id = v_staff;
+
+  -- members change their own password freely
+  update auth.users set encrypted_password = 'member-new' where id = v_member;
+  select encrypted_password into v_hash from auth.users where id = v_member;
+  if v_hash <> 'member-new' then raise exception '11.4: member could not change own password'; end if;
+
+  if has_function_privilege('authenticated', 'public.account_password_change_allow(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.account_password_change_allow(uuid)', 'execute') then
+    raise exception '11.4: account_password_change_allow must be service-role only';
+  end if;
+  if has_table_privilege('authenticated', 'public.password_change_allowances', 'select') then
+    raise exception '11.4: password_change_allowances must not be readable by clients';
+  end if;
+
+  delete from public.user_roles where user_id in (v_staff, v_member);
+  delete from public.profiles where id in (v_staff, v_member);
+  delete from auth.users where id in (v_staff, v_member);
+  raise notice '11.4 admin-managed logins: ok';
+end;
+$$;

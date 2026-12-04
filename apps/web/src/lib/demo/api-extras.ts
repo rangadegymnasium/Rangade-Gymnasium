@@ -32,6 +32,7 @@ import {
   requireStaffOrAdmin,
 } from './helpers';
 import type { DemoDb } from './types';
+import { loginEmailForMobile, normaliseMobile, passwordProblem } from '@/lib/login-id';
 
 const NOTE_CATEGORIES: MemberNoteCategory[] = ['general', 'front_desk', 'follow_up', 'locker', 'other'];
 const PRIVACY_TYPES: PrivacyRequestType[] = ['access', 'correction', 'deletion', 'consent_withdrawal', 'grievance', 'other'];
@@ -50,29 +51,55 @@ function memberOrThrow(database: DemoDb, memberId: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Mobile-number logins created by the admin (lib/login-id.ts)
+// ---------------------------------------------------------------------------
+/** Validates mobile + password for a new login; returns the new user id. */
+export function demoCreateMobileLogin(database: ReturnType<typeof db>, phone: string, password: string): string {
+  const mobile = normaliseMobile(phone);
+  if (!mobile) throw new ApiError('VALIDATION', 'Enter a valid 10-digit mobile number for the login.');
+  const problem = passwordProblem(password);
+  if (problem) throw new ApiError('VALIDATION', problem);
+  const email = loginEmailForMobile(mobile);
+  if (database.profiles.some((candidate) => candidate.email.toLowerCase() === email)) {
+    throw new ApiError('CONFLICT', 'This mobile number already has a login. Use another number or reset that login’s password.');
+  }
+  return newId();
+}
+
+function demoSetLoginPassword(userId: string, password: string, role: 'member' | 'staff'): void {
+  const database = db();
+  const profile = requireAdmin(database);
+  const problem = passwordProblem(password);
+  if (problem) throw new ApiError('VALIDATION', problem);
+  const target = database.profiles.find((candidate) => candidate.id === userId && candidate.role === role);
+  if (!target) throw new ApiError('NOT_FOUND', 'Member or staff login not found.');
+  target.password = password;
+  addAudit(database, 'account.password_set_by_admin', 'profile', target.id, { context: { role }, profile });
+  commit(database);
+}
+
+// ---------------------------------------------------------------------------
 // Members: notes and staff-safe summary
 // ---------------------------------------------------------------------------
-export const demoMemberExtras: Pick<AppApi['members'], 'notes' | 'addNote' | 'archiveNote' | 'staffSummary' | 'inviteLogin'> = {
-  async inviteLogin(memberId) {
+export const demoMemberExtras: Pick<AppApi['members'], 'notes' | 'addNote' | 'archiveNote' | 'staffSummary' | 'createLogin' | 'setLoginPassword'> = {
+  async createLogin(memberId, password) {
     const database = db();
     const profile = requireAdmin(database);
     const member = memberOrThrow(database, memberId);
-    if (member.auth_user_id) throw new ApiError('CONFLICT', 'This member already has a login.');
-    if (!member.email) throw new ApiError('VALIDATION', 'Add the member’s email address before inviting a login.');
-    if (database.profiles.some((candidate) => candidate.email.toLowerCase() === member.email!.toLowerCase())) {
-      throw new ApiError('CONFLICT', 'A login already exists for this email address.');
-    }
-    const userId = newId();
-    // Demo: the invitation is simulated; the account activates with the demo member password.
+    if (member.auth_user_id) throw new ApiError('CONFLICT', 'This member already has a login. Reset its password instead.');
+    const userId = demoCreateMobileLogin(database, member.phone, password);
     database.profiles.push({
-      id: userId, gym_id: database.gym.id, email: member.email, password: 'Member@123', display_name: member.full_name,
-      phone: member.phone, role: 'member', account_status: 'active', member_id: member.id, staff_id: null,
+      id: userId, gym_id: database.gym.id, email: loginEmailForMobile(normaliseMobile(member.phone) as string), password,
+      display_name: member.full_name, phone: member.phone, role: 'member', account_status: 'active', member_id: member.id, staff_id: null,
     });
     member.auth_user_id = userId;
     member.updated_at = nowIso();
-    addAudit(database, 'member.login_invited', 'member', member.id, { context: { user_id: userId }, profile });
+    addAudit(database, 'account.login_created', 'member', member.id, { context: { user_id: userId }, profile });
     commit(database);
     return { member_id: member.id, user_id: userId };
+  },
+  async setLoginPassword(userId, password) {
+    demoSetLoginPassword(userId, password, 'member');
   },
 
   async notes(memberId, includeArchived = false) {
@@ -448,16 +475,9 @@ export function demoInvoiceExtras(cancel: AppApi['invoices']['cancel']): Pick<Ap
 // ---------------------------------------------------------------------------
 const PERMISSION_KEYS: Array<keyof RolePermissions> = ['health_access', 'export_reports', 'manage_payments', 'reverse_payments', 'manage_staff', 'manage_settings', 'manage_roles', 'manage_coupons', 'send_whatsapp', 'import_data', 'verify_upi_payments'];
 
-export const demoStaffExtras: Pick<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'resendInvite'> = {
-  async resendInvite(userId) {
-    const database = db();
-    const profile = requireAdmin(database);
-    const target = database.profiles.find((candidate) => candidate.id === userId);
-    if (!target) throw new ApiError('NOT_FOUND', 'Account not found.');
-    if (target.account_status !== 'invited') throw new ApiError('CONFLICT', 'This login is already activated.');
-    addAudit(database, 'account.invite_resent', 'profile', target.id, { profile });
-    commit(database);
-    return { user_id: target.id, resent: true };
+export const demoStaffExtras: Pick<AppApi['staff'], 'setAccountStatus' | 'updatePermissions' | 'revokeSessions' | 'setLoginPassword'> = {
+  async setLoginPassword(userId, password) {
+    demoSetLoginPassword(userId, password, 'staff');
   },
 
   async setAccountStatus(userId, status, reason) {

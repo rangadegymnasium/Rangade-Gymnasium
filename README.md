@@ -80,6 +80,15 @@ Demo mode is **development only**: a seeded in-browser data adapter behind the s
 
 To reset demo data, clear the site's localStorage (keys starting `rangade.demo`).
 
+### Sign-in for members and staff
+
+The gym owner (admin) signs in with email. **Members and staff sign in with their mobile number and a password the admin gives them** — there are no email invitations:
+
+- **New member:** Members → Register → tick *Create a member app login* and set a password (or use *Generate*). Existing member: open the member → *More actions* → *Create member login*.
+- **New staff:** Staff → Add staff → set the login password. The staff member's mobile number is their login ID.
+- The password is shown once after saving — hand it over in person.
+- **Members** can change their password in the app (Profile → Sign-in & password). **Staff cannot**; the admin resets it (Staff → *Reset password*). The admin can also reset a member's forgotten password from the member record.
+
 ## Connecting to Supabase
 
 ```sh

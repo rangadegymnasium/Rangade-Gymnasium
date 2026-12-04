@@ -1,13 +1,12 @@
 import type React from 'react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, FilePlus2, GitMerge, History, Mail, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, FilePlus2, GitMerge, History, KeyRound, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { can } from '@/lib/permissions';
-import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
@@ -15,7 +14,6 @@ import {
   Avatar,
   Button,
   Card,
-  ConfirmDialog,
   DescriptionList,
   ErrorState,
   LoadingState,
@@ -36,6 +34,7 @@ import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms'
 import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
 import { canImportData } from '@/lib/imports/csv';
+import { LoginPasswordDialog, loginIdForPhone } from './ops/LoginCredentials';
 
 const TABS = ['overview', 'memberships', 'health', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
 type Tab = (typeof TABS)[number];
@@ -46,18 +45,14 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'invite' | 'existing-membership' | 'existing-invoice' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
   const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
-  const invite = useMutation({
-    meta: { silentError: true },
-    mutationFn: () => api.members.inviteLogin(id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['member', id] });
-      void qc.invalidateQueries({ queryKey: ['members'] });
-    },
-  });
+  const refreshMember = () => {
+    void qc.invalidateQueries({ queryKey: ['member', id] });
+    void qc.invalidateQueries({ queryKey: ['members'] });
+  };
 
   if (member.isPending) return <LoadingState variant="detail" label="Loading member" />;
   if (member.isError) {
@@ -73,7 +68,9 @@ export default function AdminMemberDetail() {
   const merged = Boolean(m.merged_into_member_id);
   const cancelled = m.status === 'cancelled';
   const canMerge = can(user?.role, 'member:merge');
-  const canInvite = user?.role === 'admin' && !m.auth_user_id && !cancelled;
+  const isAdmin = user?.role === 'admin';
+  const canCreateLogin = isAdmin && !m.auth_user_id && !cancelled;
+  const canResetPassword = isAdmin && Boolean(m.auth_user_id) && !merged;
   const canAddExisting = canImportData(user) && !cancelled;
 
   const setTab = (value: string) =>
@@ -136,17 +133,18 @@ export default function AdminMemberDetail() {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content align="end" sideOffset={6} className="theme-light z-[70] min-w-52 rounded-2xl border border-line bg-surface p-1 text-fg shadow-lift">
-                    {canInvite && (
-                      <DropdownMenu.Item
-                        disabled={!m.email}
-                        onSelect={() => setDialog('invite')}
-                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
-                      >
-                        <Mail aria-hidden className="size-4" />
+                    {canCreateLogin && (
+                      <DropdownMenu.Item onSelect={() => setDialog('create-login')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                        <KeyRound aria-hidden className="size-4" />
                         <span>
-                          Invite to member portal
-                          {!m.email && <span className="block text-xs text-muted">Add an email address first</span>}
+                          Create member login
+                          <span className="block text-xs text-muted">Mobile number + a password you set</span>
                         </span>
+                      </DropdownMenu.Item>
+                    )}
+                    {canResetPassword && (
+                      <DropdownMenu.Item onSelect={() => setDialog('reset-password')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                        <KeyRound aria-hidden className="size-4" /> Reset login password
                       </DropdownMenu.Item>
                     )}
                     {canAddExisting && (
@@ -211,23 +209,30 @@ export default function AdminMemberDetail() {
 
       <EditProfileDialog member={m} open={dialog === 'edit'} onOpenChange={(o) => setDialog(o ? 'edit' : null)} />
       <DeactivateDialog member={m} open={dialog === 'deactivate'} onOpenChange={(o) => setDialog(o ? 'deactivate' : null)} />
-      {canInvite && (
-        <ConfirmDialog
-          open={dialog === 'invite'}
-          onOpenChange={(o) => setDialog(o ? 'invite' : null)}
-          title="Invite to the member portal?"
-          description={`An activation email will be sent to ${m.email ?? 'the member'}. The member sets their own password and can then see their membership, payments and invoices.`}
-          confirmLabel="Send invitation"
-          requireReason={false}
-          onConfirm={async () => {
-            try {
-              await invite.mutateAsync();
-              toast.success('Invitation sent', { description: `Activation email sent to ${m.email ?? 'the member'}.` });
-            } catch (e) {
-              toast.error('Couldn’t send the invitation', { description: userMessageForError(e) });
-              throw e;
-            }
+      {/* Stays mounted after success (auth_user_id is then set) so the hand-over details remain visible. */}
+      {(canCreateLogin || dialog === 'create-login') && (
+        <LoginPasswordDialog
+          open={dialog === 'create-login'}
+          onOpenChange={(o) => setDialog(o ? 'create-login' : null)}
+          mode="create"
+          name={m.full_name}
+          phone={m.phone}
+          onSave={(password) => api.members.createLogin(m.id, password)}
+          onSaved={() => {
+            toast.success('Member login created', { description: `Login ID ${loginIdForPhone(m.phone)}. Hand the password over in person.` });
+            refreshMember();
           }}
+        />
+      )}
+      {canResetPassword && m.auth_user_id && (
+        <LoginPasswordDialog
+          open={dialog === 'reset-password'}
+          onOpenChange={(o) => setDialog(o ? 'reset-password' : null)}
+          mode="reset"
+          name={m.full_name}
+          phone={m.phone}
+          onSave={(password) => api.members.setLoginPassword(m.auth_user_id!, password)}
+          onSaved={() => toast.success('Password reset', { description: `${m.full_name} was signed out on all devices.` })}
         />
       )}
       {canMerge && <MergeDialog member={m} open={dialog === 'merge'} onOpenChange={(o) => setDialog(o ? 'merge' : null)} />}

@@ -19186,3 +19186,242 @@ begin
 end;
 $$;
 
+
+-- -----------------------------------------------------------------------------
+-- 11.4 Admin-managed logins (owner, 2026-12-04): the admin creates member and
+-- staff logins with a mobile number + password. Members may change their own
+-- password after signing in; staff may not — only the admin sets a staff
+-- password (admin-user edge function, action set_password).
+-- -----------------------------------------------------------------------------
+
+-- One-time allowances the admin-user function (service role) writes just before
+-- it sets a staff password through the Auth admin API. Server-only table.
+create table if not exists public.password_change_allowances (
+  user_id uuid primary key,
+  expires_at timestamptz not null
+);
+alter table public.password_change_allowances enable row level security;
+revoke all on public.password_change_allowances from public, anon, authenticated;
+grant select, insert, update, delete on public.password_change_allowances to service_role;
+drop policy if exists password_change_allowances_deny_all on public.password_change_allowances;
+create policy password_change_allowances_deny_all on public.password_change_allowances
+  for all to authenticated using (false) with check (false);
+
+create or replace function public.account_password_change_allow(p_user_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  insert into public.password_change_allowances (user_id, expires_at)
+  values (p_user_id, now() + interval '2 minutes')
+  on conflict (user_id) do update set expires_at = excluded.expires_at;
+$$;
+revoke all on function public.account_password_change_allow(uuid) from public, anon, authenticated;
+grant execute on function public.account_password_change_allow(uuid) to service_role;
+
+-- Staff password changes that were not allowed by the admin are ignored (the
+-- stored hash is kept), so a staff login cannot change its own password through
+-- the Auth API or a recovery link. Reverting instead of raising keeps any Auth
+-- internal rehash from ever breaking a staff sign-in. Members and admins are
+-- not affected.
+create or replace function public.tg_auth_users_staff_password_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_allowed uuid;
+begin
+  if new.encrypted_password is not distinct from old.encrypted_password then
+    return new;
+  end if;
+  if not exists (select 1 from public.user_roles r where r.user_id = new.id and r.role = 'staff') then
+    return new;
+  end if;
+  delete from public.password_change_allowances a
+   where a.user_id = new.id and a.expires_at > now()
+  returning a.user_id into v_allowed;
+  if v_allowed is null then
+    new.encrypted_password := old.encrypted_password;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.tg_auth_users_staff_password_guard() from public, anon, authenticated;
+
+drop trigger if exists staff_password_guard on auth.users;
+create trigger staff_password_guard
+  before update of encrypted_password on auth.users
+  for each row execute function public.tg_auth_users_staff_password_guard();
+
+-- 11.4.2 member_create_base: a member login no longer needs an email (logins
+-- are mobile number + admin-set password). The new login must belong to this
+-- gym, be not yet activated and not be linked to any member/staff record.
+create or replace function member_create_base(p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile profiles;
+  v_role user_role;
+  v_phone text;
+  v_emergency text;
+  v_duplicates jsonb;
+  v_allow boolean := coalesce((p_payload ->> 'allow_duplicate')::boolean, false);
+  v_joined date := coalesce(nullif(p_payload ->> 'joined_on', '')::date, business_today());
+  v_year integer := extract(year from coalesce(nullif(p_payload ->> 'joined_on', '')::date, business_today()))::integer;
+  v_prefix text;
+  v_seq bigint;
+  v_member members;
+  v_invited_profile profiles;
+  v_whatsapp boolean := coalesce((p_payload ->> 'whatsapp_enabled')::boolean, false);
+  v_email boolean := coalesce((p_payload ->> 'email_enabled')::boolean, false);
+  v_email_address text := nullif(lower(trim(p_payload ->> 'email')), '');
+  v_service boolean := coalesce((p_payload ->> 'service_updates')::boolean, false);
+  v_payments boolean := coalesce((p_payload ->> 'payment_reminders')::boolean, false);
+  v_marketing boolean := coalesce((p_payload ->> 'rejoining_marketing')::boolean, false);
+begin
+  select * into v_profile from profiles where id = auth.uid();
+  if v_profile.id is null then perform app_error('UNAUTHENTICATED', 'Please sign in to continue.'); end if;
+  if v_profile.account_status <> 'active' then perform app_error('FORBIDDEN', 'This account is not active. Contact the gym owner.'); end if;
+  v_role := current_role_name();
+  if v_role is null or v_role not in ('admin', 'staff') then perform app_error('FORBIDDEN', 'You do not have permission to add members.'); end if;
+  if length(trim(coalesce(p_payload ->> 'full_name', ''))) < 2 then
+    perform app_error('VALIDATION', 'Enter the member’s full name.');
+  end if;
+  if length(trim(coalesce(p_payload ->> 'emergency_contact_name', ''))) < 2 then
+    perform app_error('VALIDATION', 'Enter an emergency contact name.');
+  end if;
+  if v_email_address is not null and v_email_address !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]{2,}$' then
+    perform app_error('VALIDATION', 'Enter a valid email address.');
+  end if;
+  v_phone := normalise_phone(p_payload ->> 'phone');
+  v_emergency := normalise_phone(p_payload ->> 'emergency_contact_phone');
+  if v_role = 'staff' and coalesce((p_payload ->> 'create_login')::boolean, false) then
+    perform app_error('FORBIDDEN', 'Only the gym owner can create a member login.');
+  end if;
+  if coalesce((p_payload ->> 'create_login')::boolean, false)
+     and nullif(p_payload ->> 'auth_user_id', '') is null then
+    perform app_error('VALIDATION', 'Create the member login (mobile number + password) first.');
+  end if;
+  if nullif(p_payload ->> 'auth_user_id', '') is not null then
+    if not coalesce((p_payload ->> 'create_login')::boolean, false) or v_role <> 'admin' then
+      perform app_error('FORBIDDEN', 'Only an admin can link a newly created member login.');
+    end if;
+    -- The login was just created by the admin (admin-user create_login): same gym, not yet activated,
+    -- and not linked to any member or staff record.
+    select * into v_invited_profile from profiles p
+    where p.id = (p_payload ->> 'auth_user_id')::uuid and p.gym_id = v_profile.gym_id
+      and p.account_status = 'invited'
+      and not exists (select 1 from members m where m.auth_user_id = p.id)
+      and not exists (select 1 from staff_profiles s where s.user_id = p.id)
+      and not exists (select 1 from user_roles r where r.user_id = p.id);
+    if v_invited_profile.id is null then
+      perform app_error('CONFLICT', 'The new member login was not found or is already in use.');
+    end if;
+  end if;
+  v_duplicates := members_duplicates(v_phone, null);
+  if jsonb_array_length(v_duplicates) > 0 and not v_allow then
+    perform app_error('DUPLICATE_MEMBER', 'A member with this mobile number already exists. Review the duplicate before continuing.', v_duplicates);
+  end if;
+  select coalesce(settings ->> 'member_id_prefix', 'RG') into v_prefix from gyms where id = v_profile.gym_id;
+  v_seq := next_counter(v_profile.gym_id, 'member', v_year::text);
+  insert into members (
+    gym_id, member_code, auth_user_id, full_name, phone, email, date_of_birth, address,
+    emergency_contact_name, emergency_contact_phone, joined_on, preferred_channel,
+    status, notes, created_by, updated_by
+  ) values (
+    v_profile.gym_id,
+    v_prefix || '-' || v_year::text || '-' || lpad(v_seq::text, 4, '0'),
+    nullif(p_payload ->> 'auth_user_id', '')::uuid,
+    trim(p_payload ->> 'full_name'),
+    v_phone,
+    v_email_address,
+    nullif(p_payload ->> 'date_of_birth', '')::date,
+    nullif(trim(p_payload ->> 'address'), ''),
+    trim(p_payload ->> 'emergency_contact_name'),
+    v_emergency,
+    v_joined,
+    coalesce((p_payload ->> 'preferred_channel')::preferred_channel, 'whatsapp'),
+    'enquiry',
+    nullif(trim(p_payload ->> 'notes'), ''),
+    auth.uid(), auth.uid()
+  ) returning * into v_member;
+
+  insert into notification_preferences (
+    member_id, gym_id, whatsapp_enabled, email_enabled, service_updates,
+    payment_reminders, rejoining_marketing, updated_by
+  ) values (
+    v_member.id, v_member.gym_id,
+    v_whatsapp and v_member.phone is not null,
+    v_email and v_member.email is not null,
+    v_service, v_payments, v_marketing, auth.uid()
+  );
+
+  insert into consent_records (gym_id, subject_id, purpose, channel, choice, wording_version, source)
+  values
+    (v_member.gym_id, v_member.id, 'notification_channel', 'whatsapp', v_whatsapp, 'registration-consent-v1', 'member_registration'),
+    (v_member.gym_id, v_member.id, 'notification_channel', 'email', v_email and v_member.email is not null, 'registration-consent-v1', 'member_registration'),
+    (v_member.gym_id, v_member.id, 'service_updates', 'all', v_service, 'registration-consent-v1', 'member_registration'),
+    (v_member.gym_id, v_member.id, 'payment_reminders', 'all', v_payments, 'registration-consent-v1', 'member_registration'),
+    (v_member.gym_id, v_member.id, 'rejoining_marketing', 'all', v_marketing, 'registration-consent-v1', 'member_registration');
+
+  perform write_audit('member.created', 'member', v_member.id, null, jsonb_build_object(
+    'member_code', v_member.member_code,
+    'created_login', v_member.auth_user_id is not null,
+    'communication_consent', jsonb_build_object(
+      'whatsapp', v_whatsapp, 'email', v_email and v_member.email is not null,
+      'service_updates', v_service, 'payment_reminders', v_payments, 'rejoining_marketing', v_marketing
+    )
+  ));
+  if v_service then
+    if v_whatsapp then perform queue_notification(v_member.id, null, 'welcome', 'whatsapp', now(), v_member.id::text || ':welcome'); end if;
+    if v_email then perform queue_notification(v_member.id, null, 'welcome', 'email', now(), v_member.id::text || ':welcome'); end if;
+  end if;
+  return jsonb_build_object('member', to_jsonb(v_member), 'duplicates', v_duplicates);
+end;
+$$;
+revoke all on function member_create_base(jsonb) from public, anon, authenticated;
+
+-- 11.4.3 member_link_login: same rule for a login created for an existing member.
+create or replace function member_link_login(p_member_id uuid, p_user_id uuid, p_actor uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_profile profiles;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the account service can link member logins.'); end if;
+  select * into v_member from members where id = p_member_id for update;
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  if v_member.auth_user_id is not null then perform app_error('CONFLICT', 'This member already has a login.'); end if;
+  if not exists (select 1 from user_roles where user_id = p_actor and gym_id = v_member.gym_id and role = 'admin') then
+    perform app_error('FORBIDDEN', 'Only the gym owner can create a member login.');
+  end if;
+  select * into v_profile from profiles where id = p_user_id;
+  -- Mobile-number logins (11.4): the login must be in the member's gym, not yet activated and unlinked.
+  if v_profile.id is null or v_profile.gym_id <> v_member.gym_id or v_profile.account_status <> 'invited'
+     or exists (select 1 from members m where m.auth_user_id = p_user_id)
+     or exists (select 1 from staff_profiles s where s.user_id = p_user_id)
+     or exists (select 1 from user_roles r where r.user_id = p_user_id) then
+    perform app_error('CONFLICT', 'The new login was not found or is already in use.');
+  end if;
+  update members set auth_user_id = p_user_id, updated_at = now() where id = p_member_id;
+  insert into user_roles (user_id, gym_id, role, permissions, assigned_by)
+  values (p_user_id, v_member.gym_id, 'member', '{}'::jsonb, p_actor)
+  on conflict (user_id) do nothing;
+  insert into audit_logs (gym_id, actor_id, actor_role, action, entity_type, entity_id, context)
+  values (v_member.gym_id, p_actor, 'admin', 'member.login_invited', 'member', p_member_id,
+    jsonb_build_object('user_id', p_user_id));
+  return jsonb_build_object('member_id', p_member_id, 'user_id', p_user_id);
+end;
+$$;
+revoke all on function member_link_login(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function member_link_login(uuid, uuid, uuid) to service_role;

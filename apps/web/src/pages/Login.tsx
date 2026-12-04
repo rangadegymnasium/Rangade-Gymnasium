@@ -3,11 +3,13 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowLeft, ArrowRight, Clock, Lock, Mail, MailCheck, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Clock, Lock, Mail, MailCheck, Phone, ShieldAlert, UserRound } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { Button, Input, Notice } from '@/components/ui';
+import { GYM_FACTS, telLink } from '@/lib/gym-facts';
+import { authEmailFromIdentifier, isMobileIdentifier } from '@/lib/login-id';
 import { AuthShell } from '@/pages/auth/AuthShell';
 import { PasswordInput } from '@/pages/auth/password';
 import { useCooldown } from '@/pages/member/shared';
@@ -15,9 +17,16 @@ import type { UserRole } from '@/types/domain';
 
 const emailField = z.string().trim().min(1, 'Enter your email address').email('Enter a valid email address');
 
+/** Members and staff sign in with their 10-digit mobile number; the owner/admin signs in with email. */
+const identifierField = z
+  .string()
+  .trim()
+  .min(1, 'Enter your mobile number or email')
+  .refine((value) => authEmailFromIdentifier(value) !== null, 'Enter a 10-digit mobile number or a valid email address');
+
 // Sign-in only checks that a password was typed: the policy is enforced when a password is set, and
 // echoing it here would hint at account details.
-const signInSchema = z.object({ email: emailField, password: z.string().min(1, 'Enter your password') });
+const signInSchema = z.object({ identifier: identifierField, password: z.string().min(1, 'Enter your password') });
 const forgotSchema = z.object({ email: emailField });
 
 type SignInValues = z.infer<typeof signInSchema>;
@@ -37,7 +46,7 @@ function signInError(error: unknown): { tone: 'danger' | 'warn'; title: string; 
       case 'VALIDATION':
         // Also used for paused/closed accounts that the auth server rejects before checking the password, so
         // the wording must not depend on whether the account exists.
-        return { tone: 'danger', title: 'We couldn’t sign you in', body: 'The email or password is incorrect. Check both and try again, or reset your password. If the gym has paused your access, please speak to the front desk.' };
+        return { tone: 'danger', title: 'We couldn’t sign you in', body: 'The mobile number, email or password is incorrect. Check both and try again. If you have forgotten your password or the gym has paused your access, please speak to the front desk.' };
       case 'FORBIDDEN':
         return { tone: 'warn', title: 'This account is not active', body: 'Your access has been paused or closed by the gym. Please speak to the gym front desk or owner to restore it.' };
       case 'RATE_LIMITED':
@@ -73,12 +82,12 @@ export default function Login() {
     setParams(nextParams, { replace: true });
   };
 
-  const [rememberedEmail, setRememberedEmail] = useState('');
+  const [rememberedIdentifier, setRememberedIdentifier] = useState('');
 
   return (
     <AuthShell
       title={mode === 'forgot' ? 'Reset your password' : 'Welcome back'}
-      subtitle={mode === 'forgot' ? 'Enter the email you use with the gym and we’ll send you a secure reset link.' : 'Sign in to see your membership, payments and daily work.'}
+      subtitle={mode === 'forgot' ? 'Members and staff: the gym resets it for you. Gym owner: we email you a secure reset link.' : 'Sign in to see your membership, payments and daily work.'}
       footer={<DemoAccounts />}
     >
       {reason === 'inactivity' && mode === 'signin' && (
@@ -92,15 +101,15 @@ export default function Login() {
         </Notice>
       )}
       {mode === 'forgot' ? (
-        <ForgotPasswordForm defaultEmail={rememberedEmail} onBack={() => setMode('signin')} />
+        <ForgotPassword identifier={rememberedIdentifier} onBack={() => setMode('signin')} />
       ) : (
         <SignInForm
-          onForgot={(email) => {
-            setRememberedEmail(email);
+          onForgot={(identifier) => {
+            setRememberedIdentifier(identifier.trim());
             setMode('forgot');
           }}
           onSignIn={async (values) => {
-            const user = await signIn(values.email.trim(), values.password);
+            const user = await signIn(values.identifier.trim(), values.password);
             navigate(homeFor(user.role), { replace: true });
           }}
         />
@@ -113,11 +122,11 @@ function SignInForm({ onSignIn, onForgot }: { onSignIn: (values: SignInValues) =
   const [failure, setFailure] = useState<ReturnType<typeof signInError> | null>(null);
   const { register, handleSubmit, getValues, setFocus, formState: { errors, isSubmitting } } = useForm<SignInValues>({
     resolver: zodResolver(signInSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { identifier: '', password: '' },
   });
 
   useEffect(() => {
-    setFocus('email');
+    setFocus('identifier');
   }, [setFocus]);
 
   const onSubmit = async (values: SignInValues) => {
@@ -132,16 +141,17 @@ function SignInForm({ onSignIn, onForgot }: { onSignIn: (values: SignInValues) =
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4" aria-describedby={failure ? 'signin-failure' : undefined}>
       <Input
-        label="Email"
-        type="email"
-        inputMode="email"
+        label="Mobile number or email"
+        type="text"
         autoComplete="username"
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
         required
-        leftAdornment={<Mail aria-hidden className="size-4" />}
-        {...register('email')}
-        error={errors.email?.message}
+        leftAdornment={<UserRound aria-hidden className="size-4" />}
+        {...register('identifier')}
+        error={errors.identifier?.message}
+        hint="Members and staff: your 10-digit mobile number. Gym owner: your email."
       />
       <div>
         <PasswordInput
@@ -155,7 +165,7 @@ function SignInForm({ onSignIn, onForgot }: { onSignIn: (values: SignInValues) =
         <div className="mt-1 flex justify-end">
           <button
             type="button"
-            onClick={() => onForgot(getValues('email'))}
+            onClick={() => onForgot(getValues('identifier'))}
             className="focus-ring -mr-1 inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-info-fg hover:underline"
           >
             Forgot password?
@@ -170,12 +180,54 @@ function SignInForm({ onSignIn, onForgot }: { onSignIn: (values: SignInValues) =
       <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText="Signing in…" rightIcon={<ArrowRight aria-hidden className="size-5" />}>
         Sign in
       </Button>
-      <p className="text-center text-xs text-muted">New member? The gym sends you an invite to activate your account.</p>
+      <p className="text-center text-xs text-muted">New member? The gym front desk creates your login and gives you your password.</p>
     </form>
   );
 }
 
-function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; onBack: () => void }) {
+/**
+ * Mobile-number logins (members, staff) have no mailbox, so the gym front desk resets them. Only email logins
+ * (the owner/admin) get a reset link. Starts on the front-desk answer unless an email was typed on sign-in.
+ */
+function ForgotPassword({ identifier, onBack }: { identifier: string; onBack: () => void }) {
+  const [view, setView] = useState<'desk' | 'email'>(identifier.includes('@') ? 'email' : 'desk');
+  if (view === 'email') return <ForgotPasswordForm defaultEmail={identifier.includes('@') ? identifier : ''} onBack={onBack} onMobile={() => setView('desk')} />;
+  return <AskFrontDesk mobile={isMobileIdentifier(identifier)} onBack={onBack} onEmail={() => setView('email')} />;
+}
+
+function AskFrontDesk({ mobile, onBack, onEmail }: { mobile: boolean; onBack: () => void; onEmail: () => void }) {
+  return (
+    <div className="space-y-5">
+      <div role="status" className="flex flex-col items-center text-center">
+        <span aria-hidden className="mb-4 flex size-16 items-center justify-center rounded-full bg-teal/15 text-info-fg">
+          <Phone className="size-8" />
+        </span>
+        <p className="font-display text-xl font-bold">Ask the gym front desk to reset your password</p>
+        <p className="mt-1 text-sm text-muted">
+          {mobile ? 'You sign in with your mobile number' : 'Members and staff sign in with their mobile number'}, so there is no reset email. Visit or call
+          the front desk and they will set a new password for you.
+        </p>
+      </div>
+      <a
+        href={telLink(GYM_FACTS.phoneE164)}
+        className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold tabular"
+      >
+        <Phone aria-hidden className="size-4" /> Call {GYM_FACTS.phoneDisplay}
+      </a>
+      <Button variant="ghost" fullWidth leftIcon={<ArrowLeft aria-hidden className="size-4" />} onClick={onBack}>
+        Back to sign in
+      </Button>
+      <p className="text-center text-xs text-muted">
+        Gym owner?{' '}
+        <button type="button" onClick={onEmail} className="focus-ring inline-flex min-h-11 items-center rounded-lg px-1 font-semibold text-info-fg hover:underline">
+          Reset by email
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function ForgotPasswordForm({ defaultEmail, onBack, onMobile }: { defaultEmail: string; onBack: () => void; onMobile: () => void }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const cooldown = useCooldown(RESEND_COOLDOWN_SECONDS);
@@ -187,6 +239,10 @@ function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; on
 
   const send = async (email: string) => {
     setFailure(null);
+    if (isMobileIdentifier(email)) {
+      onMobile();
+      return;
+    }
     try {
       await api.auth.requestPasswordReset(email.trim());
       setSentTo(email.trim());
@@ -240,7 +296,20 @@ function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; on
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit((v) => send(v.email))} className="space-y-4">
+    <form
+      noValidate
+      onSubmit={(event) => {
+        // A mobile number typed here goes to the front-desk answer instead of failing email validation.
+        const typed = (event.currentTarget.elements.namedItem('email') as HTMLInputElement | null)?.value ?? '';
+        if (isMobileIdentifier(typed)) {
+          event.preventDefault();
+          onMobile();
+          return;
+        }
+        void handleSubmit((v) => send(v.email))(event);
+      }}
+      className="space-y-4"
+    >
       <Input
         label="Email"
         type="email"
@@ -253,6 +322,7 @@ function ForgotPasswordForm({ defaultEmail, onBack }: { defaultEmail: string; on
         leftAdornment={<Mail aria-hidden className="size-4" />}
         {...register('email')}
         error={errors.email?.message}
+        hint="For the gym owner’s email login. Members and staff: ask the front desk."
       />
       {failure && <Notice tone="danger">{failure}</Notice>}
       <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText="Sending…" disabled={cooldown.active}>

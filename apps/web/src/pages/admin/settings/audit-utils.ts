@@ -1,4 +1,5 @@
 /** Helpers for the audit log viewer. Kept framework-free so they can be unit tested. */
+import { displayLoginId, isMobileLoginEmail } from '@/lib/login-id';
 
 /** Keys whose values are never shown in the audit viewer (credentials and health data). */
 const REDACT_KEY = /(password|secret|token|api_?key|otp|authorization|health|medical|condition|injur|allerg|medication|pregnan|declaration_answers|answers|symptom|diagnos)/i;
@@ -42,7 +43,8 @@ export function diffBeforeAfter(context: Record<string, unknown> | null | undefi
 
 export function displayValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'string') return value;
+  // Internal mobile-login addresses are shown as the mobile number people actually use.
+  if (typeof value === 'string') return isMobileLoginEmail(value) ? displayLoginId(value) : value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
 }
@@ -56,7 +58,18 @@ export function otherContext(context: Record<string, unknown> | null | undefined
     .map(([k, v]) => [k, displayValue(v)]);
 }
 
+/** Human labels for actions whose generic wording would mislead (logins are mobile number + admin-set password). */
+const ACTION_LABELS: Record<string, string> = {
+  'account.login_created': 'Account — login created (mobile number + password)',
+  'account.password_set_by_admin': 'Account — password reset by admin',
+  'auth.password_changed': 'Account — password changed by the user',
+  'member.login_invited': 'Member — login created',
+  'account.invite_resent': 'Account — invite resent (old email invitations)',
+};
+
 export function humaniseAction(action: string): string {
+  const label = ACTION_LABELS[action];
+  if (label) return label;
   const [entity, verb] = action.split('.');
   const words = (s: string | undefined) => (s ?? '').replace(/_/g, ' ');
   if (!verb) return words(entity).replace(/^\w/, (c) => c.toUpperCase());
@@ -66,7 +79,9 @@ export function humaniseAction(action: string): string {
 /** Actions known from the backend migrations, for the filter list. */
 export const KNOWN_AUDIT_ACTIONS = [
   'auth.login_failed',
+  'auth.password_changed',
   'account.status_changed', 'account.permissions_updated', 'account.invite_resent', 'account.sessions_revoked',
+  'account.login_created', 'account.password_set_by_admin',
   'member.created', 'member.updated', 'member.deactivated', 'member.merged', 'member.duplicate_override', 'member.login_invited',
   'member.note_added', 'member.note_archived',
   'health_declaration.submitted', 'health_declaration.viewed', 'health_declaration.flagged', 'health_declaration.reviewed',

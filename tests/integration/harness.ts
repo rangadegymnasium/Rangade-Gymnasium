@@ -10,6 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mintJwt } from './jwt';
+import { loginEmailForMobile, normaliseMobile, passwordProblem } from '../../apps/web/src/lib/login-id';
 
 export const OWNER_ID = 'a0000000-0000-4000-8000-000000000001';
 
@@ -98,7 +99,7 @@ function bearerSub(headers: Headers): string | null {
   }
 }
 
-/** auth users created through the emulated invite, by email. */
+/** auth users created through the emulated create_login, by login email. */
 export const invitedUsers = new Map<string, string>();
 
 async function adminUser(headers: Headers, body: Record<string, unknown>): Promise<Response> {
@@ -106,8 +107,13 @@ async function adminUser(headers: Headers, body: Record<string, unknown>): Promi
   const gymId = caller ? sql(`select p.gym_id from profiles p join user_roles r on r.user_id = p.id where p.id = ${lit(caller)} and r.role = 'admin' and p.account_status = 'active'`) : '';
   if (!gymId) return json(403, { error: 'Only gym administrators can manage accounts.' });
   const action = body.action;
-  if (action === 'invite') {
-    const email = String(body.email ?? '').trim().toLowerCase();
+  if (action === 'create_login') {
+    // Mirrors supabase/functions/admin-user: mobile number + admin-set password (internal login email).
+    const mobile = normaliseMobile(body.mobile);
+    if (!mobile) return json(400, { error: 'Enter a valid 10-digit mobile number for the login.' });
+    const problem = passwordProblem(String(body.password ?? ''));
+    if (problem) return json(400, { error: problem });
+    const email = loginEmailForMobile(mobile);
     const userId = randomUUID();
     sql(`insert into auth.users (id, email) values (${lit(userId)}, ${lit(email)})`);
     await service('POST', 'profiles', {

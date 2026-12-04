@@ -27,6 +27,8 @@ import {
   logHealthAccess,
 } from './helpers';
 import { recordCommunicationConsent } from './notifications';
+import { loginEmailForMobile, normaliseMobile } from '@/lib/login-id';
+import { demoCreateMobileLogin } from './api-extras';
 
 function duplicateCandidates(phone: string, excludeId?: string): MemberDuplicate[] {
   const database = db();
@@ -115,7 +117,7 @@ function filterMembers(database: ReturnType<typeof db>, filters: MemberFilters):
   return items;
 }
 
-export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'archiveNote' | 'staffSummary' | 'inviteLogin'> = {
+export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'archiveNote' | 'staffSummary' | 'createLogin' | 'setLoginPassword'> = {
   async list(filters) {
     const database = db();
     requireStaffOrAdmin(database);
@@ -232,21 +234,18 @@ export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'arch
       updated_at: timestamp,
     };
 
-    if (input.create_login && input.email) {
-      if (database.profiles.some((candidate) => candidate.email.toLowerCase() === input.email!.toLowerCase())) {
-        throw new ApiError('CONFLICT', 'A login already exists for this email address.');
-      }
-      const loginId = newId();
+    if (input.create_login) {
+      const loginId = demoCreateMobileLogin(database, input.phone, input.login_password ?? '');
       member.auth_user_id = loginId;
       database.profiles.push({
         id: loginId,
         gym_id: database.gym.id,
-        email: input.email.trim(),
-        password: 'Member@123',
+        email: loginEmailForMobile(normaliseMobile(input.phone) as string),
+        password: input.login_password ?? '',
         display_name: member.full_name,
         phone: phone.e164,
         role: 'member',
-        account_status: 'invited',
+        account_status: 'active',
         member_id: memberId,
         staff_id: null,
       });

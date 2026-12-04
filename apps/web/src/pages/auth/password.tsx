@@ -7,7 +7,9 @@ import { z } from 'zod';
 import { Check, Eye, EyeOff, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
-import { Button, Input, LoadingState, Notice, buttonStyles, cn } from '@/components/ui';
+import { Button, Input, LoadingState, Notice, buttonStyles, cn, notify } from '@/components/ui';
+import { PASSWORD_MIN, isMobileLoginEmail, passwordProblem } from '@/lib/login-id';
+import type { AuthUser } from '@/types/domain';
 
 /** Strong password policy for new passwords (reset + activation). Sign-in itself only checks that a password was entered. */
 export const passwordRules = [
@@ -98,7 +100,18 @@ export function PasswordInput(props: React.ComponentProps<typeof Input>) {
   );
 }
 
-type LinkState = 'checking' | 'ready' | 'invalid';
+type LinkState = 'checking' | 'ready' | 'invalid' | 'staff' | 'mobile';
+
+/**
+ * Reset/activation links only exist for email logins (the owner/admin). A signed-in staff member or mobile-number
+ * login must never get a "set a new password" form here: staff passwords are set only by the admin, and members
+ * change theirs from Profile (which checks the current password).
+ */
+function linkStateFor(user: AuthUser): LinkState {
+  if (user.role === 'staff') return 'staff';
+  if (isMobileLoginEmail(user.email)) return 'mobile';
+  return 'ready';
+}
 
 /**
  * Waits for the recovery/invite session that Supabase creates from the email link.
@@ -112,7 +125,7 @@ export function useLinkSession(): LinkState {
     const check = async () => {
       const user = await api.auth.getCurrentUser().catch(() => null);
       if (cancelled) return;
-      if (user) setState('ready');
+      if (user) setState(linkStateFor(user));
       return user;
     };
     void check().then((user) => {
@@ -184,6 +197,30 @@ export function InvalidLink() {
   );
 }
 
+/** Shown instead of a new-password form when the signed-in account may not set its password from a link. */
+export function PasswordNotChangeableHere({ state }: { state: 'staff' | 'mobile' }) {
+  return (
+    <div className="space-y-4 text-center">
+      {state === 'staff' ? (
+        <Notice tone="info" title="Your password is set by the gym admin">
+          Ask them if you need a new one.
+        </Notice>
+      ) : (
+        <Notice tone="info" title="Change your password from your profile">
+          You sign in with your mobile number. Change your password from Profile, or ask the gym front desk to reset it.
+        </Notice>
+      )}
+      <Link
+        to={state === 'staff' ? '/staff/profile' : '/member/profile#password'}
+        replace
+        className={buttonStyles({ variant: 'primary', size: 'lg', fullWidth: true })}
+      >
+        Go to your profile
+      </Link>
+    </div>
+  );
+}
+
 export function LinkChecking() {
   return <LoadingState label="Checking your link" variant="detail" />;
 }
@@ -198,5 +235,78 @@ export function SavedPanel({ title, body, actionLabel, onAction }: { title: stri
       <p className="mt-1 text-sm text-muted">{body}</p>
       <Button size="lg" fullWidth className="mt-6" onClick={onAction}>{actionLabel}</Button>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Signed-in "change password" (members and the admin; never staff)    */
+/* ------------------------------------------------------------------ */
+
+export const changePasswordSchema = z
+  .object({
+    current_password: z.string().min(1, 'Enter your current password'),
+    new_password: z.string().superRefine((value, ctx) => {
+      const problem = passwordProblem(value);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    }),
+    confirm_password: z.string().min(1, 'Re-enter the new password'),
+  })
+  .refine((v) => v.new_password === v.confirm_password, { message: 'The passwords do not match', path: ['confirm_password'] })
+  .refine((v) => v.new_password !== v.current_password, { message: 'Choose a password different from your current one', path: ['new_password'] });
+
+type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
+
+/** Short strength hint for the signed-in change form (server rule: 10+ characters with letters and numbers). */
+export function changePasswordHint(value: string): string {
+  if (!value) return `At least ${PASSWORD_MIN} characters, with letters and numbers.`;
+  const problem = passwordProblem(value);
+  if (problem) return problem;
+  const variety = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(value)).length;
+  return value.length >= 14 && variety >= 3 ? 'Strength: strong' : 'Strength: good. Longer, with symbols or capitals, is stronger.';
+}
+
+/** Change your own password after confirming the current one. Signs out other devices. */
+export function ChangePasswordForm({ onChanged }: { onChanged?: () => void }) {
+  const [serverError, setServerError] = useState<string | null>(null);
+  const { register, handleSubmit, reset, control, setError, formState: { errors, isSubmitting } } = useForm<ChangePasswordValues>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: { current_password: '', new_password: '', confirm_password: '' },
+    mode: 'onTouched',
+  });
+  const newPassword = useWatch({ control, name: 'new_password' }) ?? '';
+
+  const onSubmit = async (values: ChangePasswordValues) => {
+    setServerError(null);
+    try {
+      await api.auth.changePassword(values.current_password, values.new_password);
+      reset();
+      notify.success('Password changed', 'Use your new password next time you sign in. Other devices have been signed out.');
+      onChanged?.();
+    } catch (cause) {
+      if (isApiError(cause) && cause.code === 'VALIDATION' && /current password/i.test(cause.message)) {
+        setError('current_password', { message: 'Your current password is incorrect.' }, { shouldFocus: true });
+        return;
+      }
+      setServerError(userMessageForError(cause));
+    }
+  };
+
+  return (
+    <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4" aria-label="Change password">
+      <PasswordInput label="Current password" required autoComplete="current-password" {...register('current_password')} error={errors.current_password?.message} />
+      <PasswordInput
+        label="New password"
+        required
+        autoComplete="new-password"
+        {...register('new_password')}
+        error={errors.new_password?.message}
+        hint={errors.new_password ? undefined : changePasswordHint(newPassword)}
+      />
+      <PasswordInput label="Confirm new password" required autoComplete="new-password" {...register('confirm_password')} error={errors.confirm_password?.message} />
+      {serverError && <Notice tone="danger" title="Password not changed">{serverError}</Notice>}
+      <Button type="submit" fullWidth loading={isSubmitting} loadingText="Saving…" leftIcon={<KeyRound aria-hidden className="size-5" />}>
+        Change password
+      </Button>
+    </form>
   );
 }

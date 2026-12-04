@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { AuthShell } from '@/pages/auth/AuthShell';
-import { InvalidLink, LinkChecking, NewPasswordForm, SavedPanel, useLinkSession } from '@/pages/auth/password';
+import { InvalidLink, LinkChecking, NewPasswordForm, PasswordNotChangeableHere, SavedPanel, useLinkSession } from '@/pages/auth/password';
 
 /** Password recovery landing page (opened from the reset email link). */
 export default function ResetPassword() {
@@ -28,6 +28,8 @@ export default function ResetPassword() {
         <LinkChecking />
       ) : link === 'invalid' ? (
         <InvalidLink />
+      ) : link === 'staff' || link === 'mobile' ? (
+        <PasswordNotChangeableHere state={link} />
       ) : (
         <NewPasswordForm
           submitLabel="Update password"

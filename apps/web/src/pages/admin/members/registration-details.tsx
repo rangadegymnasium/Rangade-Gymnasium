@@ -1,12 +1,14 @@
 import type React from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ShieldCheck } from 'lucide-react';
 import { memberFormSchema } from '@/lib/validation';
 import { gymToday } from '@/lib/dates';
 import { Button, Card, Checkbox, DateInput, Fieldset, Input, Notice, Select, Switch, Textarea } from '@/components/ui';
+import { passwordProblem } from '@/lib/login-id';
 import { CONSENT_WORDING_VERSION, PRIVACY_NOTICE_VERSION } from './shared';
+import { LoginPasswordField, loginIdForPhone } from '../ops/LoginCredentials';
 
 /* ------------------------------------------------------------------ */
 /* Step 2 — member details + emergency contact                         */
@@ -74,7 +76,7 @@ export function DetailsStep({
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Input label="Full name" required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
           <Input label="Mobile number" required type="tel" inputMode="numeric" className="tabular" hint="Changing this number repeats the duplicate check" {...register('phone')} error={errors.phone?.message} />
-          <Input label="Email" optional type="email" autoComplete="off" hint="Needed for email receipts and the member app login" {...register('email')} error={errors.email?.message} />
+          <Input label="Email" optional type="email" autoComplete="off" hint="Needed for email receipts" {...register('email')} error={errors.email?.message} />
           <DateInput label="Date of birth" optional max={gymToday()} {...register('date_of_birth')} error={errors.date_of_birth?.message} />
           <Textarea label="Address" optional rows={2} containerClassName="sm:col-span-2" {...register('address')} error={errors.address?.message} />
           <DateInput label="Joining date" required max={gymToday()} {...register('joined_on')} error={errors.joined_on?.message} />
@@ -107,20 +109,29 @@ export function DetailsStep({
 /* Step 3 — privacy notice + consent capture                           */
 /* ------------------------------------------------------------------ */
 
-const consentSchema = z.object({
-  privacy_acknowledged: z.boolean().refine((v) => v, 'The member must acknowledge the privacy notice to continue'),
-  whatsapp_enabled: z.boolean(),
-  email_enabled: z.boolean(),
-  service_updates: z.boolean(),
-  payment_reminders: z.boolean(),
-  rejoining_marketing: z.boolean(),
-  create_login: z.boolean(),
-});
+const consentSchema = z
+  .object({
+    privacy_acknowledged: z.boolean().refine((v) => v, 'The member must acknowledge the privacy notice to continue'),
+    whatsapp_enabled: z.boolean(),
+    email_enabled: z.boolean(),
+    service_updates: z.boolean(),
+    payment_reminders: z.boolean(),
+    rejoining_marketing: z.boolean(),
+    create_login: z.boolean(),
+    /** Member app password the admin sets and hands over (login ID = the member's mobile number). */
+    login_password: z.string(),
+  })
+  .superRefine((values, ctx) => {
+    if (!values.create_login) return;
+    const problem = passwordProblem(values.login_password);
+    if (problem) ctx.addIssue({ code: 'custom', path: ['login_password'], message: problem });
+  });
 export type ConsentValues = z.infer<typeof consentSchema>;
 
 export function PrivacyConsentStep({
   gymName,
   hasEmail,
+  phone,
   defaults,
   onBack,
   onSubmit,
@@ -129,6 +140,8 @@ export function PrivacyConsentStep({
 }: {
   gymName: string;
   hasEmail: boolean;
+  /** Member's mobile number: their member app login ID. */
+  phone: string;
   defaults?: Partial<ConsentValues>;
   onBack: () => void;
   onSubmit: (values: ConsentValues) => void;
@@ -139,6 +152,7 @@ export function PrivacyConsentStep({
     register,
     handleSubmit,
     watch,
+    control,
     formState: { errors },
   } = useForm<ConsentValues>({
     resolver: zodResolver(consentSchema),
@@ -151,10 +165,12 @@ export function PrivacyConsentStep({
       payment_reminders: false,
       rejoining_marketing: false,
       create_login: false,
+      login_password: '',
       ...defaults,
     },
   });
   const anyChannel = watch('whatsapp_enabled') || watch('email_enabled');
+  const createLogin = watch('create_login');
 
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -210,11 +226,21 @@ export function PrivacyConsentStep({
       <Card as="section">
         <Fieldset legend="Member app access" description="Optional. The member can view their membership, payments and invoices.">
           <Checkbox
-            label="Create a member login and email an invitation"
-            description={hasEmail ? 'The invitation link lets the member set their own password.' : 'Requires an email address.'}
-            disabled={!hasEmail}
+            label="Create a member app login"
+            description={<>Login ID is the member’s mobile number (<span className="tabular">{loginIdForPhone(phone)}</span>). You set the password and hand it over; the member can change it after signing in.</>}
             {...register('create_login')}
           />
+          {createLogin && (
+            <div className="mt-3">
+              <Controller
+                control={control}
+                name="login_password"
+                render={({ field }) => (
+                  <LoginPasswordField label="Member app password" value={field.value} onChange={field.onChange} error={errors.login_password?.message} />
+                )}
+              />
+            </div>
+          )}
         </Fieldset>
       </Card>
 

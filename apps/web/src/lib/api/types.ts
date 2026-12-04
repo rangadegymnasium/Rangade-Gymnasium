@@ -197,6 +197,8 @@ export interface AppApi {
     getCurrentUser(): Promise<AuthUser | null>;
     requestPasswordReset(email: string): Promise<void>;
     updatePassword(password: string): Promise<void>;
+    /** Members (and the admin) change their own password after confirming the current one. Staff passwords are set only by the admin. */
+    changePassword(currentPassword: string, newPassword: string): Promise<void>;
     refreshSession(): Promise<void>;
     onAuthStateChange(callback: () => void): () => void;
   };
@@ -216,8 +218,10 @@ export interface AppApi {
     archiveNote(noteId: string, reason?: string): Promise<MemberNote>;
     /** Staff-safe member view: no health, payment or balance data. */
     staffSummary(memberId: string): Promise<StaffMemberSummary>;
-    /** Admin: invites a login for an existing member (verified email via Auth invite). */
-    inviteLogin(memberId: string): Promise<{ member_id: string; user_id: string }>;
+    /** Admin: creates a login for an existing member — their mobile number + a password the admin gives them. */
+    createLogin(memberId: string, password: string): Promise<{ member_id: string; user_id: string }>;
+    /** Admin: sets a new password for a member login (signs it out everywhere). */
+    setLoginPassword(userId: string, password: string): Promise<void>;
   };
   health: {
     list(memberId: string): Promise<HealthDeclaration[]>;
@@ -278,8 +282,8 @@ export interface AppApi {
     setAccountStatus(userId: string, status: Exclude<AccountStatus, 'invited'>, reason: string): Promise<AccountStatusResult>;
     /** `reason` (min 5 chars) is stored in the audit log when given; the Supabase RPC requires it. */
     updatePermissions(userId: string, permissions: Partial<RolePermissions>, reason?: string): Promise<{ user_id: string; permissions: Partial<RolePermissions> }>;
-    /** Re-sends the Auth invitation to a login that has not been activated yet. */
-    resendInvite(userId: string): Promise<{ user_id: string; resent: boolean }>;
+    /** Admin: sets a new password for a staff login (staff cannot change their own; signs it out everywhere). */
+    setLoginPassword(userId: string, password: string): Promise<void>;
     revokeSessions(userId: string): Promise<{ user_id: string; sessions_revoked: boolean }>;
   };
   attendance: {

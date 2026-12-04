@@ -27,7 +27,7 @@ export const SEED = {
 export async function signIn(page: Page, role: Role) {
   const account = ACCOUNTS[role];
   await page.goto('/login');
-  await page.getByRole('textbox', { name: /^email/i }).fill(account.email);
+  await page.getByRole('textbox', { name: /^mobile number or email/i }).fill(account.email);
   await page.getByRole('textbox', { name: /^password/i }).fill(account.password);
   await page.getByRole('button', { name: /^sign in/i }).click();
   await expect(page).toHaveURL(account.home, { timeout: 20_000 });
