@@ -32,7 +32,8 @@ export function selectedViewports(): Viewport[] {
   return only?.length ? VIEWPORTS.filter((v) => only.includes(v.name)) : VIEWPORTS;
 }
 
-export const OUT_DIR = process.env.RESPONSIVE_OUT ?? '/private/tmp/claude-501/s/634740401032/scratchpad/v3';
+// Results and screenshots go under test-results/ (uploaded by CI); override with RESPONSIVE_OUT.
+export const OUT_DIR = process.env.RESPONSIVE_OUT ?? 'test-results/responsive';
 export const SHOTS_DIR = path.join(OUT_DIR, 'responsive-shots');
 export const RESULTS_DIR = path.join(OUT_DIR, 'responsive-results');
 

@@ -9,7 +9,8 @@ import { auditPage, selectedViewports, shotPath, writeResults, type RouteResult 
 //   hard (fails the test): no sideways page scroll; an open dialog fits the viewport with every button reachable.
 //   recorded only:          touch targets < 44 px (≤ 820 px wide), clipped text, fixed bars covering content,
 //                           overlapping fixed elements, console errors.
-// Results: scratchpad/v3/responsive-results/<route>.json, screenshots: scratchpad/v3/responsive-shots/<vp>/<route>.png.
+// Results: $RESPONSIVE_OUT/responsive-results/<route>.json, screenshots: $RESPONSIVE_OUT/responsive-shots/<vp>/<route>.png
+// (default RESPONSIVE_OUT = test-results/responsive).
 // Known open defects are listed in FIXME (finding id from RESPONSIVE_FINDINGS.md); they show up as test.fixme
 // entries and are excluded from the hard assertion for that route × viewport only — never silently skipped.
 

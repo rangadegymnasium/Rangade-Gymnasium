@@ -5,6 +5,11 @@ import { defineConfig } from 'vitest/config';
 // against a disposable local Postgres + PostgREST. Run with `npm run test:integration`.
 const root = path.resolve(import.meta.dirname, '../..');
 
+// global-setup.ts supplies the local PostgREST URL and key at runtime. Drop any VITE_SUPABASE_* coming
+// from the shell or CI (ci.yml sets placeholder values) so Vite can't bake them into import.meta.env.
+delete process.env.VITE_SUPABASE_URL;
+delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
 export default defineConfig({
   root,
   resolve: { alias: { '@': path.resolve(root, 'apps/web/src') } },
