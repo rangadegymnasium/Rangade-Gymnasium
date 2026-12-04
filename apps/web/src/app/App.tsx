@@ -11,6 +11,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { LoadingState, OfflineBanner } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import type { UserRole } from '@/types/domain';
+import { BrandLogo } from '@/components/brand-logo';
 
 // Route-level code splitting: each screen is its own chunk (layouts load with the first screen of each role).
 const Login = lazy(() => import('@/pages/Login'));
@@ -68,6 +69,10 @@ const MemberSupport = lazy(() => import('@/pages/member/Support'));
 // import renders nothing instead of reaching the app-level error boundary and blanking every page.
 const PwaUpdatePrompt = reactLazy(() => import('@/app/pwa').catch(() => ({ default: () => null })));
 const enablePwa = !isNative && import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+// Forced update screen (new deploy on web/PWA, new APK release on Android): production builds only. Same
+// fail-soft lazy import as the PWA prompt.
+const UpdateGate = reactLazy(() => import('@/app/update-gate').catch(() => ({ default: () => null })));
+const enableUpdateGate = import.meta.env.PROD && api.mode !== 'demo';
 
 export function homeFor(role: UserRole | undefined): string {
   return role === 'admin' ? '/admin' : role === 'staff' ? '/staff' : role === 'member' ? '/member' : '/login';
@@ -76,7 +81,7 @@ export function homeFor(role: UserRole | undefined): string {
 function BootScreen() {
   return (
     <div className="theme-dark flex min-h-dvh items-center justify-center bg-canvas" role="status" aria-live="polite">
-      <span aria-hidden className="flex size-14 animate-pulse items-center justify-center rounded-2xl bg-brand font-display text-2xl font-bold text-ink">R</span>
+      <BrandLogo eager className="size-24 animate-pulse" />
       <span className="sr-only">Loading Rangade Gymnasium…</span>
     </div>
   );
@@ -210,6 +215,11 @@ export default function App() {
       {enablePwa && (
         <Suspense fallback={null}>
           <PwaUpdatePrompt />
+        </Suspense>
+      )}
+      {enableUpdateGate && (
+        <Suspense fallback={null}>
+          <UpdateGate />
         </Suspense>
       )}
     </>

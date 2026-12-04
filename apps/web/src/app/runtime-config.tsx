@@ -3,6 +3,7 @@
  * (or with obviously wrong values) shows a friendly configuration page instead of a broken sign-in screen.
  * Development builds without config fall back to the in-browser demo adapter, so they are not checked.
  */
+import { BrandLogo } from '@/components/brand-logo';
 
 export interface RuntimeEnv {
   DEV: boolean;
@@ -52,7 +53,7 @@ export function ConfigErrorScreen({ problems }: { problems: string[] }) {
   return (
     <main className="theme-dark flex min-h-dvh items-center justify-center bg-canvas px-6 py-12 text-fg">
       <div role="alert" className="w-full max-w-lg rounded-card border border-line bg-surface p-6">
-        <span aria-hidden className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-brand font-display text-2xl font-bold text-ink">R</span>
+        <BrandLogo eager className="mb-4 size-14" />
         <h1 className="font-display text-xl font-semibold">Rangade Gymnasium is not set up yet</h1>
         <p className="mt-2 text-sm text-muted">
           This copy of the app was built without its server connection settings, so nobody can sign in. Your data is safe.

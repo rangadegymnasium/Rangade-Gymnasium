@@ -25,12 +25,20 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    {
+      // /version.json — read by app/update-gate.tsx to force an update when a newer build/release is live.
+      name: 'rangade-version-json',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: `${JSON.stringify({ version: rootPackage.version, build: buildId })}\n` });
+      },
+    },
     VitePWA({
       // Registered manually from app/pwa.tsx (skipped inside Capacitor native shells) with an update prompt.
       injectRegister: false,
       registerType: 'prompt',
       strategies: 'generateSW',
-      includeAssets: ['favicon.svg', 'favicon-48x48.png', 'apple-touch-icon.png', 'offline.html'],
+      includeAssets: ['favicon.svg', 'favicon-48x48.png', 'apple-touch-icon.png', 'logo-192.webp', 'offline.html'],
       manifest: {
         id: '/',
         name: 'Rangade Gymnasium',
@@ -55,9 +63,9 @@ export default defineConfig({
       workbox: {
         // Precache only the static app shell (hashed JS/CSS, fonts, icons). index.html is NOT precached so a
         // deploy is picked up on the next navigation; navigations fall back to offline.html when the network fails.
-        globPatterns: ['**/*.{js,css,woff2,svg,png,webmanifest}', 'offline.html'],
+        globPatterns: ['**/*.{js,css,woff2,svg,png,webp,webmanifest}', 'offline.html'],
         // charts/pdf (~840 kB) are only needed on a few admin/invoice screens: fetched on demand, not on install.
-        globIgnores: ['**/index.html', '**/assets/charts-*.js', '**/assets/pdf-*.js'],
+        globIgnores: ['**/index.html', '**/assets/charts-*.js', '**/assets/pdf-*.js', '**/pwa-512x512.png', '**/maskable-icon-512x512.png', '**/logo-512.webp', '**/logo-pdf.png'],
         navigateFallback: null,
         cleanupOutdatedCaches: true,
         clientsClaim: false,

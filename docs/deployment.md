@@ -160,7 +160,7 @@ Set `VITE_SENTRY_DSN` (Vercel env var, then redeploy) to send crash reports to S
 
 ### Stale deploys
 
-Hashed JS chunks of an old build disappear on deploy. An open tab that then opens a new screen reloads itself once to pick up the new version; installed PWAs check for a new service worker hourly and whenever they return to the foreground and show "New version available — Reload".
+Hashed JS chunks of an old build disappear on deploy. An open tab that then opens a new screen reloads itself once to pick up the new version; every open tab and installed PWA also polls `/version.json` (every 10 minutes and whenever it returns to the foreground) and, when the live build differs from its own, blocks the screen with **Update required → Update now** until it reloads (`app/update-gate.tsx`).
 
 ## 6. Build Capacitor apps
 

@@ -1,3 +1,5 @@
+<p align="center"><img src="apps/web/public/logo-192.webp" alt="Rangade Gymnasium logo" width="160" height="160"></p>
+
 # Rangade Gymnasium
 
 Role-based gym management for the gym owner (Admin), staff and members.

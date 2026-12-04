@@ -18,6 +18,7 @@ import { DownloadsSection } from './downloads';
 import { PhoneMockup } from './phone-mockup';
 import { Reveal, Section, SectionHeading, buttonClass } from './ui';
 import { useLandingSeo } from './use-landing-seo';
+import { BrandLogo } from '@/components/brand-logo';
 
 export const publicSiteQueryKey = ['public-site', 'profile'] as const;
 
@@ -79,7 +80,7 @@ function Header({ showPlans }: { showPlans: boolean }) {
       <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 sm:px-8">
         {/* Name from content, not aria-label, so it always contains the visible text (WCAG 2.5.3). */}
         <a href="#top" className="focus-ring flex min-h-11 items-center gap-2.5 rounded-xl">
-          <span aria-hidden className="flex size-9 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
+          <BrandLogo eager className="size-10" />
           <span className="font-display text-base font-bold tracking-tight text-fg">Rangade <span className="sr-only text-muted sm:not-sr-only sm:inline">Gymnasium</span><span className="sr-only">, back to top</span></span>
         </a>
         <nav aria-label="Sections" className="ml-auto hidden items-center gap-1 lg:flex">
@@ -128,6 +129,7 @@ function Hero({ phone }: { phone: string }) {
       <div aria-hidden className="pointer-events-none absolute -left-40 top-40 size-[28rem] rounded-full bg-teal/[0.10] blur-3xl" />
       <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 md:grid-cols-[1.15fr_0.85fr] md:gap-8 lg:gap-12">
         <div className="motion-safe:animate-fade-up">
+          <BrandLogo eager className="mb-6 size-24 drop-shadow-[0_18px_40px_rgba(0,0,0,0.6)] sm:size-32" />
           <p className="mb-5 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted">
             <MapPin aria-hidden className="size-3.5 text-brand" /> Damodar Nagar · Nalasopara East
           </p>
@@ -350,7 +352,7 @@ function Footer({ contact }: { contact: ReturnType<typeof contactFrom> }) {
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex items-center gap-2.5">
-            <span aria-hidden className="flex size-9 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
+            <BrandLogo className="size-12" />
             <span className="font-display text-base font-bold text-fg">{contact.name}</span>
           </div>
           <p className="mt-3 max-w-xs text-sm text-muted">{[contact.line1, contact.line2, contact.city].filter(Boolean).join(', ')}, {contact.state} {contact.postal}</p>

@@ -29,6 +29,7 @@ import type { RolePermissions } from '@/types/domain';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
+import { BrandLogo } from '@/components/brand-logo';
 
 interface NavLeaf {
   to: string;
@@ -169,7 +170,7 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 function Brand({ collapsed, gymName }: { collapsed: boolean; gymName: string }) {
   return (
     <Link to="/admin" className={cn('focus-ring flex min-h-11 min-w-11 items-center gap-3 rounded-xl', collapsed && 'justify-center')} aria-label={collapsed ? `${gymName} dashboard` : undefined}>
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand font-display text-lg font-bold text-ink">R</span>
+      <BrandLogo eager className="size-10" />
       {!collapsed && (
         <span className="min-w-0 leading-tight">
           <span className="block truncate font-display text-base font-bold text-fg">Rangade</span>

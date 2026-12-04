@@ -1,13 +1,12 @@
 import { useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { toast } from '@/components/ui';
 
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
 const FOREGROUND_CHECK_MS = 5 * 60 * 1000;
 
 /**
- * Registers the service worker (web/PWA only — never inside Capacitor) and shows a
- * "New version available — Reload" prompt when an update is waiting. Rendered lazily from App.
+ * Registers the service worker (web/PWA only — never inside Capacitor) and keeps it current: a waiting worker is
+ * activated without a reload; the update screen itself is app/update-gate.tsx. Rendered lazily from App.
  */
 export default function PwaUpdatePrompt() {
   const {
@@ -35,23 +34,13 @@ export default function PwaUpdatePrompt() {
     },
   });
 
+  // The forced "Update required" screen (app/update-gate.tsx, driven by /version.json) decides when the open page
+  // reloads. Here a waiting worker is only activated quietly (no reload), so its precache matches the code the
+  // page will load next and the user is never asked twice for the same release.
   useEffect(() => {
     if (!needRefresh) return;
-    const id = toast('New version available', {
-      description: 'Reload to get the latest Rangade Gymnasium app.',
-      duration: Infinity,
-      // updateServiceWorker(true) activates the waiting worker and reloads once it controls the page; the
-      // timeout reloads anyway if activation stalls (e.g. another tab), since index.html is never precached.
-      action: {
-        label: 'Reload',
-        onClick: () => {
-          void updateServiceWorker(true);
-          window.setTimeout(() => window.location.reload(), 3000);
-        },
-      },
-      cancel: { label: 'Later', onClick: () => setNeedRefresh(false) },
-    });
-    return () => { toast.dismiss(id); };
+    setNeedRefresh(false);
+    void updateServiceWorker(false).catch(() => undefined);
   }, [needRefresh, setNeedRefresh, updateServiceWorker]);
 
   return null;

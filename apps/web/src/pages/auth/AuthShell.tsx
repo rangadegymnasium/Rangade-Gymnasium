@@ -3,6 +3,7 @@ import type React from 'react';
 import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Button, Dialog, cn } from '@/components/ui';
+import { BrandLogo } from '@/components/brand-logo';
 
 /**
  * Dark, centred auth canvas (Turbin mood): gym mark, headline, content card and privacy/terms links.
@@ -19,7 +20,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: React.
 
       <main className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.5rem))]">
         <div className="mb-8 flex items-center gap-3">
-          <span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-brand font-display text-2xl font-bold text-ink shadow-[0_10px_30px_-10px_rgba(249,197,65,0.6)]">R</span>
+          <BrandLogo eager className="size-16 drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]" />
           <div className="leading-tight">
             <p className="font-display text-lg font-bold tracking-tight">{gymName}</p>
             <p className="text-xs text-muted">Members, staff and owner</p>

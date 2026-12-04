@@ -36,6 +36,16 @@ To rebuild an existing tag (for example after adding the signing secrets): **Act
 
 Preview (debug-signed) builds are for testing only: each one is signed with a throwaway key, so testers must uninstall the previous build before installing the next, and a release-signed build cannot update a preview build either.
 
+## Forced updates
+
+Every build publishes `/version.json` (`{"version": "<package.json version>", "build": "<commit>"}`), read by [`app/update-gate.tsx`](../apps/web/src/app/update-gate.tsx):
+
+- **Web / installed PWA:** when the live `build` differs from the one running, the app shows a blocking **Update required → Update now** screen and reloads into the new deploy.
+- **Android app:** when the live `version` is newer than the installed app **and** `releases/download/vX.Y.Z/rangade-gymnasium.apk` already exists, the app is blocked with **Update required → Download update** (the member installs the new APK over the old one; data lives on the server). Until the tag's release workflow has uploaded the APK, nobody is blocked — so bumping `package.json` and deploying the web app first is safe.
+- **iOS:** not blocked (no App Store / TestFlight channel yet).
+
+Only release-signed APKs can update each other in place; keep the same signing key for every release.
+
 ## Release signing key (once)
 
 Create the upload key on the owner's computer (JDK 17+ provides `keytool`). Use a strong password and keep the store and key password the same unless you have a reason not to:

@@ -79,7 +79,7 @@ Steps:
    - Disable messaging: set `MESSAGING_MODE=disabled` and unschedule `rangade-dispatch-notifications` (`select cron.unschedule('rangade-dispatch-notifications');`).
    - Suspended/compromised user: deactivate in Admin (revokes sessions).
    - Leaked secret: rotate it in the provider and in Supabase secrets, redeploy functions. Rotating the publishable key is **not** a substitute.
-   - Bad web release: Vercel → Deployments → previous production deployment → **Instant Rollback** (no rebuild). Open tabs pick up the rolled-back version on their next navigation; installed PWAs see "New version available".
+   - Bad web release: Vercel → Deployments → previous production deployment → **Instant Rollback** (no rebuild). Open tabs pick up the rolled-back version on their next navigation; open tabs and installed PWAs are forced to reload by the **Update required** screen (`/version.json` changes with every deploy).
    - Bad Android release: pause the staged rollout in Play Console; for the GitHub APK, mark the bad release as pre-release and point "latest" at the previous one (Releases → Edit), then fix forward with a new version (versionCode must increase; see [releasing.md](releasing.md)).
    - Bad database change: forward-fix with a reviewed SQL delta; restore only with owner approval ([backup and recovery](backup-recovery.md) §4).
    - Email abuse or a runaway invitation batch: Supabase → Authentication → Rate Limits lowers email sending at once.

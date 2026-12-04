@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { formatDate } from '@/lib/dates';
 import { formatINRPlain } from '@/lib/money';
+import { drawBrandMark } from './brand';
 import type { Gym, Invoice, Payment } from '@/types/domain';
 
 const INK = rgb(0.08, 0.09, 0.09);
@@ -59,8 +60,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
 
   // Header
   page.drawRectangle({ x: 0, y: page.getHeight() - 154, width, height: 154, color: INK });
-  page.drawRectangle({ x: margin, y: page.getHeight() - 78, width: 38, height: 38, color: BRAND });
-  page.drawText('R', { x: margin + 11, y: page.getHeight() - 68, size: 24, font: bold, color: INK });
+  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46);
   page.drawText(gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: WHITE });
   page.drawText(`${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
     x: margin + 50,

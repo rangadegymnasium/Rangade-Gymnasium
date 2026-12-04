@@ -12,6 +12,7 @@ import type { PdfResult } from '@/lib/api/types';
 import type { Gym, Invoice, Payment } from '@/types/domain';
 import type { PublicInvoice } from '@/types/whatsapp';
 import { canSharePdf, downloadPdf, sharePdf } from '@/pages/member/shared';
+import { BrandLogo } from '@/components/brand-logo';
 
 const MODE_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank transfer', other: 'Other' };
 
@@ -118,6 +119,7 @@ function InvoiceSummary({ data, busy, onRun }: { data: PublicInvoice; busy: 'dow
   return (
     <>
       <header className="text-center">
+        <BrandLogo eager className="mx-auto mb-2 size-16" />
         <h1 className="font-display text-2xl font-bold">{gym.display_name}</h1>
         <p className="text-xs text-muted">{[gym.address_line1, gym.address_line2, gym.city, gym.state, gym.postal_code].filter(Boolean).join(', ')}</p>
         <p className="break-anywhere text-xs text-muted tabular">{gym.phone} · {gym.email}{gym.gst_enabled && gym.gstin ? ` · GSTIN ${gym.gstin}` : ''}</p>

@@ -5,6 +5,7 @@ import { Bell, ChevronRight, LogOut, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Avatar, Button, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
+import { BrandLogo } from '@/components/brand-logo';
 
 export interface MobileTab {
   to: string;
@@ -92,7 +93,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
         <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] short:h-12 md:max-w-3xl lg:max-w-5xl">
           {/* No aria-label: the accessible name must contain the visible text (WCAG 2.5.3, voice control). */}
           <Link to={homePath} className="focus-ring flex min-h-11 items-center gap-2 rounded-xl">
-            <span aria-hidden className="flex size-8 items-center justify-center rounded-[10px] bg-brand font-display text-base font-bold text-ink">R</span>
+            <BrandLogo eager className="size-9" />
             <span className="leading-tight">
               <span className="block font-display text-[15px] font-bold">Rangade</span>
               <span className="block text-[11px] text-muted">{roleLabel}<span className="sr-only"> home, {gymName}</span></span>

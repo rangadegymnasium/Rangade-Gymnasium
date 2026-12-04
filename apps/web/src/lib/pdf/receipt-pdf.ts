@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { formatDate } from '@/lib/dates';
 import { formatINRPlain } from '@/lib/money';
+import { drawBrandMark } from './brand';
 import type { Gym, Invoice, Member, Payment } from '@/types/domain';
 
 export interface ReceiptPdfInput {
@@ -12,7 +13,6 @@ export interface ReceiptPdfInput {
 
 const INK = rgb(0.08, 0.09, 0.09);
 const MUTED = rgb(0.42, 0.46, 0.46);
-const BRAND = rgb(0.976, 0.773, 0.255);
 const LINE = rgb(0.87, 0.9, 0.9);
 const DANGER = rgb(0.8, 0.28, 0.2);
 
@@ -29,8 +29,7 @@ export async function buildReceiptPdf(input: ReceiptPdfInput): Promise<Uint8Arra
   const margin = 48;
 
   page.drawRectangle({ x: 0, y: page.getHeight() - 154, width, height: 154, color: INK });
-  page.drawRectangle({ x: margin, y: page.getHeight() - 78, width: 38, height: 38, color: BRAND });
-  page.drawText('R', { x: margin + 11, y: page.getHeight() - 68, size: 24, font: bold, color: INK });
+  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46);
   page.drawText(gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: rgb(1, 1, 1) });
   page.drawText(`${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
     x: margin + 50, y: page.getHeight() - 76, size: 8.5, font, color: rgb(0.72, 0.75, 0.74),

@@ -16,7 +16,7 @@
     "cap:sync": "npm run build && cap sync",
     "cap:android": "npm run build && cap sync android && cap open android",
     "cap:ios": "npm run build && cap sync ios && cap open ios",
-    "assets:generate": "node assets/generate-icons.mjs && capacitor-assets generate --android --ios --iconBackgroundColor '#F9C541' --iconBackgroundColorDark '#F9C541' --splashBackgroundColor '#1A1A1A' --splashBackgroundColorDark '#1A1A1A'",
+    "assets:generate": "node assets/generate-icons.mjs && capacitor-assets generate --android --ios --iconBackgroundColor '#111111' --iconBackgroundColorDark '#111111' --splashBackgroundColor '#1A1A1A' --splashBackgroundColorDark '#1A1A1A'",
     "test:sql": "bash supabase/tests/run_sql_tests.sh",
     "version:native": "node scripts/sync-native-version.mjs",
     "android:debug": "npm run build && npm run version:native && cap sync android && cd android && ./gradlew assembleDebug",
