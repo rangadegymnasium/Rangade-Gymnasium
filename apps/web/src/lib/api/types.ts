@@ -1,6 +1,7 @@
 import type { CouponsApi } from '@/lib/api/modules/coupons';
 import type { ImportsApi } from '@/lib/api/modules/imports';
 import type { UpiApi } from '@/types/upi';
+import type { PayrollApi } from '@/types/payroll';
 import type { PublicSiteApi } from '@/types/public-site';
 import type { InvoiceShareApi, WhatsappApi } from '@/types/whatsapp';
 import type {
@@ -378,4 +379,6 @@ export interface AppApi {
   invoiceShare: InvoiceShareApi;
   /** Legacy data import: CSV dry-run/commit in 500-row batches, batch history and undo (import_data). */
   imports: ImportsApi;
+  /** Staff salary, advances and monthly payroll (admins with manage_staff); staff read their own finalised payslips. */
+  payroll: PayrollApi;
 }

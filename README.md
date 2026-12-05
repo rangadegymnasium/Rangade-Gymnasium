@@ -106,6 +106,7 @@ Browser-visible variables (`apps/web/.env.local` or the web host's build environ
 | `VITE_APP_NAME`, `VITE_APP_ENV` | Display/environment labels |
 | `VITE_IDLE_TIMEOUT_ADMIN_MINUTES` | Admin inactivity auto-logout, default **15** |
 | `VITE_IDLE_TIMEOUT_MOBILE_MINUTES` | Staff/member inactivity auto-logout, default **30** (a warning appears 60 s before) |
+| `VITE_PUBLIC_APP_URL` | Public https address of the web app, used for invoice links shared on WhatsApp from the Android/iOS app when Settings → WhatsApp → “App address for links” is empty. Default **https://rangade-gymnasium.vercel.app** |
 
 Never put a secret key, provider token or webhook secret in a `VITE_*` variable. Server-side values (`SUPABASE_*` secret key, `RESEND_*`, `WHATSAPP_*`, `MESSAGING_MODE`) belong in Supabase Edge Function secrets — see `.env.example`.
 

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { HelpCircle, KeyRound, Lock, LogOut, Mail, Phone } from 'lucide-react';
+import { HelpCircle, KeyRound, Lock, LogOut, Mail, Phone, ReceiptIndianRupee } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatDate } from '@/lib/dates';
 import { ROLE_LABEL } from '@/lib/permissions';
 import { displayLoginId } from '@/lib/login-id';
-import { Avatar, Button, Card, Chip, DescriptionList, Notice, PageHeader, SectionHeader, Skeleton, StatusChip, notify } from '@/components/ui';
+import { Avatar, Button, Card, Chip, DescriptionList, ListItem, Notice, PageHeader, SectionHeader, Skeleton, StatusChip, notify } from '@/components/ui';
 import { useTodayAttendance } from './shared';
 
 export default function StaffProfile() {
@@ -75,6 +75,15 @@ export default function StaffProfile() {
             ]}
           />
         )}
+      </Card>
+
+      <Card className="rounded-3xl" padding="sm">
+        <ListItem
+          to="/staff/payslips"
+          leading={<ReceiptIndianRupee aria-hidden className="size-5 text-info-fg" />}
+          title="My payslips"
+          subtitle="Salary slips finalised by the owner"
+        />
       </Card>
 
       <Notice tone="info" icon={<Lock className="text-info-fg" />} title="Role and permissions">

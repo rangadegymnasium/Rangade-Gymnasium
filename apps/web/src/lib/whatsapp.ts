@@ -109,7 +109,33 @@ export const WHATSAPP_CATEGORY_LABEL: Record<NotificationCategory, string> = {
   renewal_request: 'Renewal request',
 };
 
-/** Opens a wa.me link in a new tab (web) or hands it to the OS (native shell intercepts external URLs). */
+function isNativeShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  const capacitor = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(capacitor?.isNativePlatform?.());
+}
+
+/**
+ * Opens a wa.me link. Web: a new tab. Android/iOS app: a top-level navigation, which the Capacitor
+ * shell never loads in the WebView: it hands any external https URL to the OS (Intent.ACTION_VIEW),
+ * so the WhatsApp / WhatsApp Business app opens (or the browser, if WhatsApp is not installed).
+ * window.open is not used there: the WebView blocks pop-ups that are not a direct tap, e.g. after
+ * an awaited request or from the keyboard flow.
+ */
 export function openWhatsappUrl(url: string): void {
+  if (isNativeShell()) {
+    window.location.assign(url);
+    return;
+  }
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * onClick for an <a href="https://wa.me/..." target="_blank"> button. On the web the link opens
+ * normally (new tab); in the native app it is routed through openWhatsappUrl.
+ */
+export function handleWhatsappLinkClick(event: { preventDefault: () => void }, url: string): void {
+  if (!isNativeShell()) return;
+  event.preventDefault();
+  openWhatsappUrl(url);
 }

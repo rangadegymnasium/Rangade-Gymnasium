@@ -7,7 +7,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, formatTime } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
-import { WHATSAPP_CATEGORY_LABEL, buildWhatsappLink, canSendWhatsapp, openWhatsappUrl } from '@/lib/whatsapp';
+import { WHATSAPP_CATEGORY_LABEL, buildWhatsappLink, canSendWhatsapp, handleWhatsappLinkClick, openWhatsappUrl } from '@/lib/whatsapp';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import {
   Button,
@@ -185,7 +185,7 @@ export default function WhatsappQueuePage() {
         <EmptyState
           icon={<MessageCircle />}
           title={debounced || category !== 'all' ? 'No messages match' : 'All caught up'}
-          description={debounced || category !== 'all' ? 'Try clearing the search or message type.' : 'New reminders appear here each morning when the daily schedule runs.'}
+          description={debounced || category !== 'all' ? 'Try clearing the search or message type.' : 'New reminders appear here each morning when the daily schedule runs. Only message types whose WhatsApp template is switched on (Reminders → Templates) are prepared.'}
         />
       ) : focusMode && next ? (
         <SendNextCard
@@ -302,7 +302,7 @@ function RowActions({ link, opened, onOpen, onSent, onSkip, sending, disabled, n
           href={link}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={onOpen}
+          onClick={(e) => { onOpen(); handleWhatsappLinkClick(e, link); }}
           // Accessible names start with the visible text (WCAG 2.5.3 label in name).
           aria-label={opened ? `Open again — open WhatsApp to message ${name}` : `Open WhatsApp to message ${name}`}
           className={buttonStyles({ variant: opened ? 'secondary' : 'primary', size })}

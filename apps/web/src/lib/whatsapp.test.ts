@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_ENCODED_TEXT,
   MAX_WHATSAPP_TEXT,
   buildWhatsappLink,
   canSendWhatsapp,
   clipWhatsappText,
+  handleWhatsappLinkClick,
+  openWhatsappUrl,
   whatsappDigits,
   whatsappModeOf,
   whatsappUrl,
@@ -101,5 +103,35 @@ describe('whatsappModeOf', () => {
     expect(whatsappModeOf({ whatsapp_mode: 'weird' })).toBe('own_click');
     expect(whatsappModeOf({ whatsapp_mode: 'cloud_api' })).toBe('cloud_api');
     expect(whatsappModeOf({ whatsapp_mode: 'disabled' })).toBe('disabled');
+  });
+});
+
+describe('opening WhatsApp', () => {
+  type CapWindow = Window & { Capacitor?: { isNativePlatform?: () => boolean } };
+  afterEach(() => {
+    delete (window as CapWindow).Capacitor;
+    vi.restoreAllMocks();
+  });
+  const url = 'https://wa.me/919876543210?text=Hi';
+
+  it('opens a new tab on the web and leaves link clicks alone', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    openWhatsappUrl(url);
+    expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
+    const event = { preventDefault: vi.fn() };
+    handleWhatsappLinkClick(event, url);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('hands the link to the OS in the native app instead of window.open', () => {
+    (window as CapWindow).Capacitor = { isNativePlatform: () => true };
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    const event = { preventDefault: vi.fn() };
+    handleWhatsappLinkClick(event, url);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith(url);
+    expect(open).not.toHaveBeenCalled();
   });
 });

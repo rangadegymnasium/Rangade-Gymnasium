@@ -19853,3 +19853,1308 @@ end;
 $$;
 revoke all on function public.member_update(uuid, jsonb) from public, anon;
 grant execute on function public.member_update(uuid, jsonb) to authenticated;
+
+-- ===========================================================================
+-- 11.8 WhatsApp sending fixes (owner, 2026-12-05)
+-- ===========================================================================
+-- Owner report: "WhatsApp reminder sending (the own-WhatsApp queue) isn't
+-- working". Every seeded notification template starts inactive (section on
+-- seed_gym_defaults) so nothing is sent before someone reviews the copy and,
+-- for the Cloud API, Meta approves it. In own_click mode a WhatsApp template
+-- is only the text staff send from the gym's own WhatsApp: no provider
+-- approval exists. But reminder_schedule, queue_notification,
+-- queue_membership_notice and whatsapp_manual_eval all require an ACTIVE
+-- template, and the Templates screen would not let an admin activate a
+-- WhatsApp template without a provider template name. Result: no reminder,
+-- welcome or receipt was ever queued (notification_outbox empty).
+--
+-- Fix: when a gym is set up for own_click (mode own_click AND the gym's
+-- WhatsApp number is set), the default WhatsApp templates are switched on.
+-- Only seeded defaults nobody has saved yet (version 1) with real text are
+-- touched, so a template an admin edited or switched off stays as it is.
+-- is_active remains the admin's on/off switch in every mode, and Cloud API
+-- sending still needs approved_at + provider_template_name
+-- (notification_dispatch_context_base). Email templates are not changed.
+-- Runs once for existing gyms below and again whenever a gym moves to
+-- own_click / sets its number. Idempotent.
+-- ---------------------------------------------------------------------------
+
+create or replace function whatsapp_own_click_activate_templates(p_gym_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_count integer := 0;
+  v_keys jsonb;
+begin
+  if p_gym_id is null or whatsapp_mode_for(p_gym_id) <> 'own_click'
+     or not exists (select 1 from gyms g where g.id = p_gym_id
+                      and nullif(trim(coalesce(g.settings ->> 'whatsapp_own_number', '')), '') is not null) then
+    return 0;
+  end if;
+  with activated as (
+    update notification_templates t
+    set is_active = true
+    where t.gym_id = p_gym_id and t.channel = 'whatsapp' and not t.is_active
+      and t.version = 1 and length(trim(coalesce(t.body, ''))) >= 10
+    returning t.template_key
+  )
+  select count(*)::integer, coalesce(jsonb_agg(template_key::text order by template_key::text), '[]'::jsonb)
+    into v_count, v_keys from activated;
+  if v_count > 0 then
+    insert into audit_logs (gym_id, actor_id, actor_role, action, entity_type, context)
+    values (p_gym_id, auth.uid(), case when auth.uid() is null then null else current_role_name() end,
+      'notification.templates_activated_own_whatsapp', 'notification_template',
+      jsonb_build_object('count', v_count, 'template_keys', v_keys, 'channel', 'whatsapp',
+        'reason', 'own_click mode: WhatsApp templates need no provider approval'));
+  end if;
+  return v_count;
+end;
+$fn$;
+revoke all on function whatsapp_own_click_activate_templates(uuid) from public, anon, authenticated;
+
+create or replace function gyms_whatsapp_own_click_templates()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+begin
+  if coalesce(nullif(new.settings ->> 'whatsapp_mode', ''), 'own_click') = 'own_click'
+     and nullif(trim(coalesce(new.settings ->> 'whatsapp_own_number', '')), '') is not null
+     and (
+       coalesce(nullif(old.settings ->> 'whatsapp_mode', ''), 'own_click') <> 'own_click'
+       or nullif(trim(coalesce(old.settings ->> 'whatsapp_own_number', '')), '') is null
+     ) then
+    perform whatsapp_own_click_activate_templates(new.id);
+  end if;
+  return null;
+end;
+$fn$;
+revoke all on function gyms_whatsapp_own_click_templates() from public, anon, authenticated;
+drop trigger if exists gyms_whatsapp_own_click_templates on gyms;
+create trigger gyms_whatsapp_own_click_templates after update of settings on gyms
+  for each row execute function gyms_whatsapp_own_click_templates();
+
+-- Existing gyms already in own_click with a number (live: one gym, 12 seeded
+-- WhatsApp templates). Re-running activates nothing new.
+do $$
+begin
+  perform whatsapp_own_click_activate_templates(g.id) from gyms g;
+end;
+$$;
+
+
+-- -----------------------------------------------------------------------------
+-- 11.7 Staff salary and payroll (owner, 2026-12-05)
+-- -----------------------------------------------------------------------------
+-- "Staff salary and attendance and payroll should be managed by admin on this
+-- app." Attendance already exists (sections 6.9 / 11.2.10). This section adds
+-- salary setup, salary advances and a monthly payroll built from attendance.
+--
+-- Who: admins with manage_staff (the owner by default) manage everything.
+-- Staff never see anyone's pay; a staff member may read their own finalised
+-- or paid payslips (payslip_my_list / payslip_get). Re-opening a finalised
+-- payslip needs an admin with manage_roles (the owner) and a reason.
+--
+-- Calculation (money in integer paise, dates Asia/Kolkata):
+--   * Day status per calendar day uses the same precedence as
+--     attendance_month_summary(): leave > weekly_off > absent > half_day >
+--     late > present; no record = weekly off (gym weekly_off_day), absent
+--     (past working day) or pending (today/future); days before the joining
+--     date are 'not_joined' (never paid).
+--   * working_days = days in the month that are not the weekly off day
+--     (Settings > Attendance, default Sunday). It is the monthly-salary
+--     denominator and is NOT reduced for a mid-month joiner.
+--   * full day = present or late; half_day = 0.5 (the attendance half-day
+--     rule: worked < half_day_hours, recomputed at check-out / correction).
+--   * comp_off_days = an admin-marked 'weekly_off' record on a working day
+--     (paid day off).
+--   * shortfall = absent + leave + 0.5 x half days; paid leave applied =
+--     least(salary.paid_leave_days, shortfall).
+--   * payable_days = full + 0.5 x half + comp offs + paid leave applied.
+--     Work on the weekly off day counts as a present day (extra pay). The
+--     admin may override payable days (0-31, steps of 0.5) with a reason.
+--   * gross: monthly = salary x payable / working_days; per_day = rate x
+--     payable; both rounded half-up to the whole rupee.
+--   * net = gross + bonus/allowance - deduction/penalty/advance recovery.
+--     A payslip with net below zero cannot be finalised.
+--   * The salary used is the latest one with effective_from <= month end.
+-- States: draft (recalculated from attendance on every change) -> finalised
+-- (locked) -> paid (payment date, mode, optional reference). There is no
+-- expense ledger in this schema, so nothing else is posted.
+-- Advances: outstanding = amount - recovery lines on finalised/paid payslips.
+-- Each draft suggests recovery lines (oldest advance first, capped so net
+-- stays >= 0); a removed suggestion is not re-suggested for that payslip.
+-- -----------------------------------------------------------------------------
+
+-- 11.7.1 Tables
+create table if not exists public.staff_salaries (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  staff_id uuid not null references staff_profiles (id) on delete restrict,
+  pay_type text not null check (pay_type in ('monthly', 'per_day')),
+  amount_minor integer not null check (amount_minor > 0 and amount_minor <= 100000000),
+  effective_from date not null,
+  paid_leave_days integer not null default 0 check (paid_leave_days between 0 and 31),
+  payment_mode text not null default 'cash' check (payment_mode in ('cash', 'upi', 'bank_transfer')),
+  notes text check (notes is null or length(notes) <= 500),
+  created_by uuid references profiles (id) on delete set null,
+  updated_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (staff_id, effective_from)
+);
+create index if not exists staff_salaries_gym_idx on public.staff_salaries (gym_id);
+create index if not exists staff_salaries_created_by_idx on public.staff_salaries (created_by);
+create index if not exists staff_salaries_updated_by_idx on public.staff_salaries (updated_by);
+
+create table if not exists public.salary_advances (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  staff_id uuid not null references staff_profiles (id) on delete restrict,
+  advance_date date not null,
+  amount_minor integer not null check (amount_minor > 0 and amount_minor <= 100000000),
+  payment_mode text not null default 'cash' check (payment_mode in ('cash', 'upi', 'bank_transfer')),
+  note text check (note is null or length(note) <= 500),
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  cancelled_at timestamptz,
+  cancelled_by uuid references profiles (id) on delete set null,
+  cancel_reason text,
+  check (cancelled_at is null or length(trim(coalesce(cancel_reason, ''))) >= 5)
+);
+create index if not exists salary_advances_staff_idx on public.salary_advances (staff_id, advance_date);
+create index if not exists salary_advances_gym_idx on public.salary_advances (gym_id);
+create index if not exists salary_advances_created_by_idx on public.salary_advances (created_by);
+create index if not exists salary_advances_cancelled_by_idx on public.salary_advances (cancelled_by);
+
+create table if not exists public.payslips (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  staff_id uuid not null references staff_profiles (id) on delete restrict,
+  month text not null check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
+  status text not null default 'draft' check (status in ('draft', 'finalised', 'paid')),
+  staff_name text not null,
+  staff_code text not null,
+  designation text,
+  salary_id uuid references staff_salaries (id) on delete set null,
+  pay_type text not null check (pay_type in ('monthly', 'per_day')),
+  salary_amount_minor integer not null check (salary_amount_minor > 0),
+  paid_leave_allowance integer not null default 0,
+  working_days integer not null default 0,
+  full_days integer not null default 0,
+  half_days integer not null default 0,
+  leave_days integer not null default 0,
+  absent_days integer not null default 0,
+  comp_off_days integer not null default 0,
+  late_count integer not null default 0,
+  weekly_offs integer not null default 0,
+  pending_days integer not null default 0,
+  not_joined_days integer not null default 0,
+  present_days numeric(4,1) not null default 0,
+  paid_leave_applied numeric(4,1) not null default 0,
+  computed_payable_days numeric(4,1) not null default 0,
+  payable_days_override numeric(4,1) check (payable_days_override is null or (payable_days_override between 0 and 31
+    and payable_days_override * 2 = trunc(payable_days_override * 2))),
+  override_reason text,
+  payable_days numeric(4,1) not null default 0,
+  gross_minor integer not null default 0 check (gross_minor >= 0),
+  additions_minor integer not null default 0 check (additions_minor >= 0),
+  deductions_minor integer not null default 0 check (deductions_minor >= 0),
+  net_minor integer not null default 0,
+  attendance_days jsonb not null default '[]'::jsonb,
+  dismissed_advance_ids uuid[] not null default '{}',
+  calculated_at timestamptz,
+  finalised_at timestamptz,
+  finalised_by uuid references profiles (id) on delete set null,
+  paid_on date,
+  payment_mode text check (payment_mode is null or payment_mode in ('cash', 'upi', 'bank_transfer')),
+  payment_reference text check (payment_reference is null or length(payment_reference) <= 120),
+  payment_note text check (payment_note is null or length(payment_note) <= 500),
+  paid_by uuid references profiles (id) on delete set null,
+  paid_at timestamptz,
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (staff_id, month),
+  check (net_minor = gross_minor + additions_minor - deductions_minor),
+  check (status = 'draft' or net_minor >= 0),
+  check (status = 'draft' or finalised_at is not null),
+  check (status <> 'paid' or (paid_on is not null and payment_mode is not null)),
+  check (payable_days_override is null or length(trim(coalesce(override_reason, ''))) >= 5)
+);
+create index if not exists payslips_gym_month_idx on public.payslips (gym_id, month);
+create index if not exists payslips_salary_idx on public.payslips (salary_id);
+create index if not exists payslips_finalised_by_idx on public.payslips (finalised_by);
+create index if not exists payslips_paid_by_idx on public.payslips (paid_by);
+create index if not exists payslips_created_by_idx on public.payslips (created_by);
+
+create table if not exists public.payslip_items (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  payslip_id uuid not null references payslips (id) on delete cascade,
+  kind text not null check (kind in ('bonus', 'allowance', 'deduction', 'penalty', 'advance_recovery')),
+  label text not null check (length(trim(label)) between 1 and 120),
+  amount_minor integer not null check (amount_minor > 0 and amount_minor <= 100000000),
+  advance_id uuid references salary_advances (id) on delete restrict,
+  is_suggested boolean not null default false,
+  note text check (note is null or length(note) <= 500),
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  check ((kind = 'advance_recovery') = (advance_id is not null))
+);
+create index if not exists payslip_items_payslip_idx on public.payslip_items (payslip_id);
+create index if not exists payslip_items_gym_idx on public.payslip_items (gym_id);
+create index if not exists payslip_items_advance_idx on public.payslip_items (advance_id);
+create index if not exists payslip_items_created_by_idx on public.payslip_items (created_by);
+
+-- Locked payslips: line items change only while the payslip is a draft, and a
+-- finalised/paid payslip's figures never change (only its state/payment).
+create or replace function public.payslip_items_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status text;
+begin
+  select status into v_status from payslips where id = coalesce(new.payslip_id, old.payslip_id);
+  if v_status is not null and v_status <> 'draft' then
+    perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before changing its lines.');
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+drop trigger if exists payslip_items_guard on public.payslip_items;
+create trigger payslip_items_guard before insert or update or delete on public.payslip_items
+for each row execute function public.payslip_items_guard();
+
+create or replace function public.payslips_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.status <> 'draft' then perform app_error('CONFLICT', 'Only a draft payslip can be discarded.'); end if;
+    return old;
+  end if;
+  if old.status = 'paid' and new.status <> 'paid' then
+    perform app_error('CONFLICT', 'A paid payslip cannot be changed.');
+  end if;
+  if old.status <> 'draft' and (new.gross_minor, new.additions_minor, new.deductions_minor, new.net_minor, new.payable_days,
+       new.salary_amount_minor, new.pay_type, new.staff_id, new.month)
+     is distinct from (old.gross_minor, old.additions_minor, old.deductions_minor, old.net_minor, old.payable_days,
+       old.salary_amount_minor, old.pay_type, old.staff_id, old.month) then
+    perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before changing it.');
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists payslips_guard on public.payslips;
+create trigger payslips_guard before update or delete on public.payslips
+for each row execute function public.payslips_guard();
+
+alter table public.staff_salaries enable row level security;
+alter table public.salary_advances enable row level security;
+alter table public.payslips enable row level security;
+alter table public.payslip_items enable row level security;
+
+-- Clients never touch these tables directly (RPCs below); the policies are
+-- defence in depth: payroll managers see their gym, a staff member sees only
+-- their own finalised/paid payslips, nobody else sees pay.
+drop policy if exists staff_salaries_select on public.staff_salaries;
+create policy staff_salaries_select on public.staff_salaries for select to authenticated
+  using (gym_id = (select current_gym_id()) and (select is_admin()) and (select has_app_permission('manage_staff')));
+drop policy if exists salary_advances_select on public.salary_advances;
+create policy salary_advances_select on public.salary_advances for select to authenticated
+  using (gym_id = (select current_gym_id()) and (select is_admin()) and (select has_app_permission('manage_staff')));
+drop policy if exists payslips_select on public.payslips;
+create policy payslips_select on public.payslips for select to authenticated
+  using (gym_id = (select current_gym_id()) and (
+    ((select is_admin()) and (select has_app_permission('manage_staff')))
+    or (status in ('finalised', 'paid') and staff_id = (select (current_staff_profile()).id))
+  ));
+drop policy if exists payslip_items_select on public.payslip_items;
+create policy payslip_items_select on public.payslip_items for select to authenticated
+  using (gym_id = (select current_gym_id()) and exists (select 1 from payslips p where p.id = payslip_id));
+
+revoke all on public.staff_salaries, public.salary_advances, public.payslips, public.payslip_items from public, anon, authenticated;
+grant select, insert, update, delete on public.staff_salaries, public.salary_advances, public.payslips, public.payslip_items to service_role;
+
+-- 11.7.2 Internal helpers (not callable by clients)
+create or replace function public.payroll_assert_manager_internal()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not (is_admin() and has_app_permission('manage_staff')) then
+    perform app_error('FORBIDDEN', 'Only the gym owner can manage salaries and payroll.');
+  end if;
+end;
+$$;
+
+create or replace function public.payroll_month_start_internal(p_month text)
+returns date
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+begin
+  if p_month is null or p_month !~ '^\d{4}-(0[1-9]|1[0-2])$' then
+    perform app_error('VALIDATION', 'Month must be in YYYY-MM format.');
+  end if;
+  return (p_month || '-01')::date;
+end;
+$$;
+
+-- Gross pay in paise, rounded half-up to the whole rupee.
+create or replace function public.payroll_gross_internal(p_pay_type text, p_amount_minor integer, p_working_days integer, p_payable numeric)
+returns integer
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+    when coalesce(p_payable, 0) <= 0 or coalesce(p_amount_minor, 0) <= 0 then 0
+    when p_pay_type = 'monthly' then
+      case when coalesce(p_working_days, 0) <= 0 then 0
+           else (floor(p_amount_minor::numeric * p_payable / p_working_days / 100 + 0.5) * 100)::integer end
+    else (floor(p_amount_minor::numeric * p_payable / 100 + 0.5) * 100)::integer
+  end;
+$$;
+
+-- Latest salary effective on or before p_on.
+create or replace function public.payroll_salary_for_internal(p_staff_id uuid, p_on date)
+returns staff_salaries
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select * from staff_salaries
+  where staff_id = p_staff_id and effective_from <= p_on
+  order by effective_from desc, created_at desc
+  limit 1;
+$$;
+
+-- Day-by-day attendance for one staff member and month, plus the counts payroll needs.
+create or replace function public.payroll_attendance_internal(p_staff_id uuid, p_month text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_staff staff_profiles;
+  v_start date := payroll_month_start_internal(p_month);
+  v_end date;
+  v_today date := business_today();
+  v_weekly integer;
+  v_result jsonb;
+begin
+  v_end := (v_start + interval '1 month - 1 day')::date;
+  select * into v_staff from staff_profiles where id = p_staff_id;
+  if v_staff.id is null then perform app_error('NOT_FOUND', 'Staff profile not found.'); end if;
+  v_weekly := (attendance_settings_for(v_staff.gym_id) ->> 'weekly_off_day')::integer;
+  with days as (
+    select d::date as day, extract(dow from d)::integer = v_weekly as is_off
+    from generate_series(v_start, v_end, interval '1 day') d
+  ),
+  per_day as (
+    select dd.day, dd.is_off,
+      array_agg(a.status) filter (where a.id is not null) as statuses,
+      coalesce(sum(a.worked_minutes), 0)::integer as minutes,
+      coalesce(sum(a.late_minutes), 0)::integer as late_minutes,
+      coalesce(bool_or(a.is_corrected), false) as corrected
+    from days dd
+    left join attendance_records a on a.staff_id = p_staff_id and a.attendance_date = dd.day
+    group by dd.day, dd.is_off
+  ),
+  classified as (
+    select *,
+      case
+        when day < v_staff.joining_date then 'not_joined'
+        when statuses is null then
+          case when is_off then 'weekly_off' when day < v_today then 'absent' else 'pending' end
+        when 'leave' = any (statuses) then 'leave'
+        when 'weekly_off' = any (statuses) then 'weekly_off'
+        when 'absent' = any (statuses) then 'absent'
+        when 'half_day' = any (statuses) then 'half_day'
+        when 'late' = any (statuses) then 'late'
+        else 'present'
+      end as day_status
+    from per_day
+  )
+  select jsonb_build_object(
+    'working_days', count(*) filter (where not is_off),
+    'full_days', count(*) filter (where day_status in ('present', 'late')),
+    'half_days', count(*) filter (where day_status = 'half_day'),
+    'leave_days', count(*) filter (where day_status = 'leave'),
+    'absent_days', count(*) filter (where day_status = 'absent'),
+    'comp_off_days', count(*) filter (where day_status = 'weekly_off' and not is_off),
+    'late_count', count(*) filter (where day_status = 'late'),
+    'weekly_offs', count(*) filter (where day_status = 'weekly_off' and is_off),
+    'pending_days', count(*) filter (where day_status = 'pending'),
+    'not_joined_days', count(*) filter (where day_status = 'not_joined'),
+    'recorded_minutes', coalesce(sum(minutes), 0),
+    'days', coalesce(jsonb_agg(jsonb_build_object(
+      'date', day, 'status', day_status, 'weekly_off', is_off, 'minutes', minutes,
+      'late_minutes', late_minutes, 'corrected', corrected) order by day), '[]'::jsonb)
+  ) into v_result
+  from classified;
+  return v_result;
+end;
+$$;
+
+-- Additions, deductions and net from the line items (one statement keeps the
+-- net = gross + additions - deductions check satisfied).
+create or replace function public.payslip_totals_internal(p_payslip_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update payslips p set
+    additions_minor = t.additions,
+    deductions_minor = t.deductions,
+    net_minor = p.gross_minor + t.additions - t.deductions,
+    updated_at = now()
+  from (
+    select coalesce(sum(amount_minor) filter (where kind in ('bonus', 'allowance')), 0)::integer as additions,
+           coalesce(sum(amount_minor) filter (where kind in ('deduction', 'penalty', 'advance_recovery')), 0)::integer as deductions
+    from payslip_items where payslip_id = p_payslip_id
+  ) t
+  where p.id = p_payslip_id;
+end;
+$$;
+
+-- Amount of an advance not yet recovered by finalised/paid payslips (0 once cancelled).
+create or replace function public.salary_advance_outstanding_internal(p_advance_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case when a.cancelled_at is not null then 0 else greatest(0, a.amount_minor - coalesce((
+    select sum(i.amount_minor) from payslip_items i join payslips p on p.id = i.payslip_id
+    where i.advance_id = a.id and p.status in ('finalised', 'paid')), 0))::integer end
+  from salary_advances a where a.id = p_advance_id;
+$$;
+
+-- Recovery of an advance still available to one payslip: outstanding minus
+-- what other drafts and this payslip's own lines already take.
+create or replace function public.salary_advance_available_internal(p_advance_id uuid, p_payslip_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select greatest(0, salary_advance_outstanding_internal(p_advance_id) - coalesce((
+    select sum(i.amount_minor) from payslip_items i join payslips p on p.id = i.payslip_id
+    where i.advance_id = p_advance_id and p.status = 'draft'), 0))::integer;
+$$;
+
+-- Recomputes a draft from the current salary and attendance, refreshes the
+-- suggested advance recoveries and the totals.
+create or replace function public.payslip_compute_internal(p_payslip_id uuid)
+returns payslips
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+  v_staff staff_profiles;
+  v_sal staff_salaries;
+  v_att jsonb;
+  v_end date;
+  v_full integer;
+  v_half integer;
+  v_leave integer;
+  v_absent integer;
+  v_comp integer;
+  v_present numeric;
+  v_short numeric;
+  v_paid_leave numeric;
+  v_computed numeric;
+  v_payable numeric;
+  v_gross integer;
+  v_room integer;
+  v_amount integer;
+  r record;
+begin
+  select * into v from payslips where id = p_payslip_id for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before recalculating.'); end if;
+  select * into v_staff from staff_profiles where id = v.staff_id;
+  v_end := (payroll_month_start_internal(v.month) + interval '1 month - 1 day')::date;
+  v_sal := payroll_salary_for_internal(v.staff_id, v_end);
+  if v_sal.id is null then
+    perform app_error('CONFLICT', 'Set a salary for ' || v_staff.full_name || ' before running payroll for ' || v.month || '.');
+  end if;
+  v_att := payroll_attendance_internal(v.staff_id, v.month);
+  v_full := (v_att ->> 'full_days')::integer;
+  v_half := (v_att ->> 'half_days')::integer;
+  v_leave := (v_att ->> 'leave_days')::integer;
+  v_absent := (v_att ->> 'absent_days')::integer;
+  v_comp := (v_att ->> 'comp_off_days')::integer;
+  v_present := v_full + v_half * 0.5;
+  v_short := v_leave + v_absent + v_half * 0.5;
+  v_paid_leave := least(v_sal.paid_leave_days::numeric, v_short);
+  v_computed := v_present + v_comp + v_paid_leave;
+  v_payable := coalesce(v.payable_days_override, v_computed);
+  v_gross := payroll_gross_internal(v_sal.pay_type, v_sal.amount_minor, (v_att ->> 'working_days')::integer, v_payable);
+
+  update payslips set
+    staff_name = v_staff.full_name, staff_code = v_staff.staff_code, designation = v_staff.designation,
+    salary_id = v_sal.id, pay_type = v_sal.pay_type, salary_amount_minor = v_sal.amount_minor,
+    paid_leave_allowance = v_sal.paid_leave_days,
+    working_days = (v_att ->> 'working_days')::integer, full_days = v_full, half_days = v_half,
+    leave_days = v_leave, absent_days = v_absent, comp_off_days = v_comp,
+    late_count = (v_att ->> 'late_count')::integer, weekly_offs = (v_att ->> 'weekly_offs')::integer,
+    pending_days = (v_att ->> 'pending_days')::integer, not_joined_days = (v_att ->> 'not_joined_days')::integer,
+    present_days = v_present, paid_leave_applied = v_paid_leave, computed_payable_days = v_computed,
+    payable_days = v_payable, gross_minor = v_gross,
+    net_minor = v_gross + additions_minor - deductions_minor,
+    attendance_days = v_att -> 'days', calculated_at = now(), updated_at = now()
+  where id = p_payslip_id;
+
+  -- Suggested advance recoveries: oldest first, never taking net below zero.
+  delete from payslip_items where payslip_id = p_payslip_id and is_suggested;
+  perform payslip_totals_internal(p_payslip_id);
+  select net_minor into v_room from payslips where id = p_payslip_id;
+  for r in
+    select a.id, a.advance_date from salary_advances a
+    where a.staff_id = v.staff_id and a.cancelled_at is null and a.advance_date <= v_end
+      and not (a.id = any (v.dismissed_advance_ids))
+    order by a.advance_date, a.created_at
+  loop
+    exit when v_room <= 0;
+    v_amount := least(salary_advance_available_internal(r.id, p_payslip_id), v_room);
+    if v_amount > 0 then
+      insert into payslip_items (gym_id, payslip_id, kind, label, amount_minor, advance_id, is_suggested)
+      values (v.gym_id, p_payslip_id, 'advance_recovery', 'Advance recovery (' || to_char(r.advance_date, 'DD Mon YYYY') || ')',
+        v_amount, r.id, true);
+      v_room := v_room - v_amount;
+    end if;
+  end loop;
+  perform payslip_totals_internal(p_payslip_id);
+  select * into v from payslips where id = p_payslip_id;
+  return v;
+end;
+$$;
+
+create or replace function public.payslip_json_internal(p_payslip_id uuid, p_detail boolean)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+  v_json jsonb;
+begin
+  select * into v from payslips where id = p_payslip_id;
+  if v.id is null then return null; end if;
+  v_json := to_jsonb(v) - 'dismissed_advance_ids' - 'attendance_days';
+  if p_detail then
+    v_json := v_json || jsonb_build_object(
+      'attendance_days', v.attendance_days,
+      'items', (select coalesce(jsonb_agg(to_jsonb(i) - 'gym_id' order by i.is_suggested desc, i.created_at, i.id), '[]'::jsonb)
+                from payslip_items i where i.payslip_id = v.id));
+  end if;
+  return v_json;
+end;
+$$;
+
+create or replace function public.salary_advance_json_internal(p_advance_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select to_jsonb(a) || jsonb_build_object(
+    'staff_name', s.full_name, 'staff_code', s.staff_code,
+    'recovered_minor', case when a.cancelled_at is null then a.amount_minor - salary_advance_outstanding_internal(a.id) else coalesce((
+      select sum(i.amount_minor) from payslip_items i join payslips p on p.id = i.payslip_id
+      where i.advance_id = a.id and p.status in ('finalised', 'paid')), 0) end,
+    'pending_minor', coalesce((select sum(i.amount_minor) from payslip_items i join payslips p on p.id = i.payslip_id
+      where i.advance_id = a.id and p.status = 'draft'), 0),
+    'outstanding_minor', salary_advance_outstanding_internal(a.id),
+    'status', case when a.cancelled_at is not null then 'cancelled'
+                   when salary_advance_outstanding_internal(a.id) = 0 then 'recovered' else 'open' end)
+  from salary_advances a join staff_profiles s on s.id = a.staff_id
+  where a.id = p_advance_id;
+$$;
+
+-- 11.7.3 Salary setup
+create or replace function public.staff_salary_list(p_staff_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_staff staff_profiles;
+  v_current staff_salaries;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v_staff from staff_profiles where id = p_staff_id and gym_id = current_gym_id();
+  if v_staff.id is null then perform app_error('NOT_FOUND', 'Staff profile not found.'); end if;
+  v_current := payroll_salary_for_internal(p_staff_id, business_today());
+  if v_current.id is null then
+    -- Only future-dated salaries so far: show the earliest as "current".
+    select * into v_current from staff_salaries where staff_id = p_staff_id order by effective_from limit 1;
+  end if;
+  return jsonb_build_object(
+    'staff_id', v_staff.id,
+    'current', case when v_current.id is null then null else to_jsonb(v_current) end,
+    'history', (select coalesce(jsonb_agg(to_jsonb(s) order by s.effective_from desc, s.created_at desc), '[]'::jsonb)
+                from staff_salaries s where s.staff_id = p_staff_id)
+  );
+end;
+$$;
+
+create or replace function public.staff_salary_save(p_staff_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v_staff staff_profiles;
+  v_before staff_salaries;
+  v_row staff_salaries;
+  v_pay_type text := coalesce(v_payload ->> 'pay_type', '');
+  v_amount bigint;
+  v_from date;
+  v_leave integer;
+  v_mode text := coalesce(nullif(v_payload ->> 'payment_mode', ''), 'cash');
+  v_notes text := nullif(trim(coalesce(v_payload ->> 'notes', '')), '');
+  r record;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v_staff from staff_profiles where id = p_staff_id and gym_id = current_gym_id();
+  if v_staff.id is null then perform app_error('NOT_FOUND', 'Staff profile not found.'); end if;
+  if v_pay_type not in ('monthly', 'per_day') then perform app_error('VALIDATION', 'Choose monthly salary or per-day pay.'); end if;
+  begin
+    v_amount := (v_payload ->> 'amount_minor')::bigint;
+    v_from := coalesce(nullif(v_payload ->> 'effective_from', '')::date, business_today());
+    v_leave := coalesce(nullif(v_payload ->> 'paid_leave_days', '')::integer, 0);
+  exception when others then
+    perform app_error('VALIDATION', 'Salary details contain an invalid value.');
+  end;
+  if v_amount is null or v_amount <= 0 or v_amount > 100000000 then
+    perform app_error('VALIDATION', 'Enter a salary between ₹1 and ₹10,00,000.');
+  end if;
+  if v_leave < 0 or v_leave > 31 then perform app_error('VALIDATION', 'Paid leave must be between 0 and 31 days a month.'); end if;
+  if v_mode not in ('cash', 'upi', 'bank_transfer') then perform app_error('VALIDATION', 'Payment mode must be cash, UPI or bank transfer.'); end if;
+  if v_notes is not null and length(v_notes) > 500 then perform app_error('VALIDATION', 'Notes can be at most 500 characters.'); end if;
+
+  select * into v_before from staff_salaries where staff_id = p_staff_id and effective_from = v_from;
+  insert into staff_salaries (gym_id, staff_id, pay_type, amount_minor, effective_from, paid_leave_days, payment_mode, notes, created_by, updated_by)
+  values (v_staff.gym_id, p_staff_id, v_pay_type, v_amount, v_from, v_leave, v_mode, v_notes, auth.uid(), auth.uid())
+  on conflict (staff_id, effective_from) do update set
+    pay_type = excluded.pay_type, amount_minor = excluded.amount_minor, paid_leave_days = excluded.paid_leave_days,
+    payment_mode = excluded.payment_mode, notes = excluded.notes, updated_by = auth.uid(), updated_at = now()
+  returning * into v_row;
+  perform write_audit('payroll.salary_saved', 'staff_profile', p_staff_id, null, jsonb_build_object(
+    'staff_code', v_staff.staff_code,
+    'before', case when v_before.id is null then null else to_jsonb(v_before) end,
+    'after', to_jsonb(v_row)));
+  -- Drafts the new salary applies to follow it.
+  for r in select id from payslips where staff_id = p_staff_id and status = 'draft'
+             and (payroll_month_start_internal(month) + interval '1 month - 1 day')::date >= v_from loop
+    perform payslip_compute_internal(r.id);
+  end loop;
+  return to_jsonb(v_row);
+end;
+$$;
+
+-- 11.7.4 Salary advances
+create or replace function public.salary_advance_list(p_staff_id uuid default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform payroll_assert_manager_internal();
+  return (select coalesce(jsonb_agg(salary_advance_json_internal(a.id) order by a.advance_date desc, a.created_at desc), '[]'::jsonb)
+          from salary_advances a
+          where a.gym_id = current_gym_id() and (p_staff_id is null or a.staff_id = p_staff_id));
+end;
+$$;
+
+create or replace function public.salary_advance_create(p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v_staff staff_profiles;
+  v_row salary_advances;
+  v_amount bigint;
+  v_date date;
+  v_mode text := coalesce(nullif(v_payload ->> 'payment_mode', ''), 'cash');
+  v_note text := nullif(trim(coalesce(v_payload ->> 'note', '')), '');
+  r record;
+begin
+  perform payroll_assert_manager_internal();
+  begin
+    select * into v_staff from staff_profiles where id = (v_payload ->> 'staff_id')::uuid and gym_id = current_gym_id();
+    v_amount := (v_payload ->> 'amount_minor')::bigint;
+    v_date := coalesce(nullif(v_payload ->> 'advance_date', '')::date, business_today());
+  exception when others then
+    perform app_error('VALIDATION', 'Advance details contain an invalid value.');
+  end;
+  if v_staff.id is null then perform app_error('NOT_FOUND', 'Staff profile not found.'); end if;
+  if v_amount is null or v_amount <= 0 or v_amount > 100000000 then perform app_error('VALIDATION', 'Enter an advance between ₹1 and ₹10,00,000.'); end if;
+  if v_date > business_today() then perform app_error('VALIDATION', 'The advance date cannot be in the future.'); end if;
+  if v_mode not in ('cash', 'upi', 'bank_transfer') then perform app_error('VALIDATION', 'Payment mode must be cash, UPI or bank transfer.'); end if;
+  if v_note is not null and length(v_note) > 500 then perform app_error('VALIDATION', 'The note can be at most 500 characters.'); end if;
+  insert into salary_advances (gym_id, staff_id, advance_date, amount_minor, payment_mode, note, created_by)
+  values (v_staff.gym_id, v_staff.id, v_date, v_amount, v_mode, v_note, auth.uid())
+  returning * into v_row;
+  perform write_audit('payroll.advance_recorded', 'salary_advance', v_row.id, null, jsonb_build_object(
+    'staff_id', v_staff.id, 'staff_code', v_staff.staff_code, 'amount_minor', v_amount, 'advance_date', v_date, 'payment_mode', v_mode));
+  -- Open drafts from this month on suggest the recovery.
+  for r in select id from payslips where staff_id = v_staff.id and status = 'draft'
+             and (payroll_month_start_internal(month) + interval '1 month - 1 day')::date >= v_date
+           order by month loop
+    perform payslip_compute_internal(r.id);
+  end loop;
+  return salary_advance_json_internal(v_row.id);
+end;
+$$;
+
+create or replace function public.salary_advance_cancel(p_advance_id uuid, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_row salary_advances;
+  v_drafts uuid[];
+  v_id uuid;
+begin
+  perform payroll_assert_manager_internal();
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'Give a reason of at least 5 characters.'); end if;
+  select * into v_row from salary_advances where id = p_advance_id and gym_id = current_gym_id() for update;
+  if v_row.id is null then perform app_error('NOT_FOUND', 'Advance not found.'); end if;
+  if v_row.cancelled_at is not null then perform app_error('CONFLICT', 'This advance is already cancelled.'); end if;
+  if exists (select 1 from payslip_items i join payslips p on p.id = i.payslip_id
+             where i.advance_id = p_advance_id and p.status in ('finalised', 'paid')) then
+    perform app_error('CONFLICT', 'Part of this advance was already recovered in a finalised payslip.');
+  end if;
+  select array_agg(distinct i.payslip_id) into v_drafts from payslip_items i where i.advance_id = p_advance_id;
+  delete from payslip_items where advance_id = p_advance_id;
+  update salary_advances set cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = trim(p_reason)
+  where id = p_advance_id;
+  foreach v_id in array coalesce(v_drafts, '{}') loop
+    perform payslip_totals_internal(v_id);
+  end loop;
+  perform write_audit('payroll.advance_cancelled', 'salary_advance', p_advance_id, trim(p_reason),
+    jsonb_build_object('staff_id', v_row.staff_id, 'amount_minor', v_row.amount_minor));
+  return salary_advance_json_internal(p_advance_id);
+end;
+$$;
+
+-- 11.7.5 Monthly payroll
+create or replace function public.payroll_month(p_month text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_start date := payroll_month_start_internal(p_month);
+  v_end date;
+  v_gym uuid := current_gym_id();
+  v_weekly integer;
+  v_rows jsonb;
+begin
+  perform payroll_assert_manager_internal();
+  v_end := (v_start + interval '1 month - 1 day')::date;
+  v_weekly := (attendance_settings_for(v_gym) ->> 'weekly_off_day')::integer;
+  select coalesce(jsonb_agg(x.row_json order by x.staff_name, x.staff_code), '[]'::jsonb) into v_rows
+  from (
+    select s.full_name as staff_name, s.staff_code, jsonb_build_object(
+      'staff_id', s.id, 'staff_name', s.full_name, 'staff_code', s.staff_code, 'designation', s.designation,
+      'employment_status', s.employment_status, 'joining_date', s.joining_date,
+      'salary', (select to_jsonb(sal) from payroll_salary_for_internal(s.id, v_end) sal where sal.id is not null),
+      'payslip', (select payslip_json_internal(p.id, false) from payslips p where p.staff_id = s.id and p.month = p_month)
+    ) as row_json
+    from staff_profiles s
+    where s.gym_id = v_gym and s.joining_date <= v_end
+      and (s.employment_status <> 'deactivated'
+           or exists (select 1 from payslips p where p.staff_id = s.id and p.month = p_month)
+           or exists (select 1 from attendance_records a where a.staff_id = s.id and a.attendance_date between v_start and v_end))
+  ) x;
+  return jsonb_build_object(
+    'month', p_month, 'period_start', v_start, 'period_end', v_end,
+    'working_days', (select count(*) from generate_series(v_start, v_end, interval '1 day') d where extract(dow from d)::integer <> v_weekly),
+    'weekly_off_day', v_weekly,
+    'month_complete', v_end < business_today(),
+    'rows', v_rows,
+    'totals', (select jsonb_build_object(
+        'payslips', count(*),
+        'draft', count(*) filter (where status = 'draft'),
+        'finalised', count(*) filter (where status = 'finalised'),
+        'paid', count(*) filter (where status = 'paid'),
+        'gross_minor', coalesce(sum(gross_minor), 0),
+        'additions_minor', coalesce(sum(additions_minor), 0),
+        'deductions_minor', coalesce(sum(deductions_minor), 0),
+        'net_minor', coalesce(sum(net_minor), 0),
+        'paid_minor', coalesce(sum(net_minor) filter (where status = 'paid'), 0))
+      from payslips where gym_id = v_gym and month = p_month)
+  );
+end;
+$$;
+
+-- Creates a draft for every eligible staff member without one (salary set,
+-- joined by month end, active or with attendance that month) and
+-- recalculates existing drafts. Finalised/paid payslips are not touched.
+create or replace function public.payroll_generate(p_month text, p_staff_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_start date := payroll_month_start_internal(p_month);
+  v_end date;
+  v_gym uuid := current_gym_id();
+  v_created integer := 0;
+  v_recalculated integer := 0;
+  v_no_salary jsonb := '[]'::jsonb;
+  v_id uuid;
+  v_sal staff_salaries;
+  s record;
+begin
+  perform payroll_assert_manager_internal();
+  v_end := (v_start + interval '1 month - 1 day')::date;
+  if v_start > business_today() then perform app_error('VALIDATION', 'Payroll cannot be run for a future month.'); end if;
+  if p_staff_id is not null and not exists (select 1 from staff_profiles where id = p_staff_id and gym_id = v_gym) then
+    perform app_error('NOT_FOUND', 'Staff profile not found.');
+  end if;
+  for s in
+    select sp.* from staff_profiles sp
+    where sp.gym_id = v_gym and sp.joining_date <= v_end and (p_staff_id is null or sp.id = p_staff_id)
+      and (sp.employment_status <> 'deactivated'
+           or exists (select 1 from attendance_records a where a.staff_id = sp.id and a.attendance_date between v_start and v_end)
+           or exists (select 1 from payslips p where p.staff_id = sp.id and p.month = p_month))
+    order by sp.full_name
+  loop
+    select id into v_id from payslips where staff_id = s.id and month = p_month;
+    if v_id is null then
+      v_sal := payroll_salary_for_internal(s.id, v_end);
+      if v_sal.id is null then
+        v_no_salary := v_no_salary || jsonb_build_object('staff_id', s.id, 'staff_name', s.full_name);
+        continue;
+      end if;
+      insert into payslips (gym_id, staff_id, month, staff_name, staff_code, designation, salary_id, pay_type, salary_amount_minor, created_by)
+      values (s.gym_id, s.id, p_month, s.full_name, s.staff_code, s.designation, v_sal.id, v_sal.pay_type, v_sal.amount_minor, auth.uid())
+      on conflict (staff_id, month) do nothing
+      returning id into v_id;
+      if v_id is null then continue; end if;  -- created concurrently
+      perform payslip_compute_internal(v_id);
+      v_created := v_created + 1;
+    elsif (select status from payslips where id = v_id) = 'draft' then
+      perform payslip_compute_internal(v_id);
+      v_recalculated := v_recalculated + 1;
+    end if;
+  end loop;
+  perform write_audit('payroll.generated', 'gym', v_gym, null, jsonb_build_object(
+    'month', p_month, 'staff_id', p_staff_id, 'created', v_created, 'recalculated', v_recalculated,
+    'skipped_no_salary', jsonb_array_length(v_no_salary)));
+  return jsonb_build_object('created', v_created, 'recalculated', v_recalculated, 'skipped_no_salary', v_no_salary,
+    'payroll', payroll_month(p_month));
+end;
+$$;
+
+-- 11.7.6 Payslips
+create or replace function public.payslip_get(p_payslip_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+  v_staff staff_profiles;
+  v_json jsonb;
+begin
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id();
+  if is_admin() and has_app_permission('manage_staff') then
+    if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+    v_json := payslip_json_internal(v.id, true);
+    return v_json || jsonb_build_object(
+      'advances', (select coalesce(jsonb_agg(salary_advance_json_internal(a.id) order by a.advance_date), '[]'::jsonb)
+                   from salary_advances a where a.staff_id = v.staff_id and a.cancelled_at is null
+                     and salary_advance_outstanding_internal(a.id) > 0),
+      'can_reopen', has_app_permission('manage_roles'));
+  end if;
+  if is_staff() then
+    select * into v_staff from current_staff_profile();
+    -- Another person's payslip, or one not yet finalised, does not exist for this caller.
+    if v.id is null or v_staff.id is null or v.staff_id <> v_staff.id or v.status not in ('finalised', 'paid') then
+      perform app_error('NOT_FOUND', 'Payslip not found.');
+    end if;
+    return payslip_json_internal(v.id, true) - 'override_reason' - 'created_by' - 'finalised_by' - 'paid_by'
+      || jsonb_build_object('advances', '[]'::jsonb, 'can_reopen', false);
+  end if;
+  perform app_error('FORBIDDEN', 'Only the gym owner can view payroll.');
+  return null;
+end;
+$$;
+
+create or replace function public.payslip_my_list()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_staff staff_profiles;
+begin
+  if not is_staff() then perform app_error('FORBIDDEN', 'Only staff can view their payslips.'); end if;
+  select * into v_staff from current_staff_profile();
+  if v_staff.id is null then perform app_error('FORBIDDEN', 'No active staff profile is linked to this account.'); end if;
+  return (select coalesce(jsonb_agg(payslip_json_internal(p.id, false) - 'override_reason' - 'created_by' - 'finalised_by' - 'paid_by'
+                                    order by p.month desc), '[]'::jsonb)
+          from payslips p where p.staff_id = v_staff.id and p.status in ('finalised', 'paid'));
+end;
+$$;
+
+create or replace function public.payslip_recalculate(p_payslip_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id();
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  v := payslip_compute_internal(p_payslip_id);
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+create or replace function public.payslip_item_add(p_payslip_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v payslips;
+  v_kind text := coalesce(v_payload ->> 'kind', '');
+  v_label text := nullif(trim(coalesce(v_payload ->> 'label', '')), '');
+  v_note text := nullif(trim(coalesce(v_payload ->> 'note', '')), '');
+  v_amount bigint;
+  v_advance salary_advances;
+  v_item payslip_items;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before changing its lines.'); end if;
+  if v_kind not in ('bonus', 'allowance', 'deduction', 'penalty', 'advance_recovery') then
+    perform app_error('VALIDATION', 'Choose bonus, allowance, deduction, penalty or advance recovery.');
+  end if;
+  begin
+    v_amount := (v_payload ->> 'amount_minor')::bigint;
+  exception when others then
+    v_amount := null;
+  end;
+  if v_amount is null or v_amount <= 0 or v_amount > 100000000 then perform app_error('VALIDATION', 'Enter an amount between ₹0.01 and ₹10,00,000.'); end if;
+  if v_label is not null and length(v_label) > 120 then perform app_error('VALIDATION', 'The description can be at most 120 characters.'); end if;
+  if v_note is not null and length(v_note) > 500 then perform app_error('VALIDATION', 'The note can be at most 500 characters.'); end if;
+  if v_kind = 'advance_recovery' then
+    begin
+      select * into v_advance from salary_advances where id = (v_payload ->> 'advance_id')::uuid and staff_id = v.staff_id for update;
+    exception when others then
+      v_advance := null;
+    end;
+    if v_advance.id is null or v_advance.cancelled_at is not null then
+      perform app_error('VALIDATION', 'Choose an open advance of this staff member.');
+    end if;
+    if v_amount > salary_advance_available_internal(v_advance.id, p_payslip_id) then
+      perform app_error('VALIDATION', 'The recovery is more than the advance still outstanding.');
+    end if;
+    v_label := coalesce(v_label, 'Advance recovery (' || to_char(v_advance.advance_date, 'DD Mon YYYY') || ')');
+  end if;
+  v_label := coalesce(v_label, initcap(replace(v_kind, '_', ' ')));
+  insert into payslip_items (gym_id, payslip_id, kind, label, amount_minor, advance_id, is_suggested, note, created_by)
+  values (v.gym_id, p_payslip_id, v_kind, v_label, v_amount, v_advance.id, false, v_note, auth.uid())
+  returning * into v_item;
+  perform payslip_totals_internal(p_payslip_id);
+  perform write_audit('payroll.item_added', 'payslip', p_payslip_id, v_note, jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'kind', v_kind, 'label', v_label, 'amount_minor', v_amount, 'advance_id', v_advance.id));
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+create or replace function public.payslip_item_remove(p_item_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_item payslip_items;
+  v payslips;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v_item from payslip_items where id = p_item_id and gym_id = current_gym_id();
+  if v_item.id is null then perform app_error('NOT_FOUND', 'Payslip line not found.'); end if;
+  select * into v from payslips where id = v_item.payslip_id for update;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before changing its lines.'); end if;
+  delete from payslip_items where id = p_item_id;
+  if v_item.is_suggested and v_item.advance_id is not null then
+    update payslips set dismissed_advance_ids = array_append(dismissed_advance_ids, v_item.advance_id) where id = v.id;
+  end if;
+  perform payslip_totals_internal(v.id);
+  perform write_audit('payroll.item_removed', 'payslip', v.id, null, jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'kind', v_item.kind, 'label', v_item.label, 'amount_minor', v_item.amount_minor));
+  return payslip_get(v.id);
+end;
+$$;
+
+-- p_days null clears the override.
+create or replace function public.payslip_set_override(p_payslip_id uuid, p_days numeric, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'This payslip is finalised. Re-open it before changing it.'); end if;
+  if p_days is not null then
+    if p_days < 0 or p_days > 31 or p_days * 2 <> trunc(p_days * 2) then
+      perform app_error('VALIDATION', 'Payable days must be between 0 and 31, in steps of half a day.');
+    end if;
+    if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'Give a reason of at least 5 characters for the override.'); end if;
+  end if;
+  update payslips set payable_days_override = p_days,
+    override_reason = case when p_days is null then null else trim(p_reason) end
+  where id = p_payslip_id;
+  perform payslip_compute_internal(p_payslip_id);
+  perform write_audit('payroll.override_set', 'payslip', p_payslip_id, nullif(trim(coalesce(p_reason, '')), ''), jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'computed_payable_days', v.computed_payable_days,
+    'before', v.payable_days_override, 'after', p_days));
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+create or replace function public.payslip_finalise(p_payslip_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+  r record;
+begin
+  perform payroll_assert_manager_internal();
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'This payslip is already finalised.'); end if;
+  if v.calculated_at is null then perform app_error('CONFLICT', 'Recalculate this payslip before finalising it.'); end if;
+  if v.net_minor < 0 then perform app_error('VALIDATION', 'Net pay is below zero. Reduce the deductions before finalising.'); end if;
+  -- Advance recoveries may not exceed what is still outstanding.
+  for r in
+    select i.advance_id, sum(i.amount_minor)::integer as amount
+    from payslip_items i where i.payslip_id = p_payslip_id and i.advance_id is not null
+    group by i.advance_id
+  loop
+    perform 1 from salary_advances where id = r.advance_id for update;
+    if r.amount > salary_advance_outstanding_internal(r.advance_id) then
+      perform app_error('CONFLICT', 'An advance recovery is more than the advance still outstanding. Remove or reduce it.');
+    end if;
+  end loop;
+  update payslips set status = 'finalised', finalised_at = now(), finalised_by = auth.uid(), updated_at = now()
+  where id = p_payslip_id;
+  perform write_audit('payroll.payslip_finalised', 'payslip', p_payslip_id, null, jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'staff_code', v.staff_code, 'payable_days', v.payable_days,
+    'gross_minor', v.gross_minor, 'additions_minor', v.additions_minor, 'deductions_minor', v.deductions_minor, 'net_minor', v.net_minor));
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+-- Owner only (admin with manage_roles), finalised and not paid, reason required.
+create or replace function public.payslip_unfinalise(p_payslip_id uuid, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+begin
+  perform payroll_assert_manager_internal();
+  if not has_app_permission('manage_roles') then
+    perform app_error('FORBIDDEN', 'Only the gym owner can re-open a finalised payslip.');
+  end if;
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'Give a reason of at least 5 characters for re-opening.'); end if;
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status = 'paid' then perform app_error('CONFLICT', 'A paid payslip cannot be re-opened.'); end if;
+  if v.status <> 'finalised' then perform app_error('CONFLICT', 'Only a finalised payslip can be re-opened.'); end if;
+  update payslips set status = 'draft', finalised_at = null, finalised_by = null, updated_at = now()
+  where id = p_payslip_id;
+  perform write_audit('payroll.payslip_unfinalised', 'payslip', p_payslip_id, trim(p_reason), jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'staff_code', v.staff_code, 'net_minor', v.net_minor,
+    'finalised_at', v.finalised_at, 'finalised_by', v.finalised_by));
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+create or replace function public.payslip_mark_paid(p_payslip_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v payslips;
+  v_paid_on date;
+  v_mode text;
+  v_reference text := nullif(trim(coalesce(v_payload ->> 'reference', '')), '');
+  v_note text := nullif(trim(coalesce(v_payload ->> 'note', '')), '');
+begin
+  perform payroll_assert_manager_internal();
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status = 'paid' then perform app_error('CONFLICT', 'This payslip is already marked as paid.'); end if;
+  if v.status <> 'finalised' then perform app_error('CONFLICT', 'Finalise the payslip before marking it paid.'); end if;
+  begin
+    v_paid_on := coalesce(nullif(v_payload ->> 'paid_on', '')::date, business_today());
+  exception when others then
+    perform app_error('VALIDATION', 'Enter a valid payment date.');
+  end;
+  if v_paid_on > business_today() then perform app_error('VALIDATION', 'The payment date cannot be in the future.'); end if;
+  if v_paid_on < payroll_month_start_internal(v.month) then perform app_error('VALIDATION', 'The payment date cannot be before the payroll month.'); end if;
+  v_mode := coalesce(nullif(v_payload ->> 'payment_mode', ''),
+    (select payment_mode from staff_salaries where id = v.salary_id), 'cash');
+  if v_mode not in ('cash', 'upi', 'bank_transfer') then perform app_error('VALIDATION', 'Payment mode must be cash, UPI or bank transfer.'); end if;
+  if v_reference is not null and length(v_reference) > 120 then perform app_error('VALIDATION', 'The reference can be at most 120 characters.'); end if;
+  if v_note is not null and length(v_note) > 500 then perform app_error('VALIDATION', 'The note can be at most 500 characters.'); end if;
+  update payslips set status = 'paid', paid_on = v_paid_on, payment_mode = v_mode, payment_reference = v_reference,
+    payment_note = v_note, paid_by = auth.uid(), paid_at = now(), updated_at = now()
+  where id = p_payslip_id;
+  perform write_audit('payroll.payslip_paid', 'payslip', p_payslip_id, null, jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'staff_code', v.staff_code, 'net_minor', v.net_minor,
+    'paid_on', v_paid_on, 'payment_mode', v_mode, 'reference', v_reference));
+  return payslip_get(p_payslip_id);
+end;
+$$;
+
+create or replace function public.payslip_discard(p_payslip_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v payslips;
+begin
+  perform payroll_assert_manager_internal();
+  if length(trim(coalesce(p_reason, ''))) < 5 then perform app_error('VALIDATION', 'Give a reason of at least 5 characters.'); end if;
+  select * into v from payslips where id = p_payslip_id and gym_id = current_gym_id() for update;
+  if v.id is null then perform app_error('NOT_FOUND', 'Payslip not found.'); end if;
+  if v.status <> 'draft' then perform app_error('CONFLICT', 'Only a draft payslip can be discarded.'); end if;
+  delete from payslips where id = p_payslip_id;
+  perform write_audit('payroll.payslip_discarded', 'payslip', p_payslip_id, trim(p_reason), jsonb_build_object(
+    'month', v.month, 'staff_id', v.staff_id, 'staff_code', v.staff_code, 'net_minor', v.net_minor));
+end;
+$$;
+
+-- 11.7.7 Privileges: internal helpers and trigger functions are server-only;
+-- the RPCs are for signed-in users (each checks role and gym itself).
+revoke all on function public.payslip_items_guard() from public, anon, authenticated;
+revoke all on function public.payslips_guard() from public, anon, authenticated;
+revoke all on function public.payroll_assert_manager_internal() from public, anon, authenticated;
+revoke all on function public.payroll_month_start_internal(text) from public, anon, authenticated;
+revoke all on function public.payroll_gross_internal(text, integer, integer, numeric) from public, anon, authenticated;
+revoke all on function public.payroll_salary_for_internal(uuid, date) from public, anon, authenticated;
+revoke all on function public.payroll_attendance_internal(uuid, text) from public, anon, authenticated;
+revoke all on function public.payslip_totals_internal(uuid) from public, anon, authenticated;
+revoke all on function public.salary_advance_outstanding_internal(uuid) from public, anon, authenticated;
+revoke all on function public.salary_advance_available_internal(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.payslip_compute_internal(uuid) from public, anon, authenticated;
+revoke all on function public.payslip_json_internal(uuid, boolean) from public, anon, authenticated;
+revoke all on function public.salary_advance_json_internal(uuid) from public, anon, authenticated;
+
+revoke all on function public.staff_salary_list(uuid) from public, anon;
+revoke all on function public.staff_salary_save(uuid, jsonb) from public, anon;
+revoke all on function public.salary_advance_list(uuid) from public, anon;
+revoke all on function public.salary_advance_create(jsonb) from public, anon;
+revoke all on function public.salary_advance_cancel(uuid, text) from public, anon;
+revoke all on function public.payroll_month(text) from public, anon;
+revoke all on function public.payroll_generate(text, uuid) from public, anon;
+revoke all on function public.payslip_get(uuid) from public, anon;
+revoke all on function public.payslip_my_list() from public, anon;
+revoke all on function public.payslip_recalculate(uuid) from public, anon;
+revoke all on function public.payslip_item_add(uuid, jsonb) from public, anon;
+revoke all on function public.payslip_item_remove(uuid) from public, anon;
+revoke all on function public.payslip_set_override(uuid, numeric, text) from public, anon;
+revoke all on function public.payslip_finalise(uuid) from public, anon;
+revoke all on function public.payslip_unfinalise(uuid, text) from public, anon;
+revoke all on function public.payslip_mark_paid(uuid, jsonb) from public, anon;
+revoke all on function public.payslip_discard(uuid, text) from public, anon;
+
+grant execute on function public.staff_salary_list(uuid) to authenticated;
+grant execute on function public.staff_salary_save(uuid, jsonb) to authenticated;
+grant execute on function public.salary_advance_list(uuid) to authenticated;
+grant execute on function public.salary_advance_create(jsonb) to authenticated;
+grant execute on function public.salary_advance_cancel(uuid, text) to authenticated;
+grant execute on function public.payroll_month(text) to authenticated;
+grant execute on function public.payroll_generate(text, uuid) to authenticated;
+grant execute on function public.payslip_get(uuid) to authenticated;
+grant execute on function public.payslip_my_list() to authenticated;
+grant execute on function public.payslip_recalculate(uuid) to authenticated;
+grant execute on function public.payslip_item_add(uuid, jsonb) to authenticated;
+grant execute on function public.payslip_item_remove(uuid) to authenticated;
+grant execute on function public.payslip_set_override(uuid, numeric, text) to authenticated;
+grant execute on function public.payslip_finalise(uuid) to authenticated;
+grant execute on function public.payslip_unfinalise(uuid, text) to authenticated;
+grant execute on function public.payslip_mark_paid(uuid, jsonb) to authenticated;
+grant execute on function public.payslip_discard(uuid, text) to authenticated;
+-- end 11.7

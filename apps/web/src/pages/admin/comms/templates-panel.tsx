@@ -8,6 +8,8 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/dates';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { whatsappModeOf } from '@/lib/whatsapp';
+import { gymQueryKey } from '../settings/gym-settings';
 import {
   Button,
   Card,
@@ -36,7 +38,9 @@ import { integrationsQueryKey, useIntegrations } from './integration-status';
 
 export const templatesQueryKey = ['notification-templates'] as const;
 
-const templateSchema = z
+/** Cloud API sends need the provider template name; the own-WhatsApp queue (own_click) does not. */
+function templateSchemaFor(needsProviderName: boolean) {
+  return z
   .object({
     channel: z.enum(['whatsapp', 'email']),
     name: z.string().trim().min(3, 'Give the template a name').max(80, 'Keep the name under 80 characters'),
@@ -50,16 +54,27 @@ const templateSchema = z
     const blocked = healthTokens(v.body);
     if (blocked.length) ctx.addIssue({ code: 'custom', path: ['body'], message: `Remove health-related tokens: ${blocked.join(', ')}. Health information must never be sent in messages.` });
     else if (healthWordsInText(v.body)) ctx.addIssue({ code: 'custom', path: ['body'], message: 'This text mentions health or medical details. Reminders must not include health information.' });
-    if (v.channel === 'whatsapp' && v.is_active && !v.provider_template_name) ctx.addIssue({ code: 'custom', path: ['provider_template_name'], message: 'Enter the provider template name before activating' });
+    if (needsProviderName && v.channel === 'whatsapp' && v.is_active && !v.provider_template_name) ctx.addIssue({ code: 'custom', path: ['provider_template_name'], message: 'Enter the provider template name before activating' });
     if (v.channel === 'email' && !v.subject) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Email needs a subject' });
   });
+}
 
-type TemplateForm = z.infer<typeof templateSchema>;
+type TemplateForm = z.infer<ReturnType<typeof templateSchemaFor>>;
+
+/**
+ * True when WhatsApp goes out from the gym's own WhatsApp (own_click, the default): templates are just
+ * the message text, no Meta approval exists. Unknown mode (settings not loaded) is treated as own_click.
+ */
+function useOwnClickMode(): boolean {
+  const gym = useQuery({ queryKey: gymQueryKey, queryFn: () => api.settings.gym(), staleTime: 60_000 });
+  return whatsappModeOf(gym.data?.settings) === 'own_click';
+}
 
 export function TemplatesPanel() {
   const q = useQuery({ queryKey: templatesQueryKey, queryFn: () => api.notifications.templates() });
   const [editing, setEditing] = useState<NotificationTemplate | null>(null);
   const [previewing, setPreviewing] = useState<NotificationTemplate | null>(null);
+  const ownClick = useOwnClickMode();
 
   function startNew(info: TemplateKeyInfo, channel: NotificationChannel) {
     setEditing({
@@ -74,7 +89,10 @@ export function TemplatesPanel() {
   return (
     <div className="space-y-4">
       <Notice tone="info" title="Template rules">
-        WhatsApp messages outside a conversation must use a template approved by the provider. Final wording must be approved by the gym. Messages never include health declarations, medical details, payment credentials or staff notes. Supported tokens:{' '}
+        {ownClick
+          ? 'WhatsApp is sent from the gym’s own WhatsApp (one tap per message), so WhatsApp templates need no provider approval: switch on the ones you want and they are used for the WhatsApp queue. '
+          : 'WhatsApp messages outside a conversation must use a template approved by the provider. '}
+        Final wording must be approved by the gym. Messages never include health declarations, medical details, payment credentials or staff notes. Supported tokens:{' '}
         <span className="tabular">{SUPPORTED_TOKENS.map((t) => `{{${t}}}`).join(' ')}</span>
       </Notice>
       <QueryState query={q} loading={<LoadingState variant="cards" label="Loading templates" />}>
@@ -96,7 +114,7 @@ export function TemplatesPanel() {
                   {(['whatsapp', 'email'] as const).map((channel) => {
                     const t = templates.find((x) => x.template_key === info.category && x.channel === channel);
                     return t ? (
-                      <TemplateRow key={channel} template={t} onEdit={() => setEditing(t)} onPreview={() => setPreviewing(t)} />
+                      <TemplateRow key={channel} template={t} ownClick={ownClick} onEdit={() => setEditing(t)} onPreview={() => setPreviewing(t)} />
                     ) : (
                       <div key={channel} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line p-3 text-sm">
                         <span className="flex items-center gap-2 text-muted">{channel === 'whatsapp' ? <MessageCircle aria-hidden className="size-4" /> : <Mail aria-hidden className="size-4" />}No {channel === 'whatsapp' ? 'WhatsApp' : 'email'} template</span>
@@ -111,7 +129,7 @@ export function TemplatesPanel() {
           </div>
         )}
       </QueryState>
-      <TemplateDialog template={editing} onClose={() => setEditing(null)} />
+      <TemplateDialog template={editing} ownClick={ownClick} onClose={() => setEditing(null)} />
       <Dialog open={Boolean(previewing)} onOpenChange={(open) => { if (!open) setPreviewing(null); }} title="Message preview" description="Filled with sample values. No member or health data is used.">
         {previewing && <PreviewBox channel={previewing.channel} subject={previewing.subject} body={previewing.body} />}
       </Dialog>
@@ -119,7 +137,7 @@ export function TemplatesPanel() {
   );
 }
 
-function TemplateRow({ template, onEdit, onPreview }: { template: NotificationTemplate; onEdit: () => void; onPreview: () => void }) {
+function TemplateRow({ template, ownClick, onEdit, onPreview }: { template: NotificationTemplate; ownClick: boolean; onEdit: () => void; onPreview: () => void }) {
   const qc = useQueryClient();
   const online = useOnlineStatus();
   const integrations = useIntegrations();
@@ -136,6 +154,7 @@ function TemplateRow({ template, onEdit, onPreview }: { template: NotificationTe
   });
   const unknown = unknownTokens(template.body);
   const isWa = template.channel === 'whatsapp';
+  const needsApproval = isWa && !ownClick;
   return (
     <div className="rounded-xl border border-line p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -145,19 +164,20 @@ function TemplateRow({ template, onEdit, onPreview }: { template: NotificationTe
         </span>
         <div className="flex flex-wrap gap-1">
           <Chip tone={template.is_active ? 'positive' : 'neutral'}>{template.is_active ? 'Active' : 'Inactive'}</Chip>
-          {isWa && (template.approved_at
+          {needsApproval && (template.approved_at
             ? <Chip tone="positive"><BadgeCheck aria-hidden className="size-3" />Approved</Chip>
             : <Chip tone="warn"><ShieldAlert aria-hidden className="size-3" />Not approved</Chip>)}
         </div>
       </div>
       <p className="mt-2 line-clamp-2 whitespace-pre-line text-muted">{template.body}</p>
-      {isWa && template.approved_at && <p className="mt-1 text-xs text-muted">Approval checked {formatDateTime(template.approved_at)}</p>}
-      {isWa && template.is_active && !template.approved_at && <p className="mt-1 text-xs text-warn-fg">Active but not approved — WhatsApp sends will be skipped until approved.</p>}
+      {needsApproval && template.approved_at && <p className="mt-1 text-xs text-muted">Approval checked {formatDateTime(template.approved_at)}</p>}
+      {needsApproval && template.is_active && !template.approved_at && <p className="mt-1 text-xs text-warn-fg">Active but not approved — WhatsApp sends will be skipped until approved.</p>}
+      {isWa && ownClick && !template.is_active && <p className="mt-1 text-xs text-warn-fg">Switched off — this message is not added to the WhatsApp queue. Edit and tick Active to use it.</p>}
       {unknown.length > 0 && <p className="mt-1 text-xs text-danger-fg">Unknown tokens will be blank when sent: {unknown.join(', ')}</p>}
       <div className="mt-2 flex flex-wrap gap-1">
         <Button size="sm" variant="ghost" onClick={onPreview} leftIcon={<Eye aria-hidden className="size-4" />}>Preview</Button>
         <Button size="sm" variant="ghost" onClick={onEdit} leftIcon={<Pencil aria-hidden className="size-4" />}>Edit</Button>
-        {isWa && (
+        {needsApproval && (
           <Button size="sm" variant="secondary" onClick={() => verify.mutate()} loading={verify.isPending}
             disabled={!online || !template.provider_template_name || !waConfigured}
             title={!template.provider_template_name ? 'Enter the provider template name first' : !waConfigured ? 'WhatsApp is not configured on the server' : undefined}
@@ -179,10 +199,10 @@ function PreviewBox({ channel, subject, body }: { channel: NotificationChannel; 
   );
 }
 
-function TemplateDialog({ template, onClose }: { template: NotificationTemplate | null; onClose: () => void }) {
+function TemplateDialog({ template, ownClick, onClose }: { template: NotificationTemplate | null; ownClick: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const online = useOnlineStatus();
-  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<TemplateForm>({ resolver: zodResolver(templateSchema) });
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<TemplateForm>({ resolver: zodResolver(templateSchemaFor(!ownClick)) });
 
   useEffect(() => {
     if (template) {
@@ -241,13 +261,13 @@ function TemplateDialog({ template, onClose }: { template: NotificationTemplate 
           <Input label="Display name" required {...register('name')} error={errors.name?.message} />
           <Input label="Language code" required hint="Must match the provider template language" {...register('language')} error={errors.language?.message} />
           {channel === 'whatsapp' ? (
-            <Input label="Provider template name" hint="Exactly as approved by the WhatsApp provider" {...register('provider_template_name')} error={errors.provider_template_name?.message} />
+            <Input label="Provider template name" optional={ownClick} hint={ownClick ? 'Only needed for automatic sending through the WhatsApp Business Platform' : 'Exactly as approved by the WhatsApp provider'} {...register('provider_template_name')} error={errors.provider_template_name?.message} />
           ) : (
             <Input label="Email subject" required {...register('subject')} error={errors.subject?.message} />
           )}
-          <Textarea label="Message text" required rows={8} hint={channel === 'whatsapp' ? 'Token order must match the approved provider template.' : 'Plain text; the gym name and contact should appear in the message.'} {...register('body')} error={errors.body?.message} />
+          <Textarea label="Message text" required rows={8} hint={channel === 'whatsapp' ? (ownClick ? 'This exact text is prepared for the WhatsApp queue.' : 'Token order must match the approved provider template.') : 'Plain text; the gym name and contact should appear in the message.'} {...register('body')} error={errors.body?.message} />
           <Checkbox label="Active" description="Only active templates are used when sending." {...register('is_active')} />
-          {template?.id && <p className="text-xs text-muted">Saving creates version {template.version + 1}. {channel === 'whatsapp' ? 'Changing approved wording may need provider re-approval.' : ''}</p>}
+          {template?.id && <p className="text-xs text-muted">Saving creates version {template.version + 1}. {channel === 'whatsapp' && !ownClick ? 'Changing approved wording may need provider re-approval.' : ''}</p>}
           {save.isError && <Notice tone="danger">{userMessageForError(save.error)}</Notice>}
         </form>
         <div>

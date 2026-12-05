@@ -6,6 +6,7 @@ import { toAuthApiError } from '@/lib/api/auth-errors';
 import { createSupabaseCouponsApi } from '@/lib/api/modules/coupons';
 import { createSupabaseImportsApi } from '@/lib/api/modules/imports';
 import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
+import { createSupabasePayrollApi } from '@/lib/api/modules/payroll';
 import { createSupabasePublicSiteApi } from '@/lib/api/modules/public-site';
 import { createSupabaseInvoiceShareApi, createSupabaseWhatsappApi } from '@/lib/api/modules/whatsapp';
 import type { AdjustmentFilters, AppApi, DispatchResult, PrivacyRequestFilters, SecurityEventFilters, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
@@ -566,4 +567,5 @@ export const supabaseApi: AppApi = {
   whatsapp: createSupabaseWhatsappApi(rpc),
   invoiceShare: createSupabaseInvoiceShareApi(rpc),
   imports: createSupabaseImportsApi(rpc),
+  payroll: createSupabasePayrollApi(rpc, async () => (await bootstrapSession()).gym),
 };

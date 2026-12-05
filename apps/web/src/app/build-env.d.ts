@@ -9,4 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_SAMPLE_RATE?: string;
   readonly VITE_IDLE_TIMEOUT_ADMIN_MINUTES?: string;
   readonly VITE_IDLE_TIMEOUT_MOBILE_MINUTES?: string;
+  /** Public https address of the web app (invoice links shared from the native app). Default https://rangade-gymnasium.vercel.app */
+  readonly VITE_PUBLIC_APP_URL?: string;
 }

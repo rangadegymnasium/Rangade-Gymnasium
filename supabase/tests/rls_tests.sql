@@ -2887,6 +2887,13 @@ declare
     'integration_status()',
     'membership_extend(uuid, integer, text)',
     'membership_change_dates(uuid, jsonb)',
+    -- 11.7 staff salary and payroll
+    'staff_salary_list(uuid)', 'staff_salary_save(uuid, jsonb)',
+    'salary_advance_list(uuid)', 'salary_advance_create(jsonb)', 'salary_advance_cancel(uuid, text)',
+    'payroll_month(text)', 'payroll_generate(text, uuid)',
+    'payslip_get(uuid)', 'payslip_my_list()', 'payslip_recalculate(uuid)',
+    'payslip_item_add(uuid, jsonb)', 'payslip_item_remove(uuid)', 'payslip_set_override(uuid, numeric, text)',
+    'payslip_finalise(uuid)', 'payslip_unfinalise(uuid, text)', 'payslip_mark_paid(uuid, jsonb)', 'payslip_discard(uuid, text)',
     'member_portal_update_profile(jsonb)',
     'public_site_url_is_valid(text)',
     'payment_reverse(uuid, text)',
@@ -3946,7 +3953,9 @@ declare
     'member_update(uuid, jsonb)', 'members_duplicates(text, uuid)', 'members_list(jsonb)', 'membership_get(uuid)',
     'memberships_for_member(uuid)', 'notification_preferences_get(uuid)', 'staff_member_summary(uuid)',
     'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_list(jsonb)', 'task_reschedule(uuid, date, text)',
-    'task_update_status(uuid, task_status)', 'upi_orders_list(jsonb)', 'upi_pending_count()', 'whatsapp_queue_counts()'];
+    'task_update_status(uuid, task_status)', 'upi_orders_list(jsonb)', 'upi_pending_count()', 'whatsapp_queue_counts()',
+    -- 11.7: a staff member lists only their own finalised/paid payslips
+    'payslip_my_list()'];
   v_staff_mutate text[] := array[
     'attendance_check_in()', 'attendance_check_out()', 'member_create(jsonb)', 'member_note_add(uuid, text, text)',
     'member_update(uuid, jsonb)', 'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_reschedule(uuid, date, text)',
@@ -5748,4 +5757,504 @@ begin
   raise notice '11.6 editable membership and joining dates: ok';
 end;
 $$;
+rollback;
+
+-- 11.8 WhatsApp sending fixes: own_click gyms get usable WhatsApp templates
+begin;
+do $$
+declare
+  v_gym uuid;
+  v_cloud_gym uuid;
+  v_admin uuid := gen_random_uuid();
+  v_cloud_admin uuid := gen_random_uuid();
+  v_plan uuid;
+  v_mem uuid;
+  v_ms memberships;
+  v_edited uuid;
+  v_row notification_outbox;
+  v_page jsonb;
+  v_today date := business_today();
+begin
+  if has_function_privilege('authenticated', 'public.whatsapp_own_click_activate_templates(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.whatsapp_own_click_activate_templates(uuid)', 'execute') then
+    raise exception '11.8: template activation helper must be internal';
+  end if;
+
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Own WA Gym', 'Own WA Gym', 'Line 1', 'City', 'State', '400001', '9100000080', 'ownwa@example.com')
+  returning id into v_gym;
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Cloud WA Gym', 'Cloud WA Gym', 'Line 1', 'City', 'State', '400001', '9100000081', 'cloudwa@example.com')
+  returning id into v_cloud_gym;
+  insert into auth.users (id, email) values (v_admin, 'ownwa.owner@example.test'), (v_cloud_admin, 'cloudwa.owner@example.test');
+  insert into public.profiles (id, gym_id, email, display_name, account_status) values
+    (v_admin, v_gym, 'ownwa.owner@example.test', 'Own WA Owner', 'active'),
+    (v_cloud_admin, v_cloud_gym, 'cloudwa.owner@example.test', 'Cloud WA Owner', 'active');
+  insert into public.user_roles (user_id, gym_id, role) values (v_admin, v_gym, 'admin'), (v_cloud_admin, v_cloud_gym, 'admin');
+
+  -- New gym, no WhatsApp number yet: seeded templates stay inactive.
+  if exists (select 1 from notification_templates where gym_id = v_gym and is_active) then
+    raise exception '11.8: a gym without a WhatsApp number must keep its templates inactive';
+  end if;
+
+  perform test.login(v_admin);
+  -- An admin-edited WhatsApp template keeps the admin's choice (inactive).
+  select id into v_edited from notification_templates where gym_id = v_gym and channel = 'whatsapp' and template_key = 'membership_rejoin_final';
+  perform notification_template_save(jsonb_build_object('id', v_edited, 'channel', 'whatsapp', 'template_key', 'membership_rejoin_final',
+    'name', 'Final rejoining invitation', 'body', 'Hello {{member_name}}, come back to {{gym_name}} any time.', 'is_active', false));
+
+  -- Owner sets up the own-WhatsApp queue: default WhatsApp templates switch on.
+  perform settings_update('{"settings":{"whatsapp_mode":"own_click","whatsapp_own_number":"+919100000080"}}'::jsonb);
+  if (select count(*) from notification_templates where gym_id = v_gym and channel = 'whatsapp' and is_active) <> 11 then
+    raise exception '11.8: own_click setup must activate the 11 untouched WhatsApp templates, got %',
+      (select count(*) from notification_templates where gym_id = v_gym and channel = 'whatsapp' and is_active);
+  end if;
+  if (select is_active from notification_templates where id = v_edited) then
+    raise exception '11.8: an admin-edited template must not be switched on';
+  end if;
+  if exists (select 1 from notification_templates where gym_id = v_gym and channel = 'email' and is_active) then
+    raise exception '11.8: email templates must not be activated';
+  end if;
+  if exists (select 1 from notification_templates where gym_id = v_gym and approved_at is not null) then
+    raise exception '11.8: activation must not mark templates provider-approved';
+  end if;
+  if not exists (select 1 from audit_logs where gym_id = v_gym and action = 'notification.templates_activated_own_whatsapp'
+                   and (context ->> 'count')::integer = 11 and actor_id = v_admin) then
+    raise exception '11.8: template activation must be audited';
+  end if;
+
+  -- An admin can still switch one off; re-saving settings / re-running does not turn it back on.
+  perform notification_template_save((select jsonb_build_object('id', id, 'channel', 'whatsapp', 'template_key', template_key,
+    'name', name, 'body', body, 'is_active', false) from notification_templates
+    where gym_id = v_gym and channel = 'whatsapp' and template_key = 'membership_rejoin_7d'));
+  perform settings_update('{"settings":{"whatsapp_mode":"own_click","whatsapp_own_number":"+919100000080"}}'::jsonb);
+  if whatsapp_own_click_activate_templates(v_gym) <> 0
+     or (select is_active from notification_templates where gym_id = v_gym and channel = 'whatsapp' and template_key = 'membership_rejoin_7d') then
+    raise exception '11.8: a template switched off by the admin must stay off';
+  end if;
+
+  -- End to end: the daily scheduler queues a renewal reminder into the own-WhatsApp queue.
+  insert into public.membership_plans (gym_id, name, plan_type, duration_months, price_minor)
+  values (v_gym, 'Own WA Monthly', 'monthly', 1, 150000) returning id into v_plan;
+  insert into public.members (gym_id, member_code, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status)
+  values (v_gym, 'OW-2026-0001', 'Meera Own', '+919100000082', 'Kin', '+919100000089', v_today, 'active')
+  returning id into v_mem;
+  -- consent recorded at the desk (rows for directly inserted members start all off)
+  insert into notification_preferences (member_id, gym_id, whatsapp_enabled, service_updates, payment_reminders)
+  values (v_mem, v_gym, true, true, true)
+  on conflict (member_id) do update set whatsapp_enabled = true, service_updates = true, payment_reminders = true;
+  v_ms := public.membership_create(jsonb_build_object('member_id', v_mem, 'plan_id', v_plan, 'start_date', v_today, 'due_date', v_today));
+  perform test.login_service();
+  perform reminder_schedule(v_ms.end_date - 4);
+  select * into v_row from notification_outbox
+    where membership_id = v_ms.id and category = 'membership_due_4d' and channel = 'whatsapp';
+  if v_row.id is null or v_row.status::text <> 'ready_manual' or v_row.provider <> 'own_whatsapp'
+     or v_row.rendered_text not like 'Hello Meera Own, your Own WA Monthly membership at Own WA Gym ends on%' then
+    raise exception '11.8: reminder not prepared for the WhatsApp queue: % % %', v_row.status, v_row.provider, v_row.rendered_text;
+  end if;
+  perform test.login(v_admin);
+  v_page := whatsapp_queue_list('{}'::jsonb);
+  if not exists (select 1 from jsonb_array_elements(v_page -> 'rows') r where (r ->> 'id')::uuid = v_row.id) then
+    raise exception '11.8: the prepared reminder must be listed in the WhatsApp queue';
+  end if;
+
+  -- Cloud API gyms keep the approval rules: no automatic activation.
+  perform test.login(v_cloud_admin);
+  perform settings_update('{"settings":{"whatsapp_mode":"cloud_api","whatsapp_own_number":"+919100000081"}}'::jsonb);
+  if exists (select 1 from notification_templates where gym_id = v_cloud_gym and is_active) then
+    raise exception '11.8: cloud_api mode must not activate templates';
+  end if;
+  if whatsapp_own_click_activate_templates(v_cloud_gym) <> 0 then
+    raise exception '11.8: helper must do nothing for cloud_api gyms';
+  end if;
+  -- Switching that gym to own_click later activates its defaults.
+  perform settings_update('{"settings":{"whatsapp_mode":"own_click"}}'::jsonb);
+  if (select count(*) from notification_templates where gym_id = v_cloud_gym and channel = 'whatsapp' and is_active) <> 12 then
+    raise exception '11.8: switching to own_click must activate the WhatsApp templates';
+  end if;
+
+  perform test.logout();
+  raise notice '11.8 WhatsApp own_click templates: ok';
+end;
+$$;
+rollback;
+
+-- 11.7 Staff salary and payroll: permissions (staff never see others' pay),
+-- calculation (half days, paid leave, proration, per-day, joiner, rounding),
+-- line items, override, states, re-open, paid, advances.
+begin;
+create function pg_temp.t117_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  return sqlerrm;
+end $f$;
+
+create function pg_temp.t117_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t117_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.7: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+
+do $$
+declare
+  v_gym uuid := 'f7100000-0000-0000-0000-000000000001';
+  v_other uuid := 'f7100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('f7000000-0000-0000-0000-000000000001', 'pay.owner@example.test'),
+    ('f7000000-0000-0000-0000-000000000002', 'pay.admin2@example.test'),
+    ('f7000000-0000-0000-0000-000000000003', 'pay.staffa@example.test'),
+    ('f7000000-0000-0000-0000-000000000004', 'pay.staffb@example.test'),
+    ('f7000000-0000-0000-0000-000000000005', 'pay.staffc@example.test'),
+    ('f7000000-0000-0000-0000-000000000006', 'pay.other@example.test'),
+    ('f7000000-0000-0000-0000-000000000007', 'pay.member@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email, settings) values
+    (v_gym, 'Payroll Gym LLP', 'Payroll Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'pay@example.test',
+      '{"weekly_off_day": 0, "attendance_half_day_hours": 4}'),
+    (v_other, 'Other Pay Gym LLP', 'Other Pay Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543211', 'pay2@example.test', '{}');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('f7000000-0000-0000-0000-000000000001', v_gym, 'pay.owner@example.test', 'Owner', 'active'),
+    ('f7000000-0000-0000-0000-000000000002', v_gym, 'pay.admin2@example.test', 'Admin Two', 'active'),
+    ('f7000000-0000-0000-0000-000000000003', v_gym, 'pay.staffa@example.test', 'Asha', 'active'),
+    ('f7000000-0000-0000-0000-000000000004', v_gym, 'pay.staffb@example.test', 'Bala', 'active'),
+    ('f7000000-0000-0000-0000-000000000005', v_gym, 'pay.staffc@example.test', 'Chetan', 'active'),
+    ('f7000000-0000-0000-0000-000000000006', v_other, 'pay.other@example.test', 'Other Owner', 'active'),
+    ('f7000000-0000-0000-0000-000000000007', v_gym, 'pay.member@example.test', 'Member', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('f7000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('f7000000-0000-0000-0000-000000000002', v_gym, 'admin', '{"manage_roles": false}'),
+    -- staff with manage_staff granted still never manage payroll
+    ('f7000000-0000-0000-0000-000000000003', v_gym, 'staff', '{"manage_staff": true}'),
+    ('f7000000-0000-0000-0000-000000000004', v_gym, 'staff', '{}'),
+    ('f7000000-0000-0000-0000-000000000005', v_gym, 'staff', '{}'),
+    ('f7000000-0000-0000-0000-000000000006', v_other, 'admin', '{}'),
+    ('f7000000-0000-0000-0000-000000000007', v_gym, 'member', '{}');
+  insert into staff_profiles (id, gym_id, user_id, staff_code, full_name, phone, email, designation, joining_date) values
+    ('f7200000-0000-0000-0000-000000000001', v_gym, 'f7000000-0000-0000-0000-000000000003', 'PG-01', 'Asha', '+919876500201', 'pay.staffa@example.test', 'Trainer', '2024-01-01'),
+    ('f7200000-0000-0000-0000-000000000002', v_gym, 'f7000000-0000-0000-0000-000000000004', 'PG-02', 'Bala', '+919876500202', 'pay.staffb@example.test', 'Front desk', '2026-11-10'),
+    ('f7200000-0000-0000-0000-000000000003', v_gym, 'f7000000-0000-0000-0000-000000000005', 'PG-03', 'Chetan', '+919876500203', 'pay.staffc@example.test', 'Cleaner', '2025-01-01');
+
+  -- November 2026: 30 days, Sundays 1, 8, 15, 22, 29 -> 25 working days.
+  -- Asha: present on 20 working days (3 late; Nov 2 is a split shift = one day),
+  -- half days 24 and 25, leave 26, no record 27 and 28 (absent), worked Sunday 29.
+  insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, check_out_at, status, worked_minutes, late_minutes)
+  select v_gym, 'f7200000-0000-0000-0000-000000000001', d::date, 1, d + time '06:00', d + time '14:00',
+    case when extract(day from d)::int in (3, 4, 5) then 'late'::attendance_status else 'present'::attendance_status end,
+    480, case when extract(day from d)::int in (3, 4, 5) then 20 else 0 end
+  from generate_series(date '2026-11-02', date '2026-11-30', interval '1 day') d
+  where extract(dow from d) <> 0 and extract(day from d)::int not in (24, 25, 26, 27, 28);
+  insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, check_out_at, status, worked_minutes) values
+    (v_gym, 'f7200000-0000-0000-0000-000000000001', '2026-11-02', 2, '2026-11-02 17:00+05:30', '2026-11-02 20:00+05:30', 'present', 180),
+    (v_gym, 'f7200000-0000-0000-0000-000000000001', '2026-11-24', 1, '2026-11-24 06:00+05:30', '2026-11-24 09:00+05:30', 'half_day', 180),
+    (v_gym, 'f7200000-0000-0000-0000-000000000001', '2026-11-25', 1, '2026-11-25 06:00+05:30', '2026-11-25 08:00+05:30', 'half_day', 120),
+    (v_gym, 'f7200000-0000-0000-0000-000000000001', '2026-11-26', 1, null, null, 'leave', null),
+    (v_gym, 'f7200000-0000-0000-0000-000000000001', '2026-11-29', 1, '2026-11-29 06:00+05:30', '2026-11-29 14:00+05:30', 'present', 480);
+  -- Bala joined 10 Nov (per-day pay): present 10-14, half day 16, nothing else.
+  insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, check_out_at, status, worked_minutes)
+  select v_gym, 'f7200000-0000-0000-0000-000000000002', d::date, 1, d + time '06:00', d + time '14:00', 'present', 480
+  from generate_series(date '2026-11-10', date '2026-11-14', interval '1 day') d;
+  insert into attendance_records (gym_id, staff_id, attendance_date, shift_no, check_in_at, check_out_at, status, worked_minutes) values
+    (v_gym, 'f7200000-0000-0000-0000-000000000002', '2026-11-16', 1, '2026-11-16 06:00+05:30', '2026-11-16 08:00+05:30', 'half_day', 120);
+end $$;
+
+-- Privileges and who may manage pay
+do $$
+declare
+  fn text;
+begin
+  foreach fn in array array['public.payroll_month(text)', 'public.payslip_get(uuid)', 'public.staff_salary_save(uuid,jsonb)',
+    'public.payslip_unfinalise(uuid,text)', 'public.payslip_my_list()'] loop
+    if has_function_privilege('anon', fn, 'execute') or not has_function_privilege('authenticated', fn, 'execute') then
+      raise exception '11.7: % must be callable by authenticated only', fn;
+    end if;
+  end loop;
+  foreach fn in array array['public.payslip_compute_internal(uuid)', 'public.payroll_attendance_internal(uuid,text)',
+    'public.payroll_gross_internal(text,integer,integer,numeric)', 'public.payslip_items_guard()', 'public.payslips_guard()'] loop
+    if has_function_privilege('authenticated', fn, 'execute') or has_function_privilege('anon', fn, 'execute') then
+      raise exception '11.7: % must not be callable by clients', fn;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'public.payslips', 'select') or has_table_privilege('authenticated', 'public.staff_salaries', 'select') then
+    raise exception '11.7: clients must not read pay tables directly';
+  end if;
+
+  -- rounding helper: half-up to the rupee
+  if payroll_gross_internal('per_day', 60000, 25, 5.5) <> 330000
+     or payroll_gross_internal('monthly', 1500100, 25, 24) <> 1440100   -- 14400.96 -> 14401
+     or payroll_gross_internal('monthly', 1000000, 0, 10) <> 0
+     or payroll_gross_internal('monthly', 1000000, 26, 0) <> 0
+     or payroll_gross_internal('monthly', 1000000, 26, 26) <> 1000000 then
+    raise exception '11.7: gross rounding';
+  end if;
+
+  -- staff (even with manage_staff), members and other gyms cannot manage pay
+  perform test.login('f7000000-0000-0000-0000-000000000003');
+  perform pg_temp.t117_expect($q$select payroll_month('2026-11')$q$, 'FORBIDDEN', 'staff payroll_month');
+  perform pg_temp.t117_expect($q$select staff_salary_list('f7200000-0000-0000-0000-000000000002')$q$, 'FORBIDDEN', 'staff reading another salary');
+  perform pg_temp.t117_expect($q$select staff_salary_list('f7200000-0000-0000-0000-000000000001')$q$, 'FORBIDDEN', 'staff reading own salary setup');
+  perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"monthly","amount_minor":9900000}')$q$, 'FORBIDDEN', 'staff raising own salary');
+  perform pg_temp.t117_expect($q$select salary_advance_list(null)$q$, 'FORBIDDEN', 'staff listing advances');
+  perform pg_temp.t117_expect($q$select payroll_generate('2026-11', null)$q$, 'FORBIDDEN', 'staff generating payroll');
+  perform test.login('f7000000-0000-0000-0000-000000000007');
+  perform pg_temp.t117_expect($q$select payroll_month('2026-11')$q$, 'FORBIDDEN', 'member payroll_month');
+  perform pg_temp.t117_expect($q$select payslip_my_list()$q$, 'FORBIDDEN', 'member payslip_my_list');
+  perform test.login('f7000000-0000-0000-0000-000000000006');
+  perform pg_temp.t117_expect($q$select staff_salary_list('f7200000-0000-0000-0000-000000000001')$q$, 'NOT_FOUND', 'other gym salary');
+  perform test.logout();
+end $$;
+
+-- Salary setup, advances, generation and the calculation
+do $$
+declare
+  v jsonb;
+  a jsonb;
+  b jsonb;
+  v_a uuid;
+  v_b uuid;
+  v_sug jsonb;
+begin
+  perform test.login('f7000000-0000-0000-0000-000000000001');
+  perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"hourly","amount_minor":100}')$q$, 'VALIDATION', 'bad pay type');
+  perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"monthly","amount_minor":0}')$q$, 'VALIDATION', 'zero salary');
+  -- history: the latest salary effective by the month end applies
+  perform staff_salary_save('f7200000-0000-0000-0000-000000000001', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 1200000, 'effective_from', '2026-01-01'));
+  perform staff_salary_save('f7200000-0000-0000-0000-000000000001', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 1500100,
+    'effective_from', '2026-11-15', 'paid_leave_days', 2, 'payment_mode', 'upi', 'notes', 'Raise from mid November'));
+  perform staff_salary_save('f7200000-0000-0000-0000-000000000001', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 2000000, 'effective_from', '2027-01-01'));
+  perform staff_salary_save('f7200000-0000-0000-0000-000000000002', jsonb_build_object('pay_type', 'per_day', 'amount_minor', 60000, 'effective_from', '2026-11-10'));
+  v := staff_salary_list('f7200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'history') <> 3 or (v -> 'current' ->> 'amount_minor')::int <> 1500100 then
+    raise exception '11.7: salary history/current %', v;
+  end if;
+  if not exists (select 1 from audit_logs where action = 'payroll.salary_saved' and entity_id = 'f7200000-0000-0000-0000-000000000001') then
+    raise exception '11.7: salary change not audited';
+  end if;
+
+  -- advance of Rs 2,000 for Asha
+  perform pg_temp.t117_expect($q$select salary_advance_create('{"staff_id":"f7200000-0000-0000-0000-000000000001","amount_minor":100,"advance_date":"2999-01-01"}')$q$, 'VALIDATION', 'future advance');
+  a := salary_advance_create(jsonb_build_object('staff_id', 'f7200000-0000-0000-0000-000000000001', 'amount_minor', 200000, 'advance_date', '2026-11-20', 'note', 'Medical'));
+  if a ->> 'status' <> 'open' or (a ->> 'outstanding_minor')::int <> 200000 then raise exception '11.7: advance %', a; end if;
+
+  perform pg_temp.t117_expect($q$select payroll_generate('2999-01', null)$q$, 'VALIDATION', 'future month');
+  perform pg_temp.t117_expect($q$select payroll_month('2026-13')$q$, 'VALIDATION', 'bad month');
+  v := payroll_generate('2026-11', null);
+  if (v ->> 'created')::int <> 2 or jsonb_array_length(v -> 'skipped_no_salary') <> 1
+     or v -> 'skipped_no_salary' -> 0 ->> 'staff_name' <> 'Chetan' then
+    raise exception '11.7: generate counts %', v - 'payroll';
+  end if;
+  if (v -> 'payroll' ->> 'working_days')::int <> 25 or jsonb_array_length(v -> 'payroll' -> 'rows') <> 3 then
+    raise exception '11.7: payroll month %', v -> 'payroll';
+  end if;
+
+  select id into v_a from payslips where staff_id = 'f7200000-0000-0000-0000-000000000001' and month = '2026-11';
+  select id into v_b from payslips where staff_id = 'f7200000-0000-0000-0000-000000000002' and month = '2026-11';
+  a := payslip_get(v_a);
+  -- full = 20 + worked Sunday = 21; half = 2; present 22; shortfall = leave 1 + absent 2 + 0.5 x 2 = 4;
+  -- paid leave min(2, 4) = 2; payable 24; gross = 15001 x 24 / 25 = 14400.96 -> Rs 14,401
+  if (a ->> 'working_days')::int <> 25 or (a ->> 'full_days')::int <> 21 or (a ->> 'half_days')::int <> 2
+     or (a ->> 'leave_days')::int <> 1 or (a ->> 'absent_days')::int <> 2 or (a ->> 'late_count')::int <> 3
+     or (a ->> 'weekly_offs')::int <> 4 or (a ->> 'pending_days')::int <> 0
+     or (a ->> 'present_days')::numeric <> 22 or (a ->> 'paid_leave_applied')::numeric <> 2
+     or (a ->> 'payable_days')::numeric <> 24 or (a ->> 'gross_minor')::int <> 1440100
+     or (a ->> 'salary_amount_minor')::int <> 1500100 or a ->> 'status' <> 'draft'
+     or jsonb_array_length(a -> 'attendance_days') <> 30 then
+    raise exception '11.7: Asha calculation %', a - 'attendance_days' - 'items';
+  end if;
+  -- outstanding advance suggested as a deduction
+  v_sug := (select i from jsonb_array_elements(a -> 'items') i where i ->> 'kind' = 'advance_recovery');
+  if v_sug is null or (v_sug ->> 'amount_minor')::int <> 200000 or not (v_sug ->> 'is_suggested')::boolean
+     or (a ->> 'net_minor')::int <> 1240100 then
+    raise exception '11.7: suggested advance recovery %', a -> 'items';
+  end if;
+
+  -- per-day, mid-month joiner: 5 full + 1 half = 5.5 x Rs 600 = Rs 3,300; 9 days before joining
+  b := payslip_get(v_b);
+  if (b ->> 'payable_days')::numeric <> 5.5 or (b ->> 'gross_minor')::int <> 330000 or (b ->> 'not_joined_days')::int <> 9
+     or (b ->> 'absent_days')::int <> 12 or (b ->> 'net_minor')::int <> 330000 then
+    raise exception '11.7: Bala calculation %', b - 'attendance_days' - 'items';
+  end if;
+
+  -- a monthly salary for a mid-month joiner is prorated over the whole month's working days
+  perform staff_salary_save('f7200000-0000-0000-0000-000000000002', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 1000000, 'effective_from', '2026-11-30'));
+  b := payslip_get(v_b);   -- the open draft followed the new salary: 10000 x 5.5 / 25 = 2200
+  if b ->> 'pay_type' <> 'monthly' or (b ->> 'gross_minor')::int <> 220000 then
+    raise exception '11.7: salary change did not recalculate the draft %', b - 'attendance_days' - 'items';
+  end if;
+  perform test.logout();
+end $$;
+
+-- Line items, override, finalise, staff visibility, re-open, paid
+do $$
+declare
+  v_a uuid := (select id from payslips where staff_id = 'f7200000-0000-0000-0000-000000000001' and month = '2026-11');
+  v_b uuid := (select id from payslips where staff_id = 'f7200000-0000-0000-0000-000000000002' and month = '2026-11');
+  v_adv uuid := (select id from salary_advances where staff_id = 'f7200000-0000-0000-0000-000000000001');
+  v_item uuid;
+  a jsonb;
+begin
+  perform test.login('f7000000-0000-0000-0000-000000000001');
+  a := payslip_item_add(v_a, jsonb_build_object('kind', 'bonus', 'label', 'Diwali bonus', 'amount_minor', 50000));
+  if (a ->> 'additions_minor')::int <> 50000 or (a ->> 'net_minor')::int <> 1290100 then raise exception '11.7: bonus %', a - 'attendance_days'; end if;
+  perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a, '{"kind":"gift","amount_minor":100}'), 'VALIDATION', 'unknown item kind');
+  perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a, '{"kind":"penalty","amount_minor":-5}'), 'VALIDATION', 'negative item');
+  -- removing the suggestion dismisses it: recalculation does not bring it back
+  select id into v_item from payslip_items where payslip_id = v_a and is_suggested;
+  perform payslip_item_remove(v_item);
+  a := payslip_recalculate(v_a);
+  if exists (select 1 from payslip_items where payslip_id = v_a and kind = 'advance_recovery') or (a ->> 'net_minor')::int <> 1490100 then
+    raise exception '11.7: dismissed suggestion came back %', a -> 'items';
+  end if;
+  -- manual partial recovery; more than outstanding is refused
+  perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a,
+    jsonb_build_object('kind', 'advance_recovery', 'amount_minor', 200001, 'advance_id', v_adv)), 'VALIDATION', 'over-recovery');
+  a := payslip_item_add(v_a, jsonb_build_object('kind', 'advance_recovery', 'amount_minor', 100000, 'advance_id', v_adv));
+  a := payslip_item_add(v_a, jsonb_build_object('kind', 'penalty', 'label', 'Late marks', 'amount_minor', 15000));
+  if (a ->> 'deductions_minor')::int <> 115000 or (a ->> 'net_minor')::int <> 1440100 + 50000 - 115000 then
+    raise exception '11.7: deductions %', a - 'attendance_days';
+  end if;
+
+  -- override payable days (reason required, half-day steps), then clear it
+  perform pg_temp.t117_expect(format('select payslip_set_override(%L, 25, null)', v_a), 'VALIDATION', 'override without reason');
+  perform pg_temp.t117_expect(format('select payslip_set_override(%L, 24.3, %L)', v_a, 'Odd days'), 'VALIDATION', 'override not in half days');
+  a := payslip_set_override(v_a, 25, 'Leave approved in advance');
+  if (a ->> 'payable_days')::numeric <> 25 or (a ->> 'computed_payable_days')::numeric <> 24 or (a ->> 'gross_minor')::int <> 1500100 then
+    raise exception '11.7: override %', a - 'attendance_days' - 'items';
+  end if;
+  a := payslip_set_override(v_a, null, null);
+  if (a ->> 'payable_days')::numeric <> 24 or (a ->> 'gross_minor')::int <> 1440100 or a ->> 'payable_days_override' is not null then
+    raise exception '11.7: override clear %', a - 'attendance_days' - 'items';
+  end if;
+
+  -- staff cannot see a draft, even their own
+  perform test.login('f7000000-0000-0000-0000-000000000003');
+  if jsonb_array_length(payslip_my_list()) <> 0 then raise exception '11.7: staff sees a draft payslip'; end if;
+  perform pg_temp.t117_expect(format('select payslip_get(%L)', v_a), 'NOT_FOUND', 'staff reading own draft');
+
+  perform test.login('f7000000-0000-0000-0000-000000000001');
+  a := payslip_finalise(v_a);
+  perform payslip_finalise(v_b);
+  if a ->> 'status' <> 'finalised' or a ->> 'finalised_at' is null then raise exception '11.7: finalise %', a ->> 'status'; end if;
+  perform pg_temp.t117_expect(format('select payslip_finalise(%L)', v_a), 'CONFLICT', 'finalise twice');
+  perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a, '{"kind":"bonus","amount_minor":100}'), 'CONFLICT', 'item on finalised');
+  perform pg_temp.t117_expect(format('select payslip_recalculate(%L)', v_a), 'CONFLICT', 'recalculate finalised');
+  perform pg_temp.t117_expect(format('select payslip_set_override(%L, 20, %L)', v_a, 'Not allowed now'), 'CONFLICT', 'override finalised');
+  perform pg_temp.t117_expect(format('select payslip_discard(%L, %L)', v_a, 'Wrong month'), 'CONFLICT', 'discard finalised');
+  perform pg_temp.t117_expect(format('update payslips set gross_minor = 1, net_minor = 1 + additions_minor - deductions_minor where id = %L', v_a),
+    'CONFLICT', 'direct edit of a finalised payslip');
+  -- the recovery is counted once finalised
+  if (salary_advance_list('f7200000-0000-0000-0000-000000000001') -> 0 ->> 'outstanding_minor')::int <> 100000 then
+    raise exception '11.7: advance outstanding after finalise';
+  end if;
+  perform pg_temp.t117_expect(format('select salary_advance_cancel(%L, %L)', v_adv, 'Entered twice'), 'CONFLICT', 'cancel a part-recovered advance');
+
+  -- staff: own finalised payslip only
+  perform test.login('f7000000-0000-0000-0000-000000000003');
+  a := payslip_my_list();
+  if jsonb_array_length(a) <> 1 or a -> 0 ->> 'id' <> v_a::text or (a -> 0 ->> 'net_minor')::int <> 1375100 then
+    raise exception '11.7: staff own payslips %', a;
+  end if;
+  a := payslip_get(v_a);
+  if (a ->> 'net_minor')::int <> 1375100 or jsonb_array_length(a -> 'items') <> 3 or a ? 'override_reason' then
+    raise exception '11.7: staff own payslip detail %', a - 'attendance_days';
+  end if;
+  perform pg_temp.t117_expect(format('select payslip_get(%L)', v_b), 'NOT_FOUND', 'staff reading a colleague''s payslip');
+  perform test.login('f7000000-0000-0000-0000-000000000004');
+  perform pg_temp.t117_expect(format('select payslip_get(%L)', v_a), 'NOT_FOUND', 'colleague reading Asha''s payslip');
+  if jsonb_array_length(payslip_my_list()) <> 1 then raise exception '11.7: Bala own list'; end if;
+  perform test.login('f7000000-0000-0000-0000-000000000006');
+  perform pg_temp.t117_expect(format('select payslip_get(%L)', v_a), 'NOT_FOUND', 'other gym owner');
+
+  -- re-open: owner only (manage_roles), reason required, audited
+  perform test.login('f7000000-0000-0000-0000-000000000002');
+  if payslip_get(v_a) ->> 'can_reopen' <> 'false' then raise exception '11.7: admin2 can_reopen'; end if;
+  perform pg_temp.t117_expect(format('select payslip_unfinalise(%L, %L)', v_a, 'Wrong bonus'), 'FORBIDDEN', 'admin without manage_roles re-opens');
+  perform test.login('f7000000-0000-0000-0000-000000000001');
+  perform pg_temp.t117_expect(format('select payslip_unfinalise(%L, %L)', v_a, 'no'), 'VALIDATION', 're-open without reason');
+  a := payslip_unfinalise(v_a, 'Bonus amount was wrong');
+  if a ->> 'status' <> 'draft' or a ->> 'finalised_at' is not null then raise exception '11.7: re-open %', a ->> 'status'; end if;
+  if not exists (select 1 from audit_logs where action = 'payroll.payslip_unfinalised' and entity_id = v_a and reason = 'Bonus amount was wrong') then
+    raise exception '11.7: re-open not audited';
+  end if;
+  if (salary_advance_list('f7200000-0000-0000-0000-000000000001') -> 0 ->> 'outstanding_minor')::int <> 200000 then
+    raise exception '11.7: re-opened payslip still counts as recovered';
+  end if;
+  perform pg_temp.t117_expect(format('select payslip_mark_paid(%L, %L)', v_a, '{}'), 'CONFLICT', 'pay a draft');
+  perform payslip_finalise(v_a);
+
+  -- paid
+  perform pg_temp.t117_expect(format('select payslip_mark_paid(%L, %L)', v_a, '{"paid_on":"2999-01-01"}'), 'VALIDATION', 'future paid date');
+  perform pg_temp.t117_expect(format('select payslip_mark_paid(%L, %L)', v_a, '{"payment_mode":"cheque"}'), 'VALIDATION', 'bad mode');
+  a := payslip_mark_paid(v_a, jsonb_build_object('paid_on', '2026-12-01', 'reference', 'UPI-123'));
+  if a ->> 'status' <> 'paid' or a ->> 'payment_mode' <> 'upi' or a ->> 'payment_reference' <> 'UPI-123' or a ->> 'paid_on' <> '2026-12-01' then
+    raise exception '11.7: paid %', a - 'attendance_days' - 'items';
+  end if;
+  perform pg_temp.t117_expect(format('select payslip_mark_paid(%L, %L)', v_a, '{}'), 'CONFLICT', 'pay twice');
+  perform pg_temp.t117_expect(format('select payslip_unfinalise(%L, %L)', v_a, 'After payment'), 'CONFLICT', 're-open a paid payslip');
+  if (payroll_month('2026-11') -> 'totals' ->> 'paid')::int <> 1 or (payroll_month('2026-11') -> 'totals' ->> 'finalised')::int <> 1 then
+    raise exception '11.7: month totals %', payroll_month('2026-11') -> 'totals';
+  end if;
+  perform test.logout();
+end $$;
+
+-- RLS as defence in depth (grants exist only inside this rolled-back transaction)
+grant select on payslips, payslip_items, staff_salaries, salary_advances to authenticated;
+select test.login('f7000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from payslips) <> 1 or (select count(*) from payslips where staff_id <> 'f7200000-0000-0000-0000-000000000001') <> 0
+     or (select count(*) from payslip_items) <> 3 or (select count(*) from staff_salaries) <> 0 or (select count(*) from salary_advances) <> 0 then
+    raise exception '11.7: staff RLS leaks pay rows';
+  end if;
+end $$;
+reset role;
+select test.login('f7000000-0000-0000-0000-000000000001');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from payslips) <> 2 or (select count(*) from staff_salaries) <> 5 then
+    raise exception '11.7: owner RLS view';
+  end if;
+end $$;
+reset role;
+select test.login('f7000000-0000-0000-0000-000000000006');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from payslips) <> 0 or (select count(*) from staff_salaries) <> 0 then
+    raise exception '11.7: other gym sees pay rows';
+  end if;
+end $$;
+reset role;
+
+-- Next month: remaining advance suggested again; cancelling a fresh advance drops its suggestion
+do $$
+declare
+  v jsonb;
+  v_new jsonb;
+  v_dec uuid;
+begin
+  perform test.login('f7000000-0000-0000-0000-000000000001');
+  v := payroll_generate('2026-12', 'f7200000-0000-0000-0000-000000000001');
+  if (v ->> 'created')::int <> 1 then raise exception '11.7: december generate %', v - 'payroll'; end if;
+  select id into v_dec from payslips where staff_id = 'f7200000-0000-0000-0000-000000000001' and month = '2026-12';
+  if coalesce((select sum(amount_minor) from payslip_items where payslip_id = v_dec and kind = 'advance_recovery'), 0)
+     <> least(100000, (select gross_minor + additions_minor from payslips where id = v_dec)) then
+    raise exception '11.7: remaining advance not suggested in December';
+  end if;
+  v_new := salary_advance_create(jsonb_build_object('staff_id', 'f7200000-0000-0000-0000-000000000001', 'amount_minor', 5000, 'advance_date', business_today()));
+  perform salary_advance_cancel((v_new ->> 'id')::uuid, 'Recorded by mistake');
+  if exists (select 1 from payslip_items where advance_id = (v_new ->> 'id')::uuid)
+     or salary_advance_json_internal((v_new ->> 'id')::uuid) ->> 'status' <> 'cancelled' then
+    raise exception '11.7: cancelled advance still suggested';
+  end if;
+  perform payslip_discard(v_dec, 'Run again after month end');
+  if exists (select 1 from payslips where id = v_dec) then raise exception '11.7: discard'; end if;
+  perform test.logout();
+  raise notice '11.7 staff salary and payroll: ok';
+end $$;
 rollback;

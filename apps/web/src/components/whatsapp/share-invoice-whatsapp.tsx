@@ -5,7 +5,7 @@ import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
-import { buildWhatsappLink, canSendWhatsapp } from '@/lib/whatsapp';
+import { buildWhatsappLink, canSendWhatsapp, handleWhatsappLinkClick } from '@/lib/whatsapp';
 import { Button, Dialog, IconButton, Notice, buttonStyles, cn, toast } from '@/components/ui';
 import type { WhatsappInvoiceMessage } from '@/types/whatsapp';
 
@@ -72,7 +72,7 @@ export function WhatsappMessageDialog({ title, message, onClose }: { title: stri
         <>
           <Button variant="secondary" onClick={onClose}>Close</Button>
           {link ? (
-            <a href={link.url} target="_blank" rel="noopener noreferrer" className={buttonStyles({ variant: 'primary' })} onClick={() => window.setTimeout(onClose, 300)}>
+            <a href={link.url} target="_blank" rel="noopener noreferrer" className={buttonStyles({ variant: 'primary' })} onClick={(e) => { handleWhatsappLinkClick(e, link.url); window.setTimeout(onClose, 300); }}>
               <ExternalLink aria-hidden className="size-4" /> Open WhatsApp
             </a>
           ) : null}

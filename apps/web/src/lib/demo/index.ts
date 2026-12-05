@@ -2,6 +2,7 @@ import type { AppApi } from '@/lib/api/types';
 import { demoAuthApi, demoBootstrap } from './api-auth';
 import { demoCouponsApi } from './api-coupons';
 import { demoImportsApi } from './api-imports';
+import { demoPayrollApi } from './api-payroll';
 import { createDemoUpiApi } from './api-upi';
 import { demoPublicSiteApi } from './api-public-site';
 import { demoInvoiceShareApi, demoWhatsappApi } from './api-whatsapp';
@@ -57,6 +58,7 @@ export const demoApi: AppApi = {
   whatsapp: demoWhatsappApi,
   invoiceShare: demoInvoiceShareApi,
   imports: demoImportsApi,
+  payroll: demoPayrollApi,
 };
 
 export { DEMO_CREDENTIALS, resetDemoDb } from './store';

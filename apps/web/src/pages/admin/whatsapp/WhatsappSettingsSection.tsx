@@ -8,6 +8,7 @@ import { MessageCircle } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { whatsappModeOf } from '@/lib/whatsapp';
+import { publicAppUrl } from '@/app/config';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { Button, Card, Input, Notice, RadioGroup, toast } from '@/components/ui';
 import type { Gym, GymSettings } from '@/types/domain';
@@ -20,7 +21,7 @@ const schema = z.object({
   whatsapp_mode: z.enum(['own_click', 'cloud_api', 'disabled']),
   whatsapp_own_number: z.string().trim(),
   invoice_link_days: z.number({ message: 'Enter a number of days' }).int('Use whole days').min(1, 'At least 1 day').max(365, 'At most 365 days'),
-  portal_url: z.string().trim().refine((v) => v === '' || /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(v.replace(/\/+$/, '')), 'Enter the app address, e.g. https://app.rangadegym.in'),
+  portal_url: z.string().trim().refine((v) => v === '' || /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(v.replace(/\/+$/, '')), 'Enter the web address members open, starting with https:// and without a path, e.g. https://rangade-gymnasium.vercel.app'),
 }).superRefine((v, ctx) => {
   const number = normaliseNumber(v.whatsapp_own_number);
   if (number && !E164.test(number)) {
@@ -115,13 +116,13 @@ export function WhatsappSettingsSection({ gym }: { gym: Gym }) {
           <Input label="Invoice link valid for (days)" type="number" inputMode="numeric" required
             hint="Shared invoice links stop working after this. You can also withdraw a link."
             {...register('invoice_link_days', { valueAsNumber: true })} error={errors.invoice_link_days?.message} />
-          <Input label="App address for links" type="url" inputMode="url" placeholder="https://app.rangadegym.in" optional containerClassName="sm:col-span-2"
-            hint="Used in invoice links and {{invoice_link}}. Needed when sharing from the phone app."
+          <Input label="App address for links" type="url" inputMode="url" placeholder={publicAppUrl} optional containerClassName="sm:col-span-2"
+            hint={`The web address members open for shared invoices and {{invoice_link}} in reminders. If empty, shared invoices use ${publicAppUrl} and {{invoice_link}} stays blank — fill it in so both always work.`}
             {...register('portal_url')} error={errors.portal_url?.message} />
         </div>
         {mode === 'own_click' && (
           <Notice tone="info" icon={<MessageCircle />} title="Before you start">
-            Switch on the WhatsApp message templates under Reminders → Templates (no Meta approval needed for this mode), and sign in to the gym’s WhatsApp on the phone or computer used at the desk.{' '}
+            Saving this mode with the gym number switches on the default WhatsApp message templates (no Meta approval is needed for this mode). Review the wording or switch any off under Reminders → Templates, and sign in to the gym’s WhatsApp on the phone or computer used at the desk.{' '}
             <Link to="/admin/whatsapp" className="inline-flex min-h-11 items-center font-semibold underline">Open the WhatsApp queue</Link>
           </Notice>
         )}

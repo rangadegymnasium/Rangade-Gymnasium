@@ -33,6 +33,7 @@ const AdminPayments = lazy(() => import('@/pages/admin/Payments'));
 const AdminInvoices = lazy(() => import('@/pages/admin/Invoices'));
 const AdminStaff = lazy(() => import('@/pages/admin/Staff'));
 const AdminAttendance = lazy(() => import('@/pages/admin/Attendance'));
+const AdminPayroll = lazy(() => import('@/pages/admin/payroll/Payroll'));
 const AdminReports = lazy(() => import('@/pages/admin/Reports'));
 const AdminNotifications = lazy(() => import('@/pages/admin/Notifications'));
 const AdminSettings = lazy(() => import('@/pages/admin/Settings'));
@@ -54,6 +55,7 @@ const StaffMembers = lazy(() => import('@/pages/staff/Members'));
 const StaffMemberSummary = lazy(() => import('@/pages/staff/MemberSummary'));
 const StaffTasks = lazy(() => import('@/pages/staff/Tasks'));
 const StaffProfile = lazy(() => import('@/pages/staff/Profile'));
+const StaffPayslips = lazy(() => import('@/pages/staff/Payslips'));
 
 const MemberHome = lazy(() => import('@/pages/member/Home'));
 const MemberMembership = lazy(() => import('@/pages/member/Membership'));
@@ -173,6 +175,7 @@ export default function App() {
             <Route path="invoices" element={<AdminInvoices />} />
             <Route path="staff" element={<AdminStaff />} />
             <Route path="attendance" element={<AdminAttendance />} />
+            <Route path="payroll" element={<AdminPayroll />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="notifications" element={<AdminNotifications />} />
             <Route path="reminders" element={<Navigate to="/admin/notifications" replace />} />
@@ -191,6 +194,7 @@ export default function App() {
             <Route path="members/:id" element={<StaffMemberSummary />} />
             <Route path="tasks" element={<StaffTasks />} />
             <Route path="profile" element={<StaffProfile />} />
+            <Route path="payslips" element={<StaffPayslips />} />
             <Route path="whatsapp" element={<WhatsappQueue />} />
             <Route path="upi" element={<StaffUpiDesk />} />
             <Route path="*" element={<Navigate to="/staff" replace />} />

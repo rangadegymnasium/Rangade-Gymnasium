@@ -9,19 +9,28 @@ import type {
   WhatsappQueuePage,
   WhatsappQueueSummary,
 } from '@/types/whatsapp';
+import { publicAppUrl } from '@/app/config';
 
 type Rpc = <T>(name: string, args?: Record<string, unknown>) => Promise<T>;
 
 /**
- * Web origin used for invoice links only when Settings has no portal URL.
- * Native shells (capacitor://, https://localhost) never pass their origin.
+ * Address used for invoice links when Settings has no portal URL (Settings wins on the server).
+ * Web: the site's own origin. Native shells (https://localhost, capacitor://) and anything else
+ * that is not a public web origin: the public web app address (VITE_PUBLIC_APP_URL), so
+ * "Share on WhatsApp" works from the Android app without extra setup.
  */
-export function shareBaseUrl(): string | null {
-  if (typeof window === 'undefined') return null;
+export function shareBaseUrl(fallback: string = publicAppUrl): string {
+  if (typeof window === 'undefined') return fallback;
   const capacitor = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  if (capacitor?.isNativePlatform?.()) return null;
-  const { protocol, origin } = window.location;
-  return protocol === 'https:' || protocol === 'http:' ? origin : null;
+  return pickShareBaseUrl(window.location, Boolean(capacitor?.isNativePlatform?.()), fallback);
+}
+
+/** Pure part of shareBaseUrl (exported for tests). */
+export function pickShareBaseUrl(location: Pick<Location, 'protocol' | 'origin'>, native: boolean, fallback: string): string {
+  if (native) return fallback;
+  // https://localhost (no port) is the Android WebView origin, never a public address.
+  if ((location.protocol === 'https:' || location.protocol === 'http:') && location.origin !== 'https://localhost') return location.origin;
+  return fallback;
 }
 
 /** Supabase implementation of api.whatsapp (RPCs in master section 10.3). */

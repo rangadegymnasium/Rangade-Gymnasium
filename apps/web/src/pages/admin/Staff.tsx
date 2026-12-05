@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Clock, KeyRound, LogOut, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { Clock, IndianRupee, KeyRound, LogOut, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, formatTime } from '@/lib/dates';
 import {
@@ -33,13 +33,14 @@ import {
   visibleStaffEmail,
 } from './ops/StaffDialogs';
 import { WhatsappAccessDialog } from './whatsapp/WhatsappAccessDialog';
+import { SalaryDialog } from './payroll/PayrollDialogs';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Action =
   | { kind: 'edit'; staff: StaffProfile | null }
   | { kind: 'status'; staff: StaffProfile; status: Exclude<AccountStatus, 'invited'> }
-  | { kind: 'health' | 'password' | 'revoke' | 'whatsapp'; staff: StaffProfile }
+  | { kind: 'health' | 'password' | 'revoke' | 'whatsapp' | 'salary'; staff: StaffProfile }
   | null;
 
 export default function AdminStaff() {
@@ -76,6 +77,7 @@ export default function AdminStaff() {
     return (
       <div className="flex flex-wrap justify-end gap-1" onClick={(e) => e.stopPropagation()}>
         <Button size="sm" variant="ghost" aria-label={`Edit ${s.full_name}`} onClick={() => setAction({ kind: 'edit', staff: s })}><Pencil aria-hidden className="size-4" /></Button>
+        <Button size="sm" variant="ghost" aria-label={`Salary for ${s.full_name}`} onClick={() => setAction({ kind: 'salary', staff: s })}><IndianRupee aria-hidden className="size-4" /></Button>
         <Button size="sm" variant="ghost" aria-label={`Health access for ${s.full_name}`} onClick={() => setAction({ kind: 'health', staff: s })}><ShieldCheck aria-hidden className="size-4" /></Button>
         {s.role !== 'admin' && <Button size="sm" variant="ghost" aria-label={`WhatsApp queue access for ${s.full_name}`} onClick={() => setAction({ kind: 'whatsapp', staff: s })}><MessageCircle aria-hidden className="size-4" /></Button>}
         {s.role !== 'admin' && status !== 'deactivated' && (
@@ -157,7 +159,10 @@ export default function AdminStaff() {
           <div className="text-sm font-medium text-muted">Active staff</div>
           <div className="mt-1 font-display text-3xl font-bold tabular">{staff.isPending ? '…' : counts.active}</div>
           <div className="mt-1 text-sm text-muted tabular">{staff.isPending ? '' : `${counts.present} checked in today`}</div>
-          <Link to="/admin/attendance" className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">View attendance</Link>
+          <div className="mt-3 flex flex-wrap gap-x-4">
+            <Link to="/admin/attendance" className="inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">View attendance</Link>
+            <Link to="/admin/payroll" className="inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">Payroll</Link>
+          </div>
         </Card>
         <Card className="lg:col-span-2" as="section" aria-label="Shift settings">
           <SectionHeader as="h2" title="Shift settings" description="Used for late marks, half days and split shifts." to="/admin/settings?section=attendance" toLabel="Change in Settings" />
@@ -224,6 +229,7 @@ export default function AdminStaff() {
       {action?.kind === 'status' && <AccountStatusDialog staff={action.staff} status={action.status} onClose={() => setAction(null)} />}
       {action?.kind === 'health' && <HealthAccessDialog staff={action.staff} onClose={() => setAction(null)} />}
       {action?.kind === 'whatsapp' && <WhatsappAccessDialog staff={action.staff} onClose={() => setAction(null)} />}
+      {action?.kind === 'salary' && <SalaryDialog staff={action.staff} onClose={() => setAction(null)} />}
     </div>
   );
 }

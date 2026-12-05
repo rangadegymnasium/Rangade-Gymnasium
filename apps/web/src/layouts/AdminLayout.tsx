@@ -72,6 +72,7 @@ export const adminNav: NavEntry[] = [
     children: [
       { to: '/admin/staff', label: 'Staff' },
       { to: '/admin/attendance', label: 'Attendance' },
+      { to: '/admin/payroll', label: 'Payroll', permission: 'manage_staff' },
     ],
   },
   { to: '/admin/notifications', label: 'Reminders', icon: BellRing },
