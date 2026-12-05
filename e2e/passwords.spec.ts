@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, signIn } from './helpers';
+import { ACCOUNTS, chooseStaffLogin, signIn } from './helpers';
 
 // Owner decision 2026-12-04: members/staff sign in with a mobile number + admin-set password; only members may
 // change their own password; mobile logins reset at the front desk; the owner keeps email reset.
 
 test('forgot password with a mobile number says to ask the front desk, not to check email', async ({ page }) => {
   await page.goto('/login');
+  await chooseStaffLogin(page);
   await page.getByRole('textbox', { name: /^mobile number or email/i }).fill('98765 43210');
   await page.getByRole('button', { name: /forgot password/i }).click();
   await expect(page.getByText(/ask the gym front desk to reset your password/i)).toBeVisible();
@@ -18,6 +19,7 @@ test('forgot password with a mobile number says to ask the front desk, not to ch
 
 test('an identifier that is neither a mobile number nor an email is rejected', async ({ page }) => {
   await page.goto('/login');
+  await chooseStaffLogin(page);
   await page.getByRole('textbox', { name: /^mobile number or email/i }).fill('12345');
   await page.getByRole('textbox', { name: /^password/i }).fill('whatever1');
   await page.getByRole('button', { name: /^sign in/i }).click();
@@ -44,6 +46,7 @@ test('a member changes their own password and signs in with the new one', async 
   await page.getByRole('main').getByRole('button', { name: /^sign out$/i }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^sign out$/i }).click();
   await expect(page).toHaveURL(/\/login/);
+  await chooseStaffLogin(page);
   await page.getByRole('textbox', { name: /^mobile number or email/i }).fill(ACCOUNTS.member.email);
   await page.getByRole('textbox', { name: /^password/i }).fill('NewPassword2026');
   await page.getByRole('button', { name: /^sign in/i }).click();

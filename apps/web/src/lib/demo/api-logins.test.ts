@@ -22,7 +22,7 @@ describe('demo admin-created mobile logins', () => {
   });
 
   it('registers a member with a login (no email) and the member signs in with the mobile number', async () => {
-    await expect(demoApi.members.create({ ...MEMBER_INPUT, create_login: true })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(demoApi.members.create({ ...MEMBER_INPUT, create_login: true, login_password: 'short1' })).rejects.toMatchObject({ code: 'VALIDATION' });
     const { member } = await demoApi.members.create({ ...MEMBER_INPUT, create_login: true, login_password: 'Gym2026pass' });
     expect(member.email ?? null).toBeNull();
     expect(member.auth_user_id).toBeTruthy();
@@ -48,6 +48,28 @@ describe('demo admin-created mobile logins', () => {
     await expect(demoApi.auth.signIn('9876501234', 'FirstPass123')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
     const user = await demoApi.auth.signIn('+91 98765 01234', 'SecondPass456');
     expect(user.role).toBe('member');
+  });
+
+  it('member login password defaults to the mobile number; resets can go back to it (owner decision 2026-12-05)', async () => {
+    const { member } = await demoApi.members.create({ ...MEMBER_INPUT, create_login: true });
+    expect(member.auth_user_id).toBeTruthy();
+    // A family member sharing the mobile gets their own login.
+    const { member: sibling } = await demoApi.members.create({ ...MEMBER_INPUT, full_name: 'Kiran Sibling Test', allow_duplicate: true, duplicate_override_reason: 'Family member' });
+    const { user_id: siblingUser } = await demoApi.members.createLogin(sibling.id);
+    expect(siblingUser).toBeTruthy();
+    // Digits other than their own mobile still need letters.
+    await expect(demoApi.members.setLoginPassword(member.auth_user_id!, '9876500000')).rejects.toMatchObject({ code: 'VALIDATION' });
+    await demoApi.members.setLoginPassword(member.auth_user_id!, 'Custom2026pass');
+    await demoApi.members.setLoginPassword(member.auth_user_id!, '9876501234');
+    await demoApi.members.setLoginPassword(member.auth_user_id!, 'Custom2026pass');
+    await demoApi.members.setLoginPassword(member.auth_user_id!);
+    // Staff passwords keep the full rule.
+    const staff = await demoApi.staff.create({ designation: 'Trainer', joining_date: '2026-12-01', create_login: true, full_name: 'Digits Staff', phone: '9876504444', email: '', password: 'StaffPass111' });
+    await expect(demoApi.staff.setLoginPassword(staff.user_id, '9876504444')).rejects.toMatchObject({ code: 'VALIDATION' });
+
+    await demoApi.auth.signOut();
+    const user = await demoApi.auth.signIn('9876501234', '9876501234');
+    expect(user).toMatchObject({ role: 'member', member_id: member.id });
   });
 
   it('adds staff with a password and no email; staff sign in by mobile and only the admin resets their password', async () => {

@@ -24,9 +24,19 @@ export const SEED = {
   ownHealthText: /lower-back tightness/i,
 };
 
+/**
+ * The sign-in screen opens on the Member tab (full name + password, owner decision 2026-12-05). Mobile-number and
+ * email logins live on the "Staff / Owner" tab; the choice is remembered, so clicking it again is harmless.
+ */
+export async function chooseStaffLogin(page: Page) {
+  await page.getByRole('tab', { name: /staff \/ owner/i }).click();
+  await expect(page.getByRole('textbox', { name: /^mobile number or email/i })).toBeVisible();
+}
+
 export async function signIn(page: Page, role: Role) {
   const account = ACCOUNTS[role];
   await page.goto('/login');
+  await chooseStaffLogin(page);
   await page.getByRole('textbox', { name: /^mobile number or email/i }).fill(account.email);
   await page.getByRole('textbox', { name: /^password/i }).fill(account.password);
   await page.getByRole('button', { name: /^sign in/i }).click();

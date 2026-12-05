@@ -76,6 +76,36 @@ body {
   overflow-wrap: break-word;
 }
 
+/*
+ * Native app (Capacitor WebView, class set in main.tsx): behave like an Android/iOS app, not a web page.
+ * - Overscroll: the browser/PWA turns it off (no pull-to-refresh reload); in the app the platform's own
+ *   edge effect (Android 12+ stretch, iOS bounce) comes back. A WebView has no pull-to-refresh to avoid.
+ * - No backdrop blur: blurring under the sticky header and tab bar is repainted on every scroll frame and
+ *   stutters on many Android GPUs. Those bars are 90-95% opaque already.
+ * - Long-press on buttons, links and bars does not select text or open the link callout.
+ */
+html.native,
+html.native body {
+  overscroll-behavior-y: auto;
+}
+
+html.native-android *,
+html.native-android *::before,
+html.native-android *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.native :is(button, a, nav, header, label, [role='button'], [role='tab'], [role='menuitem'], img, svg) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.native img {
+  -webkit-user-drag: none;
+}
+
 @layer base {
   h1, h2, h3 {
     font-family: 'Space Grotesk', system-ui, sans-serif;

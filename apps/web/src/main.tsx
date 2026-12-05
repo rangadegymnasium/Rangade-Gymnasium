@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { config as zodConfig } from 'zod';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { Capacitor } from '@capacitor/core';
 import { AuthProvider } from '@/app/auth-context';
 import { createAppQueryClient } from '@/app/query-client';
 import { ErrorBoundary } from '@/app/error-boundary';
@@ -15,6 +16,12 @@ import { Toaster } from '@/components/ui';
 // fonts.css adds the unicode-range the per-subset @fontsource files lack, so Latin Extended loads only when used.
 import '@/app/fonts.css';
 import '@/styles.css';
+
+// Native app (Capacitor): `native` / `native-android` / `native-ios` on <html> switch on app-like scrolling and
+// touch behaviour in styles.css. Set before the first render so the first frame already has it.
+if (Capacitor.isNativePlatform()) {
+  document.documentElement.classList.add('native', `native-${Capacitor.getPlatform()}`);
+}
 
 // CSP has no 'unsafe-eval': stop zod probing `new Function` (which logs a CSP violation on every load).
 zodConfig({ jitless: true });

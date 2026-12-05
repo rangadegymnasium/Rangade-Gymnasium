@@ -26,10 +26,38 @@ describe('LoginPasswordDialog', () => {
     expect(screen.getByRole('button', { name: /hide password/i })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: /create login/i }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(generated));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(generated, { useMobile: false }));
     expect(await screen.findByTestId('handover-password')).toHaveTextContent(generated);
     expect(screen.getByTestId('handover-login-id')).toHaveTextContent('98765 43210');
     expect(screen.getByText(/will not be shown again/i)).toBeInTheDocument();
+  });
+
+  it('member logins default to the mobile number and show the full-name hand-over', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<LoginPasswordDialog open onOpenChange={() => undefined} mode="create" name="Kiran Patil" phone="+91 98765 43210" onSave={onSave} memberMobileDefault />);
+    expect(screen.getByText(/members sign in with their full name and this password/i)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /use their mobile number as password/i })).toBeChecked();
+    expect(screen.queryByRole('button', { name: /generate/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /create login/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith('9876543210', { useMobile: true }));
+    expect(await screen.findByTestId('handover-login-id')).toHaveTextContent('Kiran Patil');
+    expect(screen.getByTestId('handover-password')).toHaveTextContent('9876543210');
+    expect(screen.getByText(/password: their mobile number/i)).toBeInTheDocument();
+  });
+
+  it('member custom passwords keep the letters-and-numbers rule', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<LoginPasswordDialog open onOpenChange={() => undefined} mode="reset" name="Kiran" phone="9876543210" onSave={onSave} memberMobileDefault />);
+    fireEvent.click(screen.getByRole('radio', { name: /set a custom password/i }));
+    fireEvent.change(screen.getByLabelText(/^New password/, { selector: 'input' }), { target: { value: '1234567890' } });
+    fireEvent.click(screen.getByRole('button', { name: /set new password/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/letters and numbers/i);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/^New password/, { selector: 'input' }), { target: { value: 'GoodPass1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /set new password/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith('GoodPass1234', { useMobile: false }));
+    expect(await screen.findByText(/will not be shown again/i)).toBeInTheDocument();
   });
 
   it('shows the server error and keeps the form', async () => {

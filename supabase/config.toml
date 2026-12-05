@@ -65,6 +65,12 @@ verify_jwt = true
 [functions.verify-whatsapp-template]
 verify_jwt = true
 
+[functions.member-sign-in]
+# Anonymous sign-in endpoint (members sign in by full name before they have a
+# session): no JWT. The handler only uses service-role RPCs that match the name
+# and password in the database and rate-limit failures per name.
+verify_jwt = false
+
 [functions.provider-webhook]
 # Called by Meta / Resend: no JWT. Every POST must carry a valid HMAC signature
 # (X-Hub-Signature-256 or Svix) over the raw body before anything is read.

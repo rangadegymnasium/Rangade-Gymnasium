@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { ShieldCheck } from 'lucide-react';
 import { memberFormSchema } from '@/lib/validation';
 import { gymToday } from '@/lib/dates';
-import { Button, Card, Checkbox, DateInput, Fieldset, Input, Notice, Select, Switch, Textarea } from '@/components/ui';
+import { Button, Card, Checkbox, DateInput, Fieldset, Input, Notice, RadioGroup, Select, Switch, Textarea } from '@/components/ui';
 import { passwordProblem } from '@/lib/login-id';
 import { CONSENT_WORDING_VERSION, PRIVACY_NOTICE_VERSION } from './shared';
-import { LoginPasswordField, loginIdForPhone } from '../ops/LoginCredentials';
+import { LoginPasswordField, loginIdForPhone, PASSWORD_HINT } from '../ops/LoginCredentials';
 
 /* ------------------------------------------------------------------ */
 /* Step 2 — member details + emergency contact                         */
@@ -118,11 +118,15 @@ const consentSchema = z
     payment_reminders: z.boolean(),
     rejoining_marketing: z.boolean(),
     create_login: z.boolean(),
-    /** Member app password the admin sets and hands over (login ID = the member's mobile number). */
+    /**
+     * Member app password (owner decision 2026-12-05): by default their mobile number; a custom one is optional.
+     * Members sign in with their full name + this password.
+     */
+    login_password_mode: z.enum(['mobile', 'custom']),
     login_password: z.string(),
   })
   .superRefine((values, ctx) => {
-    if (!values.create_login) return;
+    if (!values.create_login || values.login_password_mode !== 'custom') return;
     const problem = passwordProblem(values.login_password);
     if (problem) ctx.addIssue({ code: 'custom', path: ['login_password'], message: problem });
   });
@@ -165,12 +169,14 @@ export function PrivacyConsentStep({
       payment_reminders: false,
       rejoining_marketing: false,
       create_login: false,
+      login_password_mode: 'mobile',
       login_password: '',
       ...defaults,
     },
   });
   const anyChannel = watch('whatsapp_enabled') || watch('email_enabled');
   const createLogin = watch('create_login');
+  const passwordMode = watch('login_password_mode');
 
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -227,18 +233,39 @@ export function PrivacyConsentStep({
         <Fieldset legend="Member app access" description="Optional. The member can view their membership, payments and invoices.">
           <Checkbox
             label="Create a member app login"
-            description={<>Login ID is the member’s mobile number (<span className="tabular">{loginIdForPhone(phone)}</span>). You set the password and hand it over; the member can change it after signing in.</>}
+            description={<>The member signs in with their full name and a password: by default their mobile number (<span className="tabular">{loginIdForPhone(phone)}</span>). They can change it after signing in.</>}
             {...register('create_login')}
           />
+          {!createLogin && (
+            <p className="mt-2 text-xs text-muted">Not needed in most cases: the member can just sign in with their full name and mobile number, and the login is created automatically.</p>
+          )}
           {createLogin && (
-            <div className="mt-3">
+            <div className="mt-3 space-y-3">
               <Controller
                 control={control}
-                name="login_password"
+                name="login_password_mode"
                 render={({ field }) => (
-                  <LoginPasswordField label="Member app password" value={field.value} onChange={field.onChange} error={errors.login_password?.message} />
+                  <RadioGroup
+                    name="login_password_mode"
+                    label="Member app password"
+                    value={field.value}
+                    onChange={field.onChange}
+                    options={[
+                      { value: 'mobile', label: 'Use their mobile number as password (recommended)', description: <span className="tabular">{loginIdForPhone(phone)}</span> },
+                      { value: 'custom', label: 'Set a custom password', description: PASSWORD_HINT },
+                    ]}
+                  />
                 )}
               />
+              {passwordMode === 'custom' && (
+                <Controller
+                  control={control}
+                  name="login_password"
+                  render={({ field }) => (
+                    <LoginPasswordField label="Custom password" value={field.value} onChange={field.onChange} error={errors.login_password?.message} />
+                  )}
+                />
+              )}
             </div>
           )}
         </Fieldset>

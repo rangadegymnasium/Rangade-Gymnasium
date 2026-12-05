@@ -1,5 +1,8 @@
 import { errorResponse, jsonResponse, readJson, ResponseError, serve, verifyGymAdmin } from '../_shared/http.ts';
-import { loginEmailForMobile, normaliseMobile, passwordProblem } from '../_shared/logins.ts';
+import {
+  isBlankPassword, isWeakPasswordError, loginEmailForMobile, memberLoginEmailFallback, memberPasswordProblem,
+  normaliseMobile, passwordProblem, WEAK_PASSWORD_CONFIG_MESSAGE,
+} from '../_shared/logins.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,19 +30,40 @@ serve(async (request) => {
 
     // Logins are created by the admin with a mobile number + password (no email invitation). Supabase Auth
     // needs an email, so the mobile maps to an internal address that can never receive mail (_shared/logins.ts).
-    const createLogin = async (mobileInput: unknown, password: unknown, displayName: string, phone: string | null) => {
+    // Member logins (owner decision 2026-12-05): the password is optional and defaults to the member's
+    // registered 10-digit mobile number; staff keep the admin-set letters+numbers rule.
+    const createLogin = async (
+      mobileInput: unknown, passwordInput: unknown, displayName: string, phone: string | null,
+      options: { role: InviteRole; memberMobile?: string | null; memberId?: string },
+    ) => {
       const mobile = normaliseMobile(mobileInput);
       if (!mobile) throw new ResponseError(400, 'Enter a valid 10-digit mobile number for the login.');
-      const problem = passwordProblem(password);
-      if (problem) throw new ResponseError(400, problem);
-      const email = loginEmailForMobile(mobile);
-      const { data: created, error: createError } = await client.auth.admin.createUser({
-        email, password: password as string, email_confirm: true,
+      let password: string;
+      if (options.role === 'member') {
+        const memberMobile = options.memberMobile ?? mobile;
+        password = isBlankPassword(passwordInput) ? memberMobile : String(passwordInput);
+        const problem = memberPasswordProblem(password, memberMobile);
+        if (problem) throw new ResponseError(400, problem);
+      } else {
+        const problem = passwordProblem(passwordInput);
+        if (problem) throw new ResponseError(400, problem);
+        password = passwordInput as string;
+      }
+      const attempt = (email: string) => client.auth.admin.createUser({
+        email, password, email_confirm: true,
         user_metadata: { display_name: displayName, gym_id: profile.gym_id, login_mobile: mobile },
       });
+      const isTaken = (error: { message?: string } | null) => /already|exists|registered/i.test(error?.message ?? '');
+      let email = loginEmailForMobile(mobile);
+      let { data: created, error: createError } = await attempt(email);
+      if (createError && isTaken(createError) && options.memberId) {
+        // Family members can share one mobile number: give this member's login its own address.
+        email = memberLoginEmailFallback(mobile, options.memberId);
+        ({ data: created, error: createError } = await attempt(email));
+      }
       if (createError || !created.user) {
-        const taken = /already|exists|registered/i.test(createError?.message ?? '');
-        throw new ResponseError(409, taken ? 'This mobile number already has a login. Use another number or reset that login’s password.' : 'The login could not be created. Try again.');
+        if (isWeakPasswordError(createError)) throw new ResponseError(503, WEAK_PASSWORD_CONFIG_MESSAGE);
+        throw new ResponseError(409, isTaken(createError) ? 'This mobile number already has a login. Use another number or reset that login’s password.' : 'The login could not be created. Try again.');
       }
       const { error: profileError } = await client.from('profiles').insert({
         id: created.user.id, gym_id: profile.gym_id, email, display_name: displayName,
@@ -70,7 +94,10 @@ serve(async (request) => {
       if (!['staff', 'member'].includes(role)) throw new ResponseError(400, 'Only staff and member logins can be created here.');
       const displayName = String(body.display_name ?? '').trim().slice(0, 120);
       if (displayName.length < 2) throw new ResponseError(400, 'Enter the account holder’s name.');
-      const userId = await createLogin(body.mobile ?? body.phone, body.password, displayName, String(body.phone ?? '').trim().slice(0, 20) || null);
+      const phone = String(body.phone ?? '').trim().slice(0, 20) || null;
+      const userId = await createLogin(body.mobile ?? body.phone, body.password, displayName, phone, {
+        role, memberMobile: role === 'member' ? normaliseMobile(body.phone ?? body.mobile) : undefined,
+      });
       await audit('account.login_created', userId, { role });
       return jsonResponse({ user_id: userId });
     }
@@ -143,13 +170,16 @@ serve(async (request) => {
     }
 
     if (action === 'create_member_login') {
-      // Login for an existing member: their mobile number (or the one given) + the admin's password.
+      // Login for an existing member: their mobile number (or the one given) + a password that defaults to
+      // their registered mobile number.
       const memberId = accountId(body.member_id, 'Member ID is required.');
       const { data: member } = await client.from('members')
         .select('id, gym_id, full_name, phone, auth_user_id').eq('id', memberId).eq('gym_id', profile.gym_id).maybeSingle();
       if (!member) throw new ResponseError(404, 'Member record not found.');
       if (member.auth_user_id) throw new ResponseError(409, 'This member already has a login. Reset its password instead.');
-      const userId = await createLogin(body.mobile ?? member.phone, body.password, member.full_name, member.phone || null);
+      const userId = await createLogin(body.mobile ?? member.phone, body.password, member.full_name, member.phone || null, {
+        role: 'member', memberMobile: normaliseMobile(member.phone), memberId,
+      });
       const { error: linkError } = await client.rpc('member_link_login', {
         p_member_id: memberId, p_user_id: userId, p_actor: profile.id,
       });
@@ -164,25 +194,44 @@ serve(async (request) => {
 
     if (action === 'set_password') {
       // Admin sets a new password for a member or staff login (staff cannot change their own: master 11.4).
+      // Member logins may be reset to (or set to) the member's registered mobile number.
       const userId = accountId(body.user_id);
-      const problem = passwordProblem(body.password);
-      if (problem) throw new ResponseError(400, problem);
       if (userId === profile.id) throw new ResponseError(400, 'Change your own password from your account settings.');
       const [{ data: target }, { data: role }] = await Promise.all([
         client.from('profiles').select('id').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle(),
         client.from('user_roles').select('role').eq('user_id', userId).eq('gym_id', profile.gym_id).maybeSingle(),
       ]);
       if (!target || !role || !['staff', 'member'].includes(role.role)) throw new ResponseError(404, 'Member or staff login not found.');
-      if (role.role === 'staff') {
+      let password: string;
+      if (role.role === 'member') {
+        const { data: member } = await client.from('members').select('phone')
+          .eq('auth_user_id', userId).eq('gym_id', profile.gym_id).maybeSingle();
+        const memberMobile = normaliseMobile(member?.phone);
+        if (body.reset_to_mobile === true) {
+          if (!memberMobile) throw new ResponseError(400, 'This member has no valid 10-digit mobile number on record. Set a custom password instead.');
+          password = memberMobile;
+        } else {
+          const problem = memberPasswordProblem(body.password, memberMobile);
+          if (problem) throw new ResponseError(400, problem);
+          password = body.password as string;
+        }
+      } else {
+        if (body.reset_to_mobile === true) throw new ResponseError(400, 'Staff passwords cannot be reset to the mobile number. Set a new password instead.');
+        const problem = passwordProblem(body.password);
+        if (problem) throw new ResponseError(400, problem);
+        password = body.password as string;
         const { error: allowError } = await client.rpc('account_password_change_allow', { p_user_id: userId });
         if (allowError) throw new ResponseError(500, 'The password could not be changed. Try again.');
       }
-      const { error: updateError } = await client.auth.admin.updateUserById(userId, { password: body.password as string });
-      if (updateError) throw new ResponseError(500, 'The password could not be changed. Try again.');
+      const { error: updateError } = await client.auth.admin.updateUserById(userId, { password });
+      if (updateError) {
+        if (isWeakPasswordError(updateError)) throw new ResponseError(503, WEAK_PASSWORD_CONFIG_MESSAGE);
+        throw new ResponseError(500, 'The password could not be changed. Try again.');
+      }
       // Sign the account out everywhere so the old password's sessions end.
       const { error: revokeError } = await client.rpc('auth_revoke_sessions', { p_user_id: userId });
       if (revokeError) console.error('Session revocation failed', revokeError.code ?? 'unknown');
-      await audit('account.password_set_by_admin', userId, { role: role.role });
+      await audit('account.password_set_by_admin', userId, { role: role.role, reset_to_mobile: body.reset_to_mobile === true });
       return jsonResponse({ user_id: userId, password_set: true });
     }
 

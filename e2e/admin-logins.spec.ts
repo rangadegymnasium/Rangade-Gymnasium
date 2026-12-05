@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { callApi, dialog, signIn } from './helpers';
+import { callApi, chooseStaffLogin, dialog, signIn } from './helpers';
 
 // Owner decision 2026-12-04: the admin creates member and staff logins. Login ID = the 10-digit mobile number,
 // password = one the admin sets and hands over. No email invitations.
+// Owner decision 2026-12-05: members sign in with their full name; their password defaults to their mobile number.
 
 function uniqueMobile(prefix: string) {
   return `${prefix}${String(Date.now()).slice(-8)}`;
@@ -18,6 +19,7 @@ async function signOut(page: Page) {
 }
 
 async function signInWithMobile(page: Page, mobile: string, password: string) {
+  await chooseStaffLogin(page);
   await page.getByRole('textbox', { name: /^mobile number or email/i }).fill(mobile);
   await page.getByRole('textbox', { name: /^password/i }).fill(password);
   await page.getByRole('button', { name: /^sign in/i }).click();
@@ -51,11 +53,13 @@ test.describe('admin-created member logins', () => {
     await page.getByRole('checkbox', { name: /privacy notice|acknowledges/i }).check();
     await page.getByRole('checkbox', { name: /create a member app login/i }).check();
     await expect(page.getByText(spaced(mobile)).first()).toBeVisible();
-    // A weak password is refused before anything is saved.
-    await page.getByLabel(/member app password/i).fill('short');
+    // Default: their mobile number. A custom password must still be strong.
+    await expect(page.getByRole('radio', { name: /use their mobile number as password/i })).toBeChecked();
+    await page.getByRole('radio', { name: /set a custom password/i }).check();
+    await page.getByLabel(/^custom password/i).fill('short');
     await page.getByRole('button', { name: /create member/i }).click();
     await expect(page.getByText(/at least 10 characters/i).filter({ visible: true }).first()).toBeVisible();
-    const password = await generatePassword(page, /member app password/i);
+    const password = await generatePassword(page, /^custom password/i);
     await page.getByRole('button', { name: /create member/i }).click();
     await expect(page.getByText(/RG-\d{4}-\d{4}/).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
 
@@ -76,13 +80,14 @@ test.describe('admin-created member logins', () => {
     await page.getByRole('button', { name: /more actions/i }).click();
     await page.getByRole('menuitem', { name: /create member login/i }).click();
     const create = dialog(page);
+    await expect(create.getByText(/members sign in with their full name and this password/i)).toBeVisible();
     await expect(create.getByText(spaced(mobile))).toBeVisible();
-    await expect(create.getByRole('button', { name: /show password/i })).toHaveAttribute('aria-pressed', 'false');
-    const password = await generatePassword(create);
+    // Default: the password is their mobile number.
+    await expect(create.getByRole('radio', { name: /use their mobile number as password/i })).toBeChecked();
+    const password = mobile;
     await create.getByRole('button', { name: /^create login$/i }).click();
-    await expect(create.getByTestId('handover-login-id')).toHaveText(spaced(mobile));
+    await expect(create.getByTestId('handover-login-id')).toHaveText(name);
     await expect(create.getByTestId('handover-password')).toHaveText(password);
-    await expect(create.getByText(/will not be shown again/i)).toBeVisible();
     await create.getByRole('button', { name: /^done$/i }).click();
     await expect(page.getByText(/member app access/i).first()).toBeVisible();
 
@@ -90,9 +95,12 @@ test.describe('admin-created member logins', () => {
     await page.getByRole('button', { name: /more actions/i }).click();
     await page.getByRole('menuitem', { name: /reset login password/i }).click();
     const reset = dialog(page);
+    await reset.getByRole('radio', { name: /set a custom password/i }).check();
+    await expect(reset.getByRole('button', { name: /show password/i })).toHaveAttribute('aria-pressed', 'false');
     const newPassword = await generatePassword(reset);
     await reset.getByRole('button', { name: /set new password/i }).click();
     await expect(reset.getByTestId('handover-password')).toHaveText(newPassword);
+    await expect(reset.getByText(/will not be shown again/i)).toBeVisible();
     await reset.getByRole('button', { name: /^done$/i }).click();
 
     await signOut(page);

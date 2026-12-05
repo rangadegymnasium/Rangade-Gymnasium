@@ -218,10 +218,13 @@ export interface AppApi {
     archiveNote(noteId: string, reason?: string): Promise<MemberNote>;
     /** Staff-safe member view: no health, payment or balance data. */
     staffSummary(memberId: string): Promise<StaffMemberSummary>;
-    /** Admin: creates a login for an existing member — their mobile number + a password the admin gives them. */
-    createLogin(memberId: string, password: string): Promise<{ member_id: string; user_id: string }>;
-    /** Admin: sets a new password for a member login (signs it out everywhere). */
-    setLoginPassword(userId: string, password: string): Promise<void>;
+    /**
+     * Admin: creates a login for an existing member. Members sign in with their full name; the password
+     * defaults to their registered mobile number when omitted (owner decision 2026-12-05).
+     */
+    createLogin(memberId: string, password?: string): Promise<{ member_id: string; user_id: string }>;
+    /** Admin: sets a new password for a member login (signs it out everywhere). Omit it to reset to their mobile number. */
+    setLoginPassword(userId: string, password?: string): Promise<void>;
   };
   health: {
     list(memberId: string): Promise<HealthDeclaration[]>;

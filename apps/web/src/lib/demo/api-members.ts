@@ -27,8 +27,7 @@ import {
   logHealthAccess,
 } from './helpers';
 import { recordCommunicationConsent } from './notifications';
-import { loginEmailForMobile, normaliseMobile } from '@/lib/login-id';
-import { demoCreateMobileLogin } from './api-extras';
+import { demoCreateMemberLogin } from './api-extras';
 
 function duplicateCandidates(phone: string, excludeId?: string): MemberDuplicate[] {
   const database = db();
@@ -235,13 +234,15 @@ export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'arch
     };
 
     if (input.create_login) {
-      const loginId = demoCreateMobileLogin(database, input.phone, input.login_password ?? '');
+      // No password: it defaults to the member's mobile number (owner decision 2026-12-05).
+      const login = demoCreateMemberLogin(database, input.phone, input.login_password || undefined, memberId);
+      const loginId = login.userId;
       member.auth_user_id = loginId;
       database.profiles.push({
         id: loginId,
         gym_id: database.gym.id,
-        email: loginEmailForMobile(normaliseMobile(input.phone) as string),
-        password: input.login_password ?? '',
+        email: login.email,
+        password: login.password,
         display_name: member.full_name,
         phone: phone.e164,
         role: 'member',

@@ -32,7 +32,7 @@ import {
   requireStaffOrAdmin,
 } from './helpers';
 import type { DemoDb } from './types';
-import { loginEmailForMobile, normaliseMobile, passwordProblem } from '@/lib/login-id';
+import { LOGIN_EMAIL_DOMAIN, loginEmailForMobile, normaliseMobile, passwordProblem } from '@/lib/login-id';
 
 const NOTE_CATEGORIES: MemberNoteCategory[] = ['general', 'front_desk', 'follow_up', 'locker', 'other'];
 const PRIVACY_TYPES: PrivacyRequestType[] = ['access', 'correction', 'deletion', 'consent_withdrawal', 'grievance', 'other'];
@@ -66,15 +66,48 @@ export function demoCreateMobileLogin(database: ReturnType<typeof db>, phone: st
   return newId();
 }
 
-function demoSetLoginPassword(userId: string, password: string, role: 'member' | 'staff'): void {
+/**
+ * Member login (owner decision 2026-12-05): the password defaults to the member's registered mobile number,
+ * which is accepted even though it is digits only; any other password follows the normal rule. Family members
+ * sharing a mobile get `<mobile>-<member id prefix>@…` as their internal login address.
+ */
+export function demoCreateMemberLogin(
+  database: ReturnType<typeof db>, phone: string, password: string | undefined, memberId: string,
+): { userId: string; email: string; password: string } {
+  const mobile = normaliseMobile(phone);
+  if (!mobile) throw new ApiError('VALIDATION', 'Enter a valid 10-digit mobile number for the login.');
+  const finalPassword = password ? password : mobile;
+  const problem = finalPassword === mobile ? null : passwordProblem(finalPassword);
+  if (problem) throw new ApiError('VALIDATION', problem);
+  const taken = (email: string) => database.profiles.some((candidate) => candidate.email.toLowerCase() === email);
+  let email = loginEmailForMobile(mobile);
+  if (taken(email)) email = `${mobile}-${memberId.slice(0, 8).toLowerCase()}@${LOGIN_EMAIL_DOMAIN}`;
+  if (taken(email)) throw new ApiError('CONFLICT', 'This member already has a login. Reset its password instead.');
+  return { userId: newId(), email, password: finalPassword };
+}
+
+function demoSetLoginPassword(userId: string, password: string | undefined, role: 'member' | 'staff'): void {
   const database = db();
   const profile = requireAdmin(database);
-  const problem = passwordProblem(password);
-  if (problem) throw new ApiError('VALIDATION', problem);
+  let next = password ?? '';
+  if (role === 'member') {
+    const member = database.members.find((candidate) => candidate.auth_user_id === userId);
+    const mobile = normaliseMobile(member?.phone);
+    if (!password) {
+      if (!mobile) throw new ApiError('VALIDATION', 'This member has no valid 10-digit mobile number on record. Set a custom password instead.');
+      next = mobile;
+    } else if (password !== mobile) {
+      const problem = passwordProblem(password);
+      if (problem) throw new ApiError('VALIDATION', problem);
+    }
+  } else {
+    const problem = passwordProblem(next);
+    if (problem) throw new ApiError('VALIDATION', problem);
+  }
   const target = database.profiles.find((candidate) => candidate.id === userId && candidate.role === role);
   if (!target) throw new ApiError('NOT_FOUND', 'Member or staff login not found.');
-  target.password = password;
-  addAudit(database, 'account.password_set_by_admin', 'profile', target.id, { context: { role }, profile });
+  target.password = next;
+  addAudit(database, 'account.password_set_by_admin', 'profile', target.id, { context: { role, reset_to_mobile: role === 'member' && !password }, profile });
   commit(database);
 }
 
@@ -87,9 +120,10 @@ export const demoMemberExtras: Pick<AppApi['members'], 'notes' | 'addNote' | 'ar
     const profile = requireAdmin(database);
     const member = memberOrThrow(database, memberId);
     if (member.auth_user_id) throw new ApiError('CONFLICT', 'This member already has a login. Reset its password instead.');
-    const userId = demoCreateMobileLogin(database, member.phone, password);
+    const login = demoCreateMemberLogin(database, member.phone, password, member.id);
+    const userId = login.userId;
     database.profiles.push({
-      id: userId, gym_id: database.gym.id, email: loginEmailForMobile(normaliseMobile(member.phone) as string), password,
+      id: userId, gym_id: database.gym.id, email: login.email, password: login.password,
       display_name: member.full_name, phone: member.phone, role: 'member', account_status: 'active', member_id: member.id, staff_id: null,
     });
     member.auth_user_id = userId;

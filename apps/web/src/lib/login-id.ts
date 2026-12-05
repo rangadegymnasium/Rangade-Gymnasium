@@ -38,6 +38,33 @@ export function isMobileIdentifier(identifier: string): boolean {
   return !identifier.includes('@') && normaliseMobile(identifier) !== null;
 }
 
+/** Longest full name accepted on the sign-in screen. */
+export const NAME_MAX = 120;
+
+/**
+ * Members sign in with their registered full name + password (owner decision, 2026-12-05). True when the identifier
+ * reads as a name: not an email, not a mobile number, contains a letter, at least 2 characters.
+ */
+export function isNameIdentifier(identifier: string): boolean {
+  const value = identifier.trim();
+  if (value.length < 2 || value.length > NAME_MAX || value.includes('@')) return false;
+  if (normaliseMobile(value) !== null) return false;
+  return /\p{L}/u.test(value);
+}
+
+/** A full name compared the way the server does: trimmed, inner spaces collapsed, case-insensitive. */
+export function normaliseFullName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-IN');
+}
+
+/** Problem with a typed member full name, or null when it can be sent to the server. */
+export function memberNameProblem(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Enter your full name';
+  if (trimmed.length > NAME_MAX) return 'That name is too long';
+  return isNameIdentifier(trimmed) ? null : 'Enter your full name as registered with the gym';
+}
+
 /** How to show a login to people: "98765 43210" for mobile logins, the email otherwise. */
 export function displayLoginId(email: string | null | undefined): string {
   if (!email) return '';

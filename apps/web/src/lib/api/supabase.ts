@@ -66,7 +66,7 @@ import type {
   AttendanceCorrectionEntry,
   PausedMember,
 } from '@/types/domain';
-import { authEmailFromIdentifier, passwordProblem } from '@/lib/login-id';
+import { authEmailFromIdentifier, isNameIdentifier, normaliseMobile, passwordProblem } from '@/lib/login-id';
 
 const API_ERROR_CODES: ApiErrorCode[] = [
   'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'VALIDATION', 'DUPLICATE_MEMBER',
@@ -157,14 +157,52 @@ async function membershipById(id: string): Promise<Membership> {
   return rpc<Membership>('membership_get', { p_membership_id: id });
 }
 
+/**
+ * Maps a `member-sign-in` edge function failure (FunctionsHttpError / FunctionsRelayError / FunctionsFetchError) to
+ * an ApiError. Never says whether a member with that name exists.
+ */
+function memberSignInError(error: unknown): ApiError {
+  const e = (error ?? {}) as { name?: string; message?: string; context?: unknown };
+  const context = e.context as { status?: unknown } | null | undefined;
+  const status = typeof context?.status === 'number' ? context.status : 0;
+  if (status === 401 || status === 400 || status === 404) return new ApiError('UNAUTHENTICATED', 'The name or password is incorrect.');
+  if (status === 429) return new ApiError('RATE_LIMITED', 'Too many attempts. Please wait a few minutes and try again.');
+  if (status === 503) return new ApiError('NOT_CONFIGURED', 'Member sign-in is not available right now.');
+  if (status >= 500 || e.name === 'FunctionsRelayError') {
+    return new ApiError('PROVIDER_ERROR', 'The sign-in service is temporarily unavailable. Please try again shortly.');
+  }
+  if (e.name === 'FunctionsFetchError' || /failed to fetch|networkerror|load failed|network request failed/i.test(e.message ?? '')) {
+    return new ApiError('UNKNOWN', 'Network unavailable. Check your connection and try again.');
+  }
+  return new ApiError('UNKNOWN', e.message || 'The request could not be completed.');
+}
+
+/** Members sign in with their registered full name: the server finds (or first creates) their login's Auth email. */
+async function resolveMemberLoginEmail(fullName: string, password: string): Promise<string> {
+  const { data, error } = await getClient().functions.invoke('member-sign-in', {
+    body: { action: 'resolve', full_name: fullName.trim().replace(/\s+/g, ' '), password },
+  });
+  if (error) throw memberSignInError(error);
+  const email = (data as { email?: unknown } | null)?.email;
+  if (typeof email !== 'string' || !email.includes('@')) throw new ApiError('UNAUTHENTICATED', 'The name or password is incorrect.');
+  return email;
+}
+
 export const supabaseApi: AppApi = {
   mode: 'supabase',
 
   auth: {
     async signIn(identifier, password) {
-      // Members and staff sign in with their mobile number; the owner/admin with email (lib/login-id.ts).
-      const email = authEmailFromIdentifier(identifier);
-      if (!email) throw new ApiError('VALIDATION', 'Enter your 10-digit mobile number or email address.');
+      // Members sign in with their registered full name (resolved by the member-sign-in edge function); staff with
+      // their mobile number; the owner/admin with email (lib/login-id.ts).
+      const byName = isNameIdentifier(identifier);
+      // A member's first password is their mobile number, stored as the bare 10 digits: "+91 98765 43210" or
+      // "98765-43210" typed on the name sign-in means the same password.
+      if (byName && /^[\d\s+()-]+$/.test(password)) password = normaliseMobile(password) ?? password;
+      const email = byName
+        ? await resolveMemberLoginEmail(identifier, password)
+        : authEmailFromIdentifier(identifier);
+      if (!email) throw new ApiError('VALIDATION', 'Enter your full name, 10-digit mobile number or email address.');
       const { error } = await getClient().auth.signInWithPassword({ email, password });
       if (error) {
         // Server-side audit of the failure (hashed address, rate-capped). Never
@@ -194,6 +232,9 @@ export const supabaseApi: AppApi = {
       if (!email.includes('@')) {
         throw new ApiError('VALIDATION', 'Mobile-number logins are reset by the gym. Ask the front desk for a new password.');
       }
+      // Members may reset with the email they gave the gym: the member-sign-in function prepares that member's login
+      // for an email reset first. It always answers ok (no account-existence signal); its failure never blocks the reset.
+      await getClient().functions.invoke('member-sign-in', { body: { action: 'reset', email: email.trim() } }).catch(() => undefined);
       const redirectTo = `${window.location.origin}/reset-password`;
       const { error } = await getClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
       if (error) throw toAuthApiError(error);
@@ -246,9 +287,10 @@ export const supabaseApi: AppApi = {
       let authUserId: string | undefined;
       const { login_password: loginPassword, ...memberInput } = input;
       if (input.create_login) {
-        if (!loginPassword) throw new ApiError('VALIDATION', 'Set a password for the member’s login.');
+        // No password: the server uses the member's mobile number (owner decision 2026-12-05).
         const account = await invoke<{ user_id: string }>('admin-user', {
-          action: 'create_login', role: 'member', mobile: input.phone, phone: input.phone, password: loginPassword, display_name: input.full_name,
+          action: 'create_login', role: 'member', mobile: input.phone, phone: input.phone, display_name: input.full_name,
+          ...(loginPassword ? { password: loginPassword } : {}),
         });
         authUserId = account.user_id;
       }
@@ -273,8 +315,11 @@ export const supabaseApi: AppApi = {
     addNote: (memberId: string, body: string, category = 'general') => rpc<MemberNote>('member_note_add', { p_member_id: memberId, p_body: body, p_category: category }),
     archiveNote: (noteId: string, reason?: string) => rpc<MemberNote>('member_note_archive', { p_note_id: noteId, p_reason: reason ?? null }),
     staffSummary: (memberId: string) => rpc<StaffMemberSummary>('staff_member_summary', { p_member_id: memberId }),
-    createLogin: (memberId: string, password: string) => invoke<{ member_id: string; user_id: string }>('admin-user', { action: 'create_member_login', member_id: memberId, password }),
-    async setLoginPassword(userId: string, password: string) { await invoke('admin-user', { action: 'set_password', user_id: userId, password }); },
+    createLogin: (memberId: string, password?: string) =>
+      invoke<{ member_id: string; user_id: string }>('admin-user', { action: 'create_member_login', member_id: memberId, ...(password ? { password } : {}) }),
+    async setLoginPassword(userId: string, password?: string) {
+      await invoke('admin-user', { action: 'set_password', user_id: userId, ...(password ? { password } : { reset_to_mobile: true }) });
+    },
   },
 
   health: {

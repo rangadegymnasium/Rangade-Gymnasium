@@ -31,6 +31,7 @@ import { MembershipPlanForm, PaymentForm, type PaymentSubmit, type PlanSubmit } 
 import { CONSENT_WORDING_VERSION, DEFAULT_HEALTH_FLAG_REASON, PRIVACY_NOTICE_VERSION, downloadBlob, shareOrDownload } from './members/shared';
 import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 import { CredentialsHandover, LoginPasswordDialog, loginIdForPhone } from './ops/LoginCredentials';
+import { normaliseMobile } from '@/lib/login-id';
 
 const STEPS = ['Duplicate check', 'Details', 'Privacy & consent', 'Health declaration', 'Plan', 'Payment', 'Invoice'] as const;
 
@@ -138,7 +139,8 @@ export default function AdminMemberRegistration() {
         privacy_notice_version: PRIVACY_NOTICE_VERSION,
         consent_wording_version: CONSENT_WORDING_VERSION,
         create_login: consent.create_login,
-        login_password: consent.create_login ? consent.login_password : undefined,
+        // Blank = the member's mobile number (owner decision 2026-12-05).
+        login_password: consent.create_login && consent.login_password_mode === 'custom' ? consent.login_password : undefined,
         whatsapp_enabled: consent.whatsapp_enabled,
         email_enabled: Boolean(d.email) && consent.email_enabled,
         service_updates: consent.service_updates,
@@ -500,8 +502,11 @@ function DoneStep({ state }: { state: WizardState }) {
   const qc = useQueryClient();
   const [loginDialog, setLoginDialog] = useState(false);
   const [loginCreatedNow, setLoginCreatedNow] = useState(false);
-  // Password chosen at registration: shown once here for hand-over (never stored).
-  const registrationPassword = state.consent?.create_login && member.auth_user_id ? state.consent.login_password : null;
+  // Password chosen at registration: shown once here for hand-over (never stored). Default: their mobile number.
+  const registrationUsesMobile = state.consent?.login_password_mode !== 'custom';
+  const registrationPassword = state.consent?.create_login && member.auth_user_id
+    ? registrationUsesMobile ? normaliseMobile(member.phone) : state.consent.login_password
+    : null;
   const hasLogin = loginCreatedNow || Boolean(member.auth_user_id);
 
   return (
@@ -560,12 +565,12 @@ function DoneStep({ state }: { state: WizardState }) {
       )}
 
       {registrationPassword ? (
-        <CredentialsHandover name={member.full_name} loginId={loginIdForPhone(member.phone)} password={registrationPassword} />
+        <CredentialsHandover name={member.full_name} loginId={loginIdForPhone(member.phone)} password={registrationPassword} member passwordIsMobile={registrationUsesMobile} />
       ) : (
         <Notice tone={hasLogin ? 'positive' : 'info'} icon={<KeyRound />} title={hasLogin ? 'Member app login created' : 'No member app login yet'}>
           {hasLogin
-            ? `The member signs in with their mobile number (${loginIdForPhone(member.phone)}). If the password is lost, reset it from the member’s record.`
-            : 'The member did not ask for a login at registration. You can create one now (mobile number + a password you set) or later from the member’s record.'}
+            ? `The member signs in with their full name (${member.full_name}) and their password. If it is lost, reset it to their mobile number from the member’s record.`
+            : 'No login was created at registration. The member can simply sign in with their full name and mobile number, and the login is created automatically. You can also create one now or later from the member’s record.'}
           {!hasLogin && (
             <div className="mt-3">
               <Button size="sm" variant="secondary" leftIcon={<KeyRound aria-hidden className="size-4" />} onClick={() => setLoginDialog(true)}>
@@ -581,11 +586,12 @@ function DoneStep({ state }: { state: WizardState }) {
         mode="create"
         name={member.full_name}
         phone={member.phone}
-        onSave={(password) => api.members.createLogin(member.id, password)}
+        memberMobileDefault
+        onSave={(password, { useMobile }) => api.members.createLogin(member.id, useMobile ? undefined : password)}
         onSaved={() => {
           setLoginCreatedNow(true);
           void qc.invalidateQueries({ queryKey: ['member', member.id] });
-          toast.success('Member login created', { description: `Login ID ${loginIdForPhone(member.phone)}. Hand the password over in person.` });
+          toast.success('Member login created', { description: `${member.full_name} signs in with their full name and the password you chose.` });
         }}
       />
 

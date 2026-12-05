@@ -11096,7 +11096,10 @@ declare
   v_try integer := 0;
 begin
   loop
-    v_bytes := gen_random_bytes(6);
+    -- Core gen_random_uuid(), not pgcrypto's gen_random_bytes: on Supabase
+    -- pgcrypto lives in the extensions schema, outside this search_path.
+    -- Bytes 0-5 of a v4 UUID are fully random.
+    v_bytes := uuid_send(gen_random_uuid());
     v_ref := 'RGP-';
     for i in 0..5 loop
       v_ref := v_ref || substr(v_alphabet, (get_byte(v_bytes, i) % 30) + 1, 1);
@@ -19425,3 +19428,210 @@ end;
 $$;
 revoke all on function member_link_login(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function member_link_login(uuid, uuid, uuid) to service_role;
+
+
+-- -----------------------------------------------------------------------------
+-- 11.5 Member sign-in by full name (owner, 2026-12-05): members sign in with
+-- their registered full name + a password that is their registered 10-digit
+-- mobile number, unless they changed it later. Email is optional and only used
+-- for password reset. Staff/owner sign-in is unchanged. A member with no login
+-- yet gets one the first time they sign in with name + mobile number. All of it
+-- runs through the anonymous member-sign-in edge function (service role); none
+-- of these functions is callable by anon or authenticated.
+-- -----------------------------------------------------------------------------
+
+-- 11.5.1 Name key: lower case, trimmed, internal whitespace collapsed to one space.
+create or replace function public.member_login_name_key(p text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select lower(btrim(regexp_replace(coalesce(p, ''), '\s+', ' ', 'g')));
+$$;
+revoke all on function public.member_login_name_key(text) from public, anon, authenticated;
+grant execute on function public.member_login_name_key(text) to service_role;
+
+create index if not exists members_login_name_key_idx on public.members (public.member_login_name_key(full_name));
+
+-- 11.5.2 Failed name sign-ins per name key (rate limit). Server-only table.
+create table if not exists public.member_login_attempts (
+  name_key text not null,
+  attempted_at timestamptz not null default now()
+);
+create index if not exists member_login_attempts_key_idx on public.member_login_attempts (name_key, attempted_at);
+alter table public.member_login_attempts enable row level security;
+revoke all on public.member_login_attempts from public, anon, authenticated;
+grant select, insert, update, delete on public.member_login_attempts to service_role;
+drop policy if exists member_login_attempts_deny_all on public.member_login_attempts;
+create policy member_login_attempts_deny_all on public.member_login_attempts
+  for all to authenticated using (false) with check (false);
+
+-- 11.5.3 member_login_resolve: full name + password -> what the edge function does next.
+--   {"status":"ok","email"}       an existing member login accepts this password: sign in with that email
+--   {"status":"create",...}       no login yet and the password is the member's registered mobile number
+--   {"status":"invalid"}          nothing matched (counted towards the rate limit)
+--   {"status":"rate_limited"}     10 failures for this name in the last 15 minutes
+-- pgcrypto's crypt() lives in schema extensions on Supabase (public in plain Postgres).
+create or replace function public.member_login_resolve(p_full_name text, p_password text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_key text := coalesce(member_login_name_key(p_full_name), '');
+  v_password text := coalesce(p_password, '');
+  v_digits text;
+  v_mobile text;
+  v_create record;
+  v_create_id uuid;
+  r record;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the sign-in service can resolve member logins.'); end if;
+  if length(v_key) < 2 or length(v_key) > 200 or length(v_password) > 200 then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  -- One resolution per name at a time, so the failure count cannot be raced past.
+  perform pg_advisory_xact_lock(hashtextextended('member_login:' || v_key, 0));
+  if (select count(*) from member_login_attempts a
+      where a.name_key = v_key and a.attempted_at > now() - interval '15 minutes') >= 10 then
+    return jsonb_build_object('status', 'rate_limited');
+  end if;
+
+  -- The password as a mobile number: digits with optional spaces, +, -, ( ); 91 / 0 prefixes accepted.
+  if v_password ~ '^[0-9+() -]+$' then
+    v_digits := regexp_replace(v_password, '\D', '', 'g');
+    if length(v_digits) = 12 and left(v_digits, 2) = '91' then
+      v_digits := right(v_digits, 10);
+    elsif length(v_digits) = 11 and left(v_digits, 1) = '0' then
+      v_digits := right(v_digits, 10);
+    end if;
+    if v_digits ~ '^[6-9][0-9]{9}$' then v_mobile := v_digits; end if;
+  end if;
+
+  for r in
+    select m.id, m.gym_id, m.full_name, m.phone, m.email, m.auth_user_id,
+           u.email as auth_email, u.encrypted_password
+    from members m
+    left join auth.users u on u.id = m.auth_user_id
+    where member_login_name_key(m.full_name) = v_key
+      and m.status <> 'cancelled'
+      and m.merged_into_member_id is null
+    order by m.created_at, m.id
+    limit 20
+  loop
+    if r.auth_user_id is not null then
+      -- Only bcrypt hashes (what Supabase Auth writes); anything else is skipped.
+      if r.auth_email is not null and r.encrypted_password ~ '^\$2[abxy]\$' then
+        begin
+          if crypt(v_password, r.encrypted_password) = r.encrypted_password then
+            delete from member_login_attempts where name_key = v_key;
+            return jsonb_build_object('status', 'ok', 'email', r.auth_email);
+          end if;
+        exception when others then
+          null; -- unreadable hash: treat as no match
+        end;
+      end if;
+    elsif v_mobile is not null and v_create_id is null and r.phone = '+91' || v_mobile then
+      v_create := r;
+      v_create_id := r.id;
+    end if;
+  end loop;
+
+  if v_create_id is not null then
+    return jsonb_build_object(
+      'status', 'create',
+      'member_id', v_create.id,
+      'gym_id', v_create.gym_id,
+      'full_name', v_create.full_name,
+      'mobile', v_mobile,
+      'email', nullif(lower(btrim(coalesce(v_create.email, ''))), '')
+    );
+  end if;
+
+  delete from member_login_attempts where attempted_at < now() - interval '1 day';
+  insert into member_login_attempts (name_key) values (v_key);
+  return jsonb_build_object('status', 'invalid');
+end;
+$$;
+revoke all on function public.member_login_resolve(text, text) from public, anon, authenticated;
+grant execute on function public.member_login_resolve(text, text) to service_role;
+
+-- 11.5.4 member_self_link_login: links a login the sign-in function just created
+-- (status 'invited', unlinked, same gym) to the member and activates it. Like
+-- member_link_login (11.4.3) but there is no admin actor.
+create or replace function public.member_self_link_login(p_member_id uuid, p_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_profile profiles;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the sign-in service can link member logins.'); end if;
+  select * into v_member from members where id = p_member_id for update;
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  if v_member.auth_user_id is not null then perform app_error('CONFLICT', 'This member already has a login.'); end if;
+  if v_member.status = 'cancelled' or v_member.merged_into_member_id is not null then
+    perform app_error('CONFLICT', 'This member record cannot sign in.');
+  end if;
+  select * into v_profile from profiles where id = p_user_id for update;
+  if v_profile.id is null or v_profile.gym_id <> v_member.gym_id or v_profile.account_status <> 'invited'
+     or exists (select 1 from members m where m.auth_user_id = p_user_id)
+     or exists (select 1 from staff_profiles s where s.user_id = p_user_id)
+     or exists (select 1 from user_roles r where r.user_id = p_user_id) then
+    perform app_error('CONFLICT', 'The new login was not found or is already in use.');
+  end if;
+  update members set auth_user_id = p_user_id, updated_at = now() where id = p_member_id;
+  insert into user_roles (user_id, gym_id, role, permissions, assigned_by)
+  values (p_user_id, v_member.gym_id, 'member', '{}'::jsonb, null);
+  update profiles set account_status = 'active', updated_at = now() where id = p_user_id;
+  insert into audit_logs (gym_id, actor_id, actor_role, action, entity_type, entity_id, context)
+  values (v_member.gym_id, null, null, 'member.login_self_created', 'member', p_member_id,
+    jsonb_build_object('user_id', p_user_id));
+  return jsonb_build_object('member_id', p_member_id, 'user_id', p_user_id);
+end;
+$$;
+revoke all on function public.member_self_link_login(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.member_self_link_login(uuid, uuid) to service_role;
+
+-- 11.5.5 member_reset_email_targets: active member logins whose member record
+-- has this email. The sign-in function moves each Auth login onto that email
+-- (logins may use an internal mobile address) before Auth sends the reset mail.
+create or replace function public.member_reset_email_targets(p_email text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_result jsonb;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the sign-in service can look up reset targets.'); end if;
+  if v_email = '' then return '[]'::jsonb; end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'user_id', t.user_id, 'auth_email', t.auth_email, 'member_email', t.member_email
+         ) order by t.created_at), '[]'::jsonb)
+    into v_result
+  from (
+    select m.auth_user_id as user_id, u.email as auth_email, lower(btrim(m.email)) as member_email, m.created_at
+    from members m
+    join profiles p on p.id = m.auth_user_id
+    join auth.users u on u.id = m.auth_user_id
+    where m.email is not null
+      and lower(btrim(m.email)) = v_email
+      and p.account_status = 'active'
+    order by m.created_at, m.id
+    limit 10
+  ) t;
+  return v_result;
+end;
+$$;
+revoke all on function public.member_reset_email_targets(text) from public, anon, authenticated;
+grant execute on function public.member_reset_email_targets(text) to service_role;

@@ -34,7 +34,7 @@ import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms'
 import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
 import { canImportData } from '@/lib/imports/csv';
-import { LoginPasswordDialog, loginIdForPhone } from './ops/LoginCredentials';
+import { LoginPasswordDialog } from './ops/LoginCredentials';
 
 const TABS = ['overview', 'memberships', 'health', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
 type Tab = (typeof TABS)[number];
@@ -217,9 +217,10 @@ export default function AdminMemberDetail() {
           mode="create"
           name={m.full_name}
           phone={m.phone}
-          onSave={(password) => api.members.createLogin(m.id, password)}
+          memberMobileDefault
+          onSave={(password, { useMobile }) => api.members.createLogin(m.id, useMobile ? undefined : password)}
           onSaved={() => {
-            toast.success('Member login created', { description: `Login ID ${loginIdForPhone(m.phone)}. Hand the password over in person.` });
+            toast.success('Member login created', { description: `${m.full_name} signs in with their full name and the password you chose.` });
             refreshMember();
           }}
         />
@@ -231,7 +232,8 @@ export default function AdminMemberDetail() {
           mode="reset"
           name={m.full_name}
           phone={m.phone}
-          onSave={(password) => api.members.setLoginPassword(m.auth_user_id!, password)}
+          memberMobileDefault
+          onSave={(password, { useMobile }) => api.members.setLoginPassword(m.auth_user_id!, useMobile ? undefined : password)}
           onSaved={() => toast.success('Password reset', { description: `${m.full_name} was signed out on all devices.` })}
         />
       )}

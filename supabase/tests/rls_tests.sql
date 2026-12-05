@@ -5352,3 +5352,195 @@ begin
   raise notice '11.4 admin-managed logins: ok';
 end;
 $$;
+
+-- 11.5 Member sign-in by full name: resolve, rate limit, self-link, reset targets
+begin;
+do $$
+declare
+  v_gym uuid;
+  v_other_gym uuid;
+  v_a uuid;           -- Ravi Kumar, no login yet, has an email
+  v_b uuid;           -- Ravi Kumar (another person), has a login with a changed password
+  v_c uuid;           -- Ravi Kumar, cancelled, no login
+  v_b_user uuid := gen_random_uuid();
+  v_a_user uuid := gen_random_uuid();
+  v_spare uuid := gen_random_uuid();
+  v jsonb;
+  v_err text;
+  fn text;
+begin
+  -- server-only: nothing here is callable or readable by the API roles
+  foreach fn in array array['public.member_login_name_key(text)', 'public.member_login_resolve(text,text)',
+                            'public.member_self_link_login(uuid,uuid)', 'public.member_reset_email_targets(text)'] loop
+    if has_function_privilege('anon', fn, 'execute') or has_function_privilege('authenticated', fn, 'execute') then
+      raise exception '11.5: % must be service-role only', fn;
+    end if;
+    if not has_function_privilege('service_role', fn, 'execute') then
+      raise exception '11.5: % must be executable by service_role', fn;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'public.member_login_attempts', 'select')
+     or has_table_privilege('anon', 'public.member_login_attempts', 'select') then
+    raise exception '11.5: member_login_attempts must not be readable by clients';
+  end if;
+
+  if public.member_login_name_key(E'  Ravi \t  KUMAR ') <> 'ravi kumar' or public.member_login_name_key(null) <> '' then
+    raise exception '11.5: member_login_name_key normalisation wrong';
+  end if;
+
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Name Gym', 'Name Gym', 'Line 1', 'City', 'State', '400001', '9100000050', 'name@example.com')
+  returning id into v_gym;
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Other Gym', 'Other Gym', 'Line 1', 'City', 'State', '400001', '9100000060', 'other@example.com')
+  returning id into v_other_gym;
+
+  insert into auth.users (id, email, encrypted_password) values
+    (v_b_user, '9100000052@login.rangade.invalid', crypt('Changed2026x', gen_salt('bf', 4)));
+  insert into public.profiles (id, gym_id, email, display_name, account_status)
+  values (v_b_user, v_gym, '9100000052@login.rangade.invalid', 'Ravi Kumar', 'active');
+  insert into public.user_roles (user_id, gym_id, role) values (v_b_user, v_gym, 'member');
+
+  insert into public.members (gym_id, member_code, full_name, phone, email, emergency_contact_name,
+                              emergency_contact_phone, joined_on, status, auth_user_id, created_at)
+  values (v_gym, 'NG-1', 'Ravi  Kumar', '+919100000051', ' Ravi@Example.com', 'Kin', '+919100000059', current_date, 'active', null, now() - interval '3 days')
+  returning id into v_a;
+  insert into public.members (gym_id, member_code, full_name, phone, emergency_contact_name,
+                              emergency_contact_phone, joined_on, status, auth_user_id, created_at)
+  values (v_gym, 'NG-2', 'ravi kumar', '+919100000052', 'Kin', '+919100000059', current_date, 'active', v_b_user, now() - interval '2 days')
+  returning id into v_b;
+  insert into public.members (gym_id, member_code, full_name, phone, emergency_contact_name,
+                              emergency_contact_phone, joined_on, status, created_at)
+  values (v_gym, 'NG-3', 'Ravi Kumar', '+919100000053', 'Kin', '+919100000059', current_date, 'cancelled', now() - interval '1 day')
+  returning id into v_c;
+
+  -- callers other than the service role are refused
+  perform test.logout();
+  v_err := null;
+  begin
+    v := public.member_login_resolve('Ravi Kumar', '9100000051');
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.5: resolve without service role gave %', coalesce(v_err, 'no error'); end if;
+  v_err := null;
+  begin
+    v := public.member_self_link_login(v_a, v_spare);
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.5: self link without service role gave %', coalesce(v_err, 'no error'); end if;
+  v_err := null;
+  begin
+    v := public.member_reset_email_targets('ravi@example.com');
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.5: reset targets without service role gave %', coalesce(v_err, 'no error'); end if;
+
+  perform test.login_service();
+
+  -- existing login, changed password: name in any case/spacing + that password
+  v := public.member_login_resolve('  RAVI   kumar ', 'Changed2026x');
+  if v ->> 'status' <> 'ok' or v ->> 'email' <> '9100000052@login.rangade.invalid' then
+    raise exception '11.5: existing login not resolved: %', v;
+  end if;
+  -- the old mobile-number password does not open a login that changed its password
+  v := public.member_login_resolve('Ravi Kumar', '9100000052');
+  if v ->> 'status' <> 'invalid' then raise exception '11.5: changed password still accepted the mobile number: %', v; end if;
+
+  -- no login yet + registered mobile (any common format) -> create
+  v := public.member_login_resolve('Ravi Kumar', '+91 91000-00051');
+  if v ->> 'status' <> 'create' or (v ->> 'member_id')::uuid <> v_a or (v ->> 'gym_id')::uuid <> v_gym
+     or v ->> 'mobile' <> '9100000051' or v ->> 'email' <> 'ravi@example.com' or v ->> 'full_name' <> 'Ravi  Kumar' then
+    raise exception '11.5: create not resolved: %', v;
+  end if;
+  -- wrong name, cancelled member, letters around the number, too-short name: invalid
+  if public.member_login_resolve('Ravi Kumarr', '9100000051') ->> 'status' <> 'invalid'
+     or public.member_login_resolve('Ravi Kumar', '9100000053') ->> 'status' <> 'invalid'
+     or public.member_login_resolve('Ravi Kumar', 'x9100000051') ->> 'status' <> 'invalid'
+     or public.member_login_resolve(' R ', '9100000051') ->> 'status' <> 'invalid' then
+    raise exception '11.5: a non-matching sign-in was accepted';
+  end if;
+  if (select count(*) from public.member_login_attempts where name_key = 'ravi kumar') <> 3 then
+    raise exception '11.5: failed attempts were not recorded';
+  end if;
+
+  -- rate limit: 10 failures in 15 minutes block even the right password; old ones do not count
+  insert into public.member_login_attempts (name_key, attempted_at)
+  select 'ravi kumar', now() - interval '20 minutes' from generate_series(1, 20);
+  insert into public.member_login_attempts (name_key)
+  select 'ravi kumar' from generate_series(1, 6);
+  v := public.member_login_resolve('Ravi Kumar', 'Changed2026x');
+  if v ->> 'status' <> 'ok' then raise exception '11.5: 9 recent failures already blocked: %', v; end if;
+  if exists (select 1 from public.member_login_attempts where name_key = 'ravi kumar') then
+    raise exception '11.5: a successful sign-in did not clear the failures';
+  end if;
+  insert into public.member_login_attempts (name_key) select 'ravi kumar' from generate_series(1, 10);
+  v := public.member_login_resolve('Ravi Kumar', 'Changed2026x');
+  if v ->> 'status' <> 'rate_limited' then raise exception '11.5: rate limit not applied: %', v; end if;
+  if public.member_login_resolve('Other Name', '9100000051') ->> 'status' <> 'invalid' then
+    raise exception '11.5: rate limit leaked to another name';
+  end if;
+  delete from public.member_login_attempts;
+
+  -- self link: the login the function created (invited, same gym, unused)
+  insert into auth.users (id, email, encrypted_password) values
+    (v_a_user, 'ravi@example.com', crypt('9100000051', gen_salt('bf', 4))),
+    (v_spare, '9100000061@login.rangade.invalid', crypt('9100000061', gen_salt('bf', 4)));
+  insert into public.profiles (id, gym_id, email, display_name, phone, account_status) values
+    (v_a_user, v_gym, 'ravi@example.com', 'Ravi  Kumar', '+919100000051', 'invited'),
+    (v_spare, v_other_gym, '9100000061@login.rangade.invalid', 'Spare', '+919100000061', 'invited');
+
+  v_err := null;
+  begin
+    v := public.member_self_link_login(v_a, v_spare);
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'CONFLICT' then raise exception '11.5: self link accepted a login from another gym (%)', coalesce(v_err, 'no error'); end if;
+  v_err := null;
+  begin
+    v := public.member_self_link_login(v_c, v_a_user);
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'CONFLICT' then raise exception '11.5: self link accepted a cancelled member (%)', coalesce(v_err, 'no error'); end if;
+
+  v := public.member_self_link_login(v_a, v_a_user);
+  if (v ->> 'member_id')::uuid <> v_a or (v ->> 'user_id')::uuid <> v_a_user then
+    raise exception '11.5: self link result wrong: %', v;
+  end if;
+  if (select auth_user_id from public.members where id = v_a) is distinct from v_a_user
+     or (select account_status::text from public.profiles where id = v_a_user) <> 'active'
+     or not exists (select 1 from public.user_roles where user_id = v_a_user and gym_id = v_gym and role = 'member' and assigned_by is null)
+     or not exists (select 1 from public.audit_logs where action = 'member.login_self_created' and entity_id = v_a and actor_id is null) then
+    raise exception '11.5: self link did not link, activate and audit the login';
+  end if;
+  v_err := null;
+  begin
+    v := public.member_self_link_login(v_a, v_a_user);
+  exception when others then v_err := sqlerrm;
+  end;
+  if v_err is distinct from 'CONFLICT' then raise exception '11.5: a member was linked twice (%)', coalesce(v_err, 'no error'); end if;
+
+  -- after linking, the mobile number signs in as a normal login
+  v := public.member_login_resolve('ravi kumar', '9100000051');
+  if v ->> 'status' <> 'ok' or v ->> 'email' <> 'ravi@example.com' then
+    raise exception '11.5: linked login not resolved: %', v;
+  end if;
+
+  -- reset targets: active member logins with that member email, nothing else
+  v := public.member_reset_email_targets('  RAVI@example.COM ');
+  if jsonb_array_length(v) <> 1 or (v -> 0 ->> 'user_id')::uuid <> v_a_user
+     or v -> 0 ->> 'member_email' <> 'ravi@example.com' or v -> 0 ->> 'auth_email' <> 'ravi@example.com' then
+    raise exception '11.5: reset targets wrong: %', v;
+  end if;
+  if jsonb_array_length(public.member_reset_email_targets('nobody@example.com')) <> 0
+     or jsonb_array_length(public.member_reset_email_targets('')) <> 0 then
+    raise exception '11.5: reset targets matched an unknown email';
+  end if;
+  update public.profiles set account_status = 'suspended' where id = v_a_user;
+  if jsonb_array_length(public.member_reset_email_targets('ravi@example.com')) <> 0 then
+    raise exception '11.5: reset targets included a suspended login';
+  end if;
+
+  raise notice '11.5 member sign-in by full name: ok';
+end;
+$$;
+rollback;
