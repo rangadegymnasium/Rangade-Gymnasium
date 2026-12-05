@@ -30,6 +30,7 @@ import {
   MembershipSheet,
   type MembershipAction,
 } from './finance/MembershipDialogs';
+import { ChangeDatesDialog } from './finance/ChangeDatesDialog';
 
 const PAGE_SIZE = 25;
 
@@ -210,6 +211,9 @@ export default function AdminMemberships() {
       {action?.kind === 'freeze' && <FreezeDialog membership={action.membership} plan={planFor(action.membership)} onClose={() => { setAction(null); setSelected(null); }} />}
       {action?.kind === 'extend' && <ExtendDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
       {action?.kind === 'hold' && <HoldDialog membership={action.membership} onClose={() => { setAction(null); setSelected(null); }} />}
+      {action?.kind === 'dates' && (
+        <ChangeDatesDialog open membership={action.membership} onOpenChange={(o) => { if (!o) { setAction(null); setSelected(null); } }} />
+      )}
     </div>
   );
 }

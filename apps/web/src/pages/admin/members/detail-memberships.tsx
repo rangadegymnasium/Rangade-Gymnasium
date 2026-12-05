@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
-import { CalendarPlus, PauseCircle, PlayCircle, RefreshCw, Snowflake } from 'lucide-react';
+import { CalendarClock, CalendarPlus, PauseCircle, PlayCircle, RefreshCw, Snowflake } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { defaultRenewalStart } from '@/lib/membership';
@@ -31,6 +31,7 @@ import {
 } from '@/components/ui';
 import type { MemberDetail, Membership } from '@/types/domain';
 import { MembershipPlanForm, type PlanSubmit } from './billing-forms';
+import { ChangeDatesDialog } from '../finance/ChangeDatesDialog';
 
 export function useInvalidateMember(memberId: string) {
   const qc = useQueryClient();
@@ -45,7 +46,7 @@ export function useInvalidateMember(memberId: string) {
   };
 }
 
-type Action = 'renew' | 'assign' | 'freeze' | 'extend' | 'hold' | 'release' | null;
+type Action = 'renew' | 'assign' | 'freeze' | 'extend' | 'dates' | 'hold' | 'release' | null;
 
 export function MembershipsTab({ member }: { member: MemberDetail }) {
   const [action, setAction] = useState<Action>(null);
@@ -114,6 +115,7 @@ export function MembershipsTab({ member }: { member: MemberDetail }) {
             <Button size="sm" leftIcon={<RefreshCw aria-hidden className="size-4" />} onClick={() => open('renew', current)} disabled={cancelled}>Renew</Button>
             <Button size="sm" variant="secondary" leftIcon={<Snowflake aria-hidden className="size-4" />} onClick={() => open('freeze', current)} disabled={!canChange}>Freeze</Button>
             <Button size="sm" variant="secondary" leftIcon={<CalendarPlus aria-hidden className="size-4" />} onClick={() => open('extend', current)} disabled={!canChange}>Extend</Button>
+            <Button size="sm" variant="secondary" leftIcon={<CalendarClock aria-hidden className="size-4" />} onClick={() => open('dates', current)} disabled={cancelled || current.status === 'cancelled'}>Change dates</Button>
             {isOnHold ? (
               <Button size="sm" variant="secondary" leftIcon={<PlayCircle aria-hidden className="size-4" />} onClick={() => open('release', current)}>Release hold</Button>
             ) : (
@@ -155,6 +157,7 @@ export function MembershipsTab({ member }: { member: MemberDetail }) {
       />
       {target && <FreezeDialog open={action === 'freeze'} onOpenChange={(o) => !o && setAction(null)} membership={target} onDone={invalidate} />}
       {target && <ExtendDialog open={action === 'extend'} onOpenChange={(o) => !o && setAction(null)} membership={target} onDone={invalidate} />}
+      {target && <ChangeDatesDialog open={action === 'dates'} onOpenChange={(o) => !o && setAction(null)} membership={target} onDone={invalidate} />}
       <ConfirmDialog
         open={action === 'hold' || action === 'release'}
         onOpenChange={(o) => !o && setAction(null)}

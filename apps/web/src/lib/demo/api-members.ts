@@ -314,7 +314,13 @@ export const demoMembersApi: Omit<AppApi['members'], 'notes' | 'addNote' | 'arch
     if (input.emergency_contact_phone !== undefined) {
       member.emergency_contact_phone = normaliseIndianPhone(input.emergency_contact_phone).e164;
     }
-    if (input.joined_on !== undefined) member.joined_on = input.joined_on;
+    if (input.joined_on !== undefined && input.joined_on !== member.joined_on) {
+      // Mirrors member_update (11.6): owner only, a real date, not in the future. The member code is kept.
+      if (profile.role !== 'admin') throw new ApiError('FORBIDDEN', 'Only the gym owner can change the joining date.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.joined_on)) throw new ApiError('VALIDATION', 'Enter a valid joining date.');
+      if (input.joined_on > gymToday()) throw new ApiError('VALIDATION', 'The joining date cannot be in the future.');
+      member.joined_on = input.joined_on;
+    }
     if (input.preferred_channel !== undefined) member.preferred_channel = input.preferred_channel;
     if (input.notes !== undefined) member.notes = input.notes?.trim() || null;
     if (input.status !== undefined) {

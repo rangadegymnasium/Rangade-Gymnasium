@@ -54,6 +54,7 @@ import type {
   MemberPortalSummary,
   MemberStatus,
   Membership,
+  MembershipDatesInput,
   MembershipInput,
   MembershipPlan,
   NotificationAttempt,
@@ -254,6 +255,8 @@ export interface AppApi {
     freeze(id: string, freezeStart: string, freezeEnd: string, reason: string): Promise<Membership>;
     extend(id: string, days: number, reason: string): Promise<Membership>;
     setHold(id: string, onHold: boolean, reason: string): Promise<Membership>;
+    /** Admin: corrects the start/end dates of one period (due date follows; issued invoices are not edited). */
+    changeDates(id: string, input: MembershipDatesInput): Promise<Membership>;
   };
   payments: {
     list(filters: PaymentFilters): Promise<Paged<Payment> & { totals?: PaymentTotals }>;

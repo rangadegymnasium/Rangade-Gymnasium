@@ -2886,6 +2886,7 @@ declare
     'import_batch_undo(uuid, text)',
     'integration_status()',
     'membership_extend(uuid, integer, text)',
+    'membership_change_dates(uuid, jsonb)',
     'member_portal_update_profile(jsonb)',
     'public_site_url_is_valid(text)',
     'payment_reverse(uuid, text)',
@@ -5541,6 +5542,210 @@ begin
   end if;
 
   raise notice '11.5 member sign-in by full name: ok';
+end;
+$$;
+rollback;
+
+-- 11.6 Editable membership and joining dates
+begin;
+create function pg_temp.t116_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  return sqlerrm;
+end $f$;
+
+do $$
+declare
+  v_gym uuid;
+  v_other_gym uuid;
+  v_admin uuid := gen_random_uuid();
+  v_staff uuid := gen_random_uuid();
+  v_member_user uuid := gen_random_uuid();
+  v_other_admin uuid := gen_random_uuid();
+  v_plan uuid;
+  v_mem uuid;           -- registered with the wrong start date
+  v_mem2 uuid;          -- second member: overlap / freeze / draft invoice cases
+  v_ms memberships;
+  v_ms2 memberships;
+  v_next memberships;
+  v_today date := business_today();
+  v jsonb;
+  v_err text;
+  v_invoice invoices;
+  v_code text;
+  fn text := 'public.membership_change_dates(uuid,jsonb)';
+begin
+  if has_function_privilege('anon', fn, 'execute') or not has_function_privilege('authenticated', fn, 'execute') then
+    raise exception '11.6: membership_change_dates must be callable by authenticated only';
+  end if;
+
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Dates Gym', 'Dates Gym', 'Line 1', 'City', 'State', '400001', '9100000070', 'dates@example.com')
+  returning id into v_gym;
+  insert into public.gyms (legal_name, display_name, address_line1, city, state, postal_code, phone, email)
+  values ('Dates Other', 'Dates Other', 'Line 1', 'City', 'State', '400001', '9100000071', 'dates.other@example.com')
+  returning id into v_other_gym;
+  insert into auth.users (id, email) values
+    (v_admin, 'dates.owner@example.test'), (v_staff, 'dates.staff@example.test'),
+    (v_member_user, 'dates.member@example.test'), (v_other_admin, 'dates.other@example.test');
+  insert into public.profiles (id, gym_id, email, display_name, account_status) values
+    (v_admin, v_gym, 'dates.owner@example.test', 'Dates Owner', 'active'),
+    (v_staff, v_gym, 'dates.staff@example.test', 'Dates Staff', 'active'),
+    (v_member_user, v_gym, 'dates.member@example.test', 'Dates Member', 'active'),
+    (v_other_admin, v_other_gym, 'dates.other@example.test', 'Other Owner', 'active');
+  insert into public.user_roles (user_id, gym_id, role) values
+    (v_admin, v_gym, 'admin'), (v_staff, v_gym, 'staff'), (v_member_user, v_gym, 'member'), (v_other_admin, v_other_gym, 'admin');
+  insert into public.membership_plans (gym_id, name, plan_type, duration_months, price_minor)
+  values (v_gym, 'Dates Yearly', 'yearly', 12, 1200000) returning id into v_plan;
+  insert into public.members (gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name,
+                              emergency_contact_phone, joined_on, status)
+  values (v_gym, 'DG-2026-0001', v_member_user, 'Asha Dates', '+919100000072', 'Kin', '+919100000079', v_today - 30, 'active')
+  returning id into v_mem;
+  insert into public.members (gym_id, member_code, full_name, phone, emergency_contact_name,
+                              emergency_contact_phone, joined_on, status)
+  values (v_gym, 'DG-2026-0002', 'Ravi Dates', '+919100000073', 'Kin', '+919100000079', v_today, 'active')
+  returning id into v_mem2;
+
+  perform test.login(v_admin);
+  -- the reported case: joined 30 days ago, but the yearly period was entered from today
+  v_ms := public.membership_create(jsonb_build_object('member_id', v_mem, 'plan_id', v_plan, 'start_date', v_today,
+    'due_date', v_today + 2));
+  select * into v_invoice from invoices where membership_id = v_ms.id;
+  insert into notification_outbox (gym_id, member_id, membership_id, category, channel, template_key, scheduled_at,
+                                   status, cycle_key, idempotency_key)
+  values (v_gym, v_mem, v_ms.id, 'membership_due_3d', 'whatsapp', 'whatsapp_membership_due_3d', now() + interval '1 day',
+          'scheduled', 'old-cycle', 't116-' || v_ms.id);
+
+  -- reason is required; dates must make sense
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, '{"start_date":"%s","reason":"oops"}')$q$, v_ms.id, v_today - 30));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: short reason gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, '{"reason":"Registration typo"}')$q$, v_ms.id));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: missing start gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, '{"start_date":"2026-02-30","reason":"Registration typo"}')$q$, v_ms.id));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: impossible date gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'end_date', %L, 'reason', 'Registration typo'))$q$,
+    v_ms.id, v_today, v_today - 1));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: end before start gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Registration typo'))$q$,
+    v_ms.id, v_today - 800));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: start 2+ years ago gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Registration typo'))$q$,
+    v_ms.id, v_today + 400));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: start 1+ year ahead gave %', coalesce(v_err, 'no error'); end if;
+
+  -- staff, members and another gym's owner cannot change dates
+  perform test.login(v_staff);
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Registration typo'))$q$, v_ms.id, v_today - 30));
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.6: staff gave %', coalesce(v_err, 'no error'); end if;
+  perform test.login(v_member_user);
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Registration typo'))$q$, v_ms.id, v_today - 30));
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.6: member gave %', coalesce(v_err, 'no error'); end if;
+  perform test.login(v_other_admin);
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Registration typo'))$q$, v_ms.id, v_today - 30));
+  if v_err is distinct from 'NOT_FOUND' then raise exception '11.6: other gym owner gave %', coalesce(v_err, 'no error'); end if;
+  if (select start_date from memberships where id = v_ms.id) <> v_today then raise exception '11.6: a refused call changed the dates'; end if;
+
+  -- owner: end date auto-computed from the plan (+ extension days); due keeps its offset
+  perform test.login(v_admin);
+  v_ms := public.membership_extend(v_ms.id, 5, 'goodwill days');
+  v := public.membership_change_dates(v_ms.id, jsonb_build_object('start_date', v_today - 30, 'reason', 'Registration typo'));
+  if (v ->> 'id')::uuid <> v_ms.id or (v ->> 'start_date')::date <> v_today - 30
+     or (v ->> 'end_date')::date <> membership_end_date(v_today - 30, 12, null) + 5
+     or (v ->> 'due_date')::date <> v_today - 28
+     or v ->> 'member_code' <> 'DG-2026-0001' or not (v ? 'effective_status') or not (v ? 'outstanding_minor') then
+    raise exception '11.6: auto end / due / shape wrong: %', v;
+  end if;
+  select * into v_ms from memberships where id = v_ms.id;
+  if v_ms.status not in ('active', 'expiring_soon') or v_ms.extension_days <> 5 then raise exception '11.6: status/extension after change %', v_ms; end if;
+  -- the finalised invoice is a legal document: unchanged
+  if (select (service_period_start, service_period_end, invoice_no, invoice_date, total_minor)
+        from invoices where id = v_invoice.id)
+     is distinct from (v_invoice.service_period_start, v_invoice.service_period_end, v_invoice.invoice_no, v_invoice.invoice_date, v_invoice.total_minor) then
+    raise exception '11.6: finalised invoice was changed';
+  end if;
+  if (select status from notification_outbox where idempotency_key = 't116-' || v_ms.id) <> 'cancelled' then
+    raise exception '11.6: pending reminder keyed to the old dates was not cancelled';
+  end if;
+  if not exists (select 1 from audit_logs where action = 'membership.dates_changed' and entity_id = v_ms.id
+                 and actor_id = v_admin and reason = 'Registration typo'
+                 and (context -> 'old' ->> 'start_date')::date = v_today
+                 and (context -> 'new' ->> 'start_date')::date = v_today - 30
+                 and context ->> 'end_date_source' = 'plan'
+                 and context -> 'invoices_unchanged' ? v_invoice.invoice_no) then
+    raise exception '11.6: date change not audited with old/new dates and reason';
+  end if;
+
+  -- an entered end date is kept as is
+  v := public.membership_change_dates(v_ms.id, jsonb_build_object('start_date', v_today - 30, 'end_date', v_today + 300, 'reason', 'Agreed shorter year'));
+  if (v ->> 'end_date')::date <> v_today + 300 then raise exception '11.6: entered end date ignored: %', v; end if;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'end_date', %L, 'reason', 'No change at all'))$q$,
+    v_ms.id, v_today - 30, v_today + 300));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: unchanged dates gave %', coalesce(v_err, 'no error'); end if;
+
+  -- overlap with the member's next period is refused (the period itself is excluded)
+  v_next := public.membership_renew(v_ms.id, jsonb_build_object('plan_id', v_plan));
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Move to later start'))$q$,
+    v_ms.id, v_today));
+  if v_err is distinct from 'CONFLICT' then raise exception '11.6: overlap gave %', coalesce(v_err, 'no error'); end if;
+  v := public.membership_change_dates(v_ms.id, jsonb_build_object('start_date', v_today - 29, 'end_date', v_today + 300, 'reason', 'One day later'));
+  if (v ->> 'start_date')::date <> v_today - 29 then raise exception '11.6: moving inside its own period failed: %', v; end if;
+
+  -- cancelled and frozen memberships are refused
+  update memberships set status = 'cancelled' where id = v_next.id;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Cancelled period'))$q$,
+    v_next.id, v_today + 330));
+  if v_err is distinct from 'CONFLICT' then raise exception '11.6: cancelled membership gave %', coalesce(v_err, 'no error'); end if;
+  v_ms2 := public.membership_create(jsonb_build_object('member_id', v_mem2, 'plan_id', v_plan, 'start_date', v_today, 'create_invoice', false));
+  update memberships set freeze_start = v_today + 10, freeze_end = v_today + 14 where id = v_ms2.id;
+  v_err := pg_temp.t116_err(format($q$select public.membership_change_dates(%L, jsonb_build_object('start_date', %L, 'reason', 'Frozen period'))$q$,
+    v_ms2.id, v_today - 10));
+  if v_err is distinct from 'CONFLICT' then raise exception '11.6: frozen membership gave %', coalesce(v_err, 'no error'); end if;
+  update memberships set freeze_start = null, freeze_end = null where id = v_ms2.id;
+
+  -- a draft invoice follows the new period (lines too)
+  insert into invoices (gym_id, member_id, membership_id, invoice_no, financial_year, invoice_date, status, member_name_snapshot,
+    member_phone_snapshot, plan_name_snapshot, service_period_start, service_period_end, taxable_minor, total_minor, balance_minor, due_date)
+  values (v_gym, v_mem2, v_ms2.id, 'DRAFT-116', financial_year_for(v_today), v_today, 'draft', 'Ravi Dates', '+919100000073',
+    'Dates Yearly', v_ms2.start_date, v_ms2.end_date, 1200000, 1200000, 1200000, v_today)
+  returning * into v_invoice;
+  insert into invoice_lines (invoice_id, description, period_start, period_end, amount_minor)
+  values (v_invoice.id, 'Dates Yearly membership', v_ms2.start_date, v_ms2.end_date, 1200000);
+  v := public.membership_change_dates(v_ms2.id, jsonb_build_object('start_date', v_today + 10, 'reason', 'Starts after travel'));
+  if (v ->> 'effective_status') <> 'upcoming' then raise exception '11.6: future start should be upcoming: %', v; end if;
+  if (select (service_period_start, service_period_end, invoice_no, total_minor) from invoices where id = v_invoice.id)
+     is distinct from (v_today + 10, membership_end_date(v_today + 10, 12, null), 'DRAFT-116'::text, 1200000)
+     or (select period_start from invoice_lines where invoice_id = v_invoice.id) <> v_today + 10 then
+    raise exception '11.6: draft invoice did not follow the new period';
+  end if;
+
+  -- joined_on: the owner can correct it; not in the future; staff cannot change it; member code unchanged
+  select member_code into v_code from members where id = v_mem;
+  perform public.member_update(v_mem, jsonb_build_object('joined_on', v_today - 60, 'joined_on_reason', 'Registration typo'));
+  if (select (joined_on, member_code) from members where id = v_mem) is distinct from (v_today - 60, v_code) then
+    raise exception '11.6: joined_on not saved or member code changed';
+  end if;
+  if not exists (select 1 from audit_logs where action = 'member.joined_on_changed' and entity_id = v_mem
+                 and (context ->> 'old_joined_on')::date = v_today - 30 and (context ->> 'new_joined_on')::date = v_today - 60
+                 and reason = 'Registration typo') then
+    raise exception '11.6: joined_on change not audited';
+  end if;
+  v_err := pg_temp.t116_err(format($q$select public.member_update(%L, jsonb_build_object('joined_on', %L))$q$, v_mem, v_today + 1));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: future joined_on gave %', coalesce(v_err, 'no error'); end if;
+  v_err := pg_temp.t116_err(format($q$select public.member_update(%L, '{"joined_on":"not-a-date"}')$q$, v_mem));
+  if v_err is distinct from 'VALIDATION' then raise exception '11.6: bad joined_on gave %', coalesce(v_err, 'no error'); end if;
+  perform test.login(v_staff);
+  v_err := pg_temp.t116_err(format($q$select public.member_update(%L, jsonb_build_object('joined_on', %L))$q$, v_mem, v_today - 90));
+  if v_err is distinct from 'FORBIDDEN' then raise exception '11.6: staff joined_on change gave %', coalesce(v_err, 'no error'); end if;
+  -- staff resending the unchanged date with other edits is fine
+  perform public.member_update(v_mem, jsonb_build_object('joined_on', v_today - 60, 'notes', 'Front desk note'));
+  if (select (joined_on, notes) from members where id = v_mem) is distinct from (v_today - 60, 'Front desk note'::text) then
+    raise exception '11.6: staff edit with unchanged joined_on failed';
+  end if;
+
+  perform test.logout();
+  raise notice '11.6 editable membership and joining dates: ok';
 end;
 $$;
 rollback;

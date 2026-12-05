@@ -19635,3 +19635,221 @@ end;
 $$;
 revoke all on function public.member_reset_email_targets(text) from public, anon, authenticated;
 grant execute on function public.member_reset_email_targets(text) to service_role;
+
+
+-- -----------------------------------------------------------------------------
+-- 11.6 Editable membership and joining dates (owner, 2026-12-05)
+-- -----------------------------------------------------------------------------
+-- A member registered with the wrong date had "Member since 05 Nov 2026" but a
+-- membership of 05 Dec 2026 – 04 Dec 2027, and nothing let the owner correct
+-- either date (member_update ignored joined_on although the Edit form sent it).
+--
+-- membership_change_dates (owner only, same gym) moves one membership period:
+--   * end_date defaults to the plan duration from the new start plus the
+--     extension days already granted (same maths as membership_create);
+--   * due_date keeps its offset from the start, clamped into the new period;
+--   * a membership with a recorded freeze is refused: freeze dates are real
+--     events with a day allowance already added to end_date, and moving them
+--     would misstate when the member was away (CONFLICT, explained to the user);
+--   * finalised invoices are legal documents and stay unchanged (the
+--     protect_finalised_invoice trigger forbids it; corrections go through
+--     credit/debit notes). Only draft invoices and their lines follow the new
+--     period. Numbers, dates and amounts are never touched;
+--   * pending fee/expiry reminders for the membership are cancelled; the daily
+--     reminder_schedule() re-queues them from the new due/end dates (anchor
+--     dates are part of the idempotency key, so new rows are created);
+--   * membership and member status are recomputed for this member only.
+-- member_update now saves joined_on (owner only, not in the future). The
+-- member code is not changed.
+-- -----------------------------------------------------------------------------
+
+-- 11.6.1 membership_change_dates
+create or replace function public.membership_change_dates(p_membership_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v_reason text := trim(coalesce(v_payload ->> 'reason', ''));
+  v_start_text text := nullif(trim(coalesce(v_payload ->> 'start_date', '')), '');
+  v_end_text text := nullif(trim(coalesce(v_payload ->> 'end_date', '')), '');
+  v_start date;
+  v_end date;
+  v_due date;
+  v_bad_date boolean := false;
+  v_membership memberships;
+  v_before memberships;
+  v_plan membership_plans;
+  v_today date := business_today();
+  v_expiring integer;
+  v_draft_invoices integer := 0;
+  v_kept_invoices jsonb;
+  v_reminders integer := 0;
+begin
+  perform assert_admin();
+  if length(v_reason) < 5 then
+    perform app_error('VALIDATION', 'Enter a reason for the date change (at least 5 characters).');
+  end if;
+  if v_start_text is null then perform app_error('VALIDATION', 'Choose the new start date.'); end if;
+  begin
+    if v_start_text !~ '^\d{4}-\d{2}-\d{2}$' or (v_end_text is not null and v_end_text !~ '^\d{4}-\d{2}-\d{2}$') then
+      v_bad_date := true;
+    else
+      v_start := v_start_text::date;
+      v_end := v_end_text::date;
+    end if;
+  exception when others then
+    v_bad_date := true;
+  end;
+  if v_bad_date then perform app_error('VALIDATION', 'Enter dates as YYYY-MM-DD.'); end if;
+  if v_start < v_today - 730 or v_start > v_today + 365 then
+    perform app_error('VALIDATION', 'The start date must be within the last 2 years or the next 12 months.');
+  end if;
+
+  select * into v_membership from memberships
+  where id = p_membership_id and gym_id = current_gym_id() for update;
+  if v_membership.id is null then perform app_error('NOT_FOUND', 'Membership not found.'); end if;
+  if v_membership.status = 'cancelled' then
+    perform app_error('CONFLICT', 'A cancelled membership cannot be changed.');
+  end if;
+  if v_membership.freeze_start is not null or v_membership.freeze_end is not null then
+    perform app_error('CONFLICT', 'This membership has a freeze recorded ('
+      || to_char(v_membership.freeze_start, 'DD Mon YYYY') || ' – ' || to_char(v_membership.freeze_end, 'DD Mon YYYY')
+      || '), so its dates cannot be moved. Use Extend to adjust the end date instead.');
+  end if;
+  -- the member row is locked like freeze/extend, so two changes cannot both pass the overlap check
+  perform 1 from members where id = v_membership.member_id for update;
+
+  if v_end is null then
+    select * into v_plan from membership_plans where id = v_membership.plan_id;
+    if v_plan.id is null then perform app_error('NOT_FOUND', 'Membership plan not found.'); end if;
+    v_end := membership_end_date(v_start, v_plan.duration_months, v_plan.duration_days) + v_membership.extension_days;
+  end if;
+  if v_end < v_start then perform app_error('VALIDATION', 'The end date must be on or after the start date.'); end if;
+  if v_end > (v_start + interval '5 years')::date then
+    perform app_error('VALIDATION', 'A membership period cannot be longer than 5 years.');
+  end if;
+  if v_start = v_membership.start_date and v_end = v_membership.end_date then
+    perform app_error('VALIDATION', 'The new dates are the same as the current ones.');
+  end if;
+  perform assert_no_membership_overlap(v_membership.member_id, v_start, v_end, v_membership.id);
+
+  v_due := least(v_end, greatest(v_start, v_membership.due_date + (v_start - v_membership.start_date)));
+  select coalesce((settings ->> 'expiring_soon_days')::integer, 7) into v_expiring from gyms where id = v_membership.gym_id;
+  v_before := v_membership;
+
+  update memberships set
+    start_date = v_start,
+    end_date = v_end,
+    due_date = v_due,
+    status = case when status = 'on_hold' then 'on_hold'::membership_status
+      else effective_membership_status(v_start, v_end, grace_days, v_expiring, freeze_start, freeze_end, false, false, v_today) end,
+    updated_by = auth.uid()
+  where id = v_membership.id
+  returning * into v_membership;
+
+  -- Draft invoices follow the period; finalised ones are immutable (listed in the audit).
+  update invoice_lines l set period_start = v_start, period_end = v_end
+  from invoices i
+  where l.invoice_id = i.id and i.membership_id = v_membership.id and i.status = 'draft';
+  update invoices set service_period_start = v_start, service_period_end = v_end, updated_at = now()
+  where membership_id = v_membership.id and status = 'draft';
+  get diagnostics v_draft_invoices = row_count;
+  select coalesce(jsonb_agg(invoice_no order by invoice_date), '[]'::jsonb) into v_kept_invoices
+  from invoices where membership_id = v_membership.id and status <> 'draft';
+
+  v_reminders := cancel_fee_reminders(v_membership.id, 'Membership dates changed; reminder schedule recalculated.');
+
+  update members set status = derive_member_status(id), updated_by = auth.uid()
+  where id = v_membership.member_id and status not in ('cancelled', 'enquiry') and merged_into_member_id is null
+    and status is distinct from derive_member_status(id);
+
+  perform write_audit('membership.dates_changed', 'membership', v_membership.id, v_reason, jsonb_build_object(
+    'member_id', v_membership.member_id,
+    'old', jsonb_build_object('start_date', v_before.start_date, 'end_date', v_before.end_date, 'due_date', v_before.due_date,
+      'status', v_before.status),
+    'new', jsonb_build_object('start_date', v_start, 'end_date', v_end, 'due_date', v_due, 'status', v_membership.status),
+    'end_date_source', case when v_end_text is null then 'plan' else 'entered' end,
+    'draft_invoices_updated', v_draft_invoices,
+    'invoices_unchanged', v_kept_invoices,
+    'reminders_cancelled', v_reminders));
+
+  return membership_json(v_membership, true);
+end;
+$$;
+revoke all on function public.membership_change_dates(uuid, jsonb) from public, anon;
+grant execute on function public.membership_change_dates(uuid, jsonb) to authenticated;
+
+-- 11.6.2 member_update: body of section 4.1 plus joined_on. Only the owner may
+-- change the joining date (staff resending the same value is fine); it cannot be
+-- in the future. A change is audited separately with the old and new date.
+create or replace function public.member_update(p_member_id uuid, p_payload jsonb)
+returns members
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role;
+  v_before members;
+  v_member members;
+  v_joined date;
+  v_joined_text text;
+begin
+  perform assert_staff_or_admin();
+  select role into v_role from user_roles where user_id = auth.uid();
+  select * into v_before from members where id = p_member_id and gym_id = current_gym_id();
+  if v_before.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  if v_before.merged_into_member_id is not null then
+    perform app_error('CONFLICT', 'This member record was merged into another record.');
+  end if;
+  v_joined := v_before.joined_on;
+  if p_payload ? 'joined_on' then
+    v_joined_text := nullif(trim(coalesce(p_payload ->> 'joined_on', '')), '');
+    if v_joined_text is null or v_joined_text !~ '^\d{4}-\d{2}-\d{2}$' then
+      perform app_error('VALIDATION', 'Enter the joining date.');
+    end if;
+    begin
+      v_joined := v_joined_text::date;
+    exception when others then
+      v_joined := null;
+    end;
+    if v_joined is null then perform app_error('VALIDATION', 'Enter a valid joining date.'); end if;
+    if v_joined is distinct from v_before.joined_on then
+      if v_role is distinct from 'admin' then
+        perform app_error('FORBIDDEN', 'Only the gym owner can change the joining date.');
+      end if;
+      if v_joined > business_today() then
+        perform app_error('VALIDATION', 'The joining date cannot be in the future.');
+      end if;
+    end if;
+  end if;
+  update members set
+    full_name = case when p_payload ? 'full_name' then trim(p_payload ->> 'full_name') else full_name end,
+    phone = case when p_payload ? 'phone' then normalise_phone(p_payload ->> 'phone') else phone end,
+    email = case when p_payload ? 'email' then nullif(lower(trim(p_payload ->> 'email')), '') else email end,
+    date_of_birth = case when p_payload ? 'date_of_birth' then nullif(p_payload ->> 'date_of_birth', '')::date else date_of_birth end,
+    address = case when p_payload ? 'address' then nullif(trim(p_payload ->> 'address'), '') else address end,
+    emergency_contact_name = case when p_payload ? 'emergency_contact_name' then trim(p_payload ->> 'emergency_contact_name') else emergency_contact_name end,
+    emergency_contact_phone = case when p_payload ? 'emergency_contact_phone' then normalise_phone(p_payload ->> 'emergency_contact_phone') else emergency_contact_phone end,
+    joined_on = v_joined,
+    preferred_channel = case when p_payload ? 'preferred_channel' then (p_payload ->> 'preferred_channel')::preferred_channel else preferred_channel end,
+    notes = case when p_payload ? 'notes' then nullif(trim(p_payload ->> 'notes'), '') else notes end,
+    status = case when p_payload ? 'status' and v_role = 'admin' then (p_payload ->> 'status')::member_status else status end,
+    updated_by = auth.uid()
+  where id = p_member_id
+  returning * into v_member;
+  perform write_audit('member.updated', 'member', v_member.id, null, jsonb_build_object('before', to_jsonb(v_before), 'after', to_jsonb(v_member)));
+  if v_member.joined_on is distinct from v_before.joined_on then
+    perform write_audit('member.joined_on_changed', 'member', v_member.id,
+      nullif(trim(coalesce(p_payload ->> 'joined_on_reason', '')), ''),
+      jsonb_build_object('old_joined_on', v_before.joined_on, 'new_joined_on', v_member.joined_on,
+        'member_code', v_member.member_code));
+  end if;
+  return v_member;
+end;
+$$;
+revoke all on function public.member_update(uuid, jsonb) from public, anon;
+grant execute on function public.member_update(uuid, jsonb) to authenticated;

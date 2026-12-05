@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { calculateExtension, calculateFreeze, computeMembershipEndDate, deriveMembershipStatus } from './membership';
+import {
+  calculateExtension,
+  calculateFreeze,
+  changeDatesProblem,
+  computeMembershipEndDate,
+  deriveMembershipStatus,
+  planEndDateForStart,
+  shiftedDueDate,
+} from './membership';
 
 describe('membership calculations', () => {
   it('calculates inclusive calendar-month and custom-day periods', () => {
@@ -70,5 +78,34 @@ describe('expiry boundaries', () => {
     // Matches SQL membership_end_date(): (start + 1 month) - 1 day. A 31 Jan
     // start therefore ends 27 Feb (owner to confirm month-end policy).
     expect(computeMembershipEndDate('2026-01-31', { duration_months: 1, duration_days: null })).toBe('2026-02-27');
+  });
+});
+
+describe('membership date corrections (11.6)', () => {
+  const yearly = { duration_months: 12, duration_days: null };
+  const ms = { start_date: '2026-12-05', end_date: '2027-12-04', due_date: '2026-12-07', status: 'active' as const, freeze_start: null, freeze_end: null };
+
+  it('fills the end date from the plan length plus extension days', () => {
+    expect(planEndDateForStart('2026-11-05', yearly)).toBe('2027-11-04');
+    expect(planEndDateForStart('2026-11-05', yearly, 5)).toBe('2027-11-09');
+    expect(planEndDateForStart('2026-11-05', { duration_months: 0, duration_days: 30 })).toBe('2026-12-04');
+  });
+
+  it('keeps the due-date offset from the start, clamped into the period', () => {
+    expect(shiftedDueDate(ms, '2026-11-05', '2027-11-04')).toBe('2026-11-07');
+    expect(shiftedDueDate({ start_date: '2026-12-05', due_date: '2027-03-01' }, '2026-11-05', '2026-11-30')).toBe('2026-11-30');
+    expect(shiftedDueDate({ start_date: '2026-12-05', due_date: '2026-12-05' }, '2026-11-05', '2027-11-04')).toBe('2026-11-05');
+  });
+
+  it('explains what the server refuses', () => {
+    const today = '2026-12-05';
+    expect(changeDatesProblem(ms, '2026-11-05', '2027-11-04', today)).toBeNull();
+    expect(changeDatesProblem(ms, '2026-12-05', '2027-12-04', today)).toMatch(/same as the current/);
+    expect(changeDatesProblem(ms, '2026-11-05', '2026-11-04', today)).toMatch(/on or after the start/);
+    expect(changeDatesProblem(ms, '2024-11-01', '2025-10-31', today)).toMatch(/last 2 years/);
+    expect(changeDatesProblem(ms, '2028-01-01', '2028-12-31', today)).toMatch(/next 12 months/);
+    expect(changeDatesProblem(ms, '2026-11-05', '2032-11-05', today)).toMatch(/5 years/);
+    expect(changeDatesProblem({ ...ms, freeze_start: '2027-01-01', freeze_end: '2027-01-05' }, '2026-11-05', '2027-11-04', today)).toMatch(/freeze/);
+    expect(changeDatesProblem({ ...ms, status: 'cancelled' }, '2026-11-05', '2027-11-04', today)).toMatch(/cancelled/);
   });
 });

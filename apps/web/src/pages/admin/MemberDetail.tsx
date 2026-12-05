@@ -35,6 +35,7 @@ import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/deta
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
 import { canImportData } from '@/lib/imports/csv';
 import { LoginPasswordDialog } from './ops/LoginCredentials';
+import { ChangeDatesDialog } from './finance/ChangeDatesDialog';
 
 const TABS = ['overview', 'memberships', 'health', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
 type Tab = (typeof TABS)[number];
@@ -45,7 +46,7 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'edit' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
+  const [dialog, setDialog] = useState<'edit' | 'change-dates' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
   const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
@@ -85,7 +86,7 @@ export default function AdminMemberDetail() {
     );
 
   const panel: Record<Tab, React.ReactNode> = {
-    overview: <Overview member={m} onOpenTab={setTab} />,
+    overview: <Overview member={m} onOpenTab={setTab} onChangeDates={isAdmin && !merged && !cancelled ? () => setDialog('change-dates') : undefined} />,
     memberships: <MembershipsTab member={m} />,
     health: <HealthTab member={m} />,
     payments: <PaymentsTab member={m} />,
@@ -208,6 +209,9 @@ export default function AdminMemberDetail() {
       </div>
 
       <EditProfileDialog member={m} open={dialog === 'edit'} onOpenChange={(o) => setDialog(o ? 'edit' : null)} />
+      {m.current_membership && (
+        <ChangeDatesDialog membership={m.current_membership} open={dialog === 'change-dates'} onOpenChange={(o) => setDialog(o ? 'change-dates' : null)} />
+      )}
       <DeactivateDialog member={m} open={dialog === 'deactivate'} onOpenChange={(o) => setDialog(o ? 'deactivate' : null)} />
       {/* Stays mounted after success (auth_user_id is then set) so the hand-over details remain visible. */}
       {(canCreateLogin || dialog === 'create-login') && (
@@ -249,7 +253,7 @@ export default function AdminMemberDetail() {
 }
 
 /** Overview never shows health data (it lives only in the restricted Health tab). */
-function Overview({ member: m, onOpenTab }: { member: MemberDetail; onOpenTab: (tab: string) => void }) {
+function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetail; onOpenTab: (tab: string) => void; onChangeDates?: () => void }) {
   const cm = m.current_membership;
   return (
     <div className="space-y-4">
@@ -284,7 +288,10 @@ function Overview({ member: m, onOpenTab }: { member: MemberDetail; onOpenTab: (
         <Card as="section" aria-labelledby="ov-ms">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 id="ov-ms" className="font-display text-lg font-semibold">Current membership</h2>
-            <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>Manage</Button>
+            <div className="flex gap-1">
+              {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>Change dates</Button>}
+              <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>Manage</Button>
+            </div>
           </div>
           {cm ? (
             <DescriptionList

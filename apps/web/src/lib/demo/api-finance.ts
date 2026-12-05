@@ -2,7 +2,14 @@ import { ApiError } from '@/lib/api/errors';
 import type { AppApi } from '@/lib/api/types';
 import { addDaysToDate, financialYearFor, formatDate, gymToday } from '@/lib/dates';
 import { formatInvoiceNumber, formatReceiptNumber } from '@/lib/invoice-number';
-import { calculateExtension, calculateFreeze, computeMembershipEndDate } from '@/lib/membership';
+import {
+  calculateExtension,
+  calculateFreeze,
+  changeDatesProblem,
+  computeMembershipEndDate,
+  planEndDateForStart,
+  shiftedDueDate,
+} from '@/lib/membership';
 import { computeInvoiceTotals, formatINR } from '@/lib/money';
 import type {
   Invoice,
@@ -405,6 +412,59 @@ export const demoMembershipsApi: AppApi['memberships'] = {
     });
     commit(database);
     return database.memberships.find((candidate) => candidate.id === id) ?? membership;
+  },
+
+  async changeDates(id, input) {
+    const database = db();
+    const profile = requireAdmin(database);
+    const reason = input.reason?.trim() ?? '';
+    if (reason.length < 5) throw new ApiError('VALIDATION', 'Enter a reason for the date change (at least 5 characters).');
+    const isDate = (value: string | undefined) => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+    if (!isDate(input.start_date) || (input.end_date !== undefined && input.end_date !== '' && !isDate(input.end_date))) {
+      throw new ApiError('VALIDATION', 'Enter dates as YYYY-MM-DD.');
+    }
+    const membership = database.memberships.find((candidate) => candidate.id === id);
+    if (!membership) throw new ApiError('NOT_FOUND', 'Membership not found.');
+    const plan = database.plans.find((candidate) => candidate.id === membership.plan_id);
+    if (!plan) throw new ApiError('NOT_FOUND', 'Membership plan not found.');
+    const start = input.start_date;
+    const end = input.end_date || planEndDateForStart(start, plan, membership.extension_days);
+    const problem = changeDatesProblem(membership, start, end);
+    if (problem) {
+      throw new ApiError(membership.status === 'cancelled' || membership.freeze_start || membership.freeze_end ? 'CONFLICT' : 'VALIDATION', problem);
+    }
+    const overlap = database.memberships.some((other) => other.id !== membership.id && other.member_id === membership.member_id
+      && other.status !== 'cancelled' && other.start_date <= end && other.end_date >= start);
+    if (overlap) throw new ApiError('CONFLICT', 'This member already has a membership covering the selected period.');
+    const before = { start_date: membership.start_date, end_date: membership.end_date, due_date: membership.due_date, status: membership.status };
+    membership.due_date = shiftedDueDate(membership, start, end);
+    membership.start_date = start;
+    membership.end_date = end;
+    membership.updated_at = nowIso();
+    // Issued invoices are legal documents and keep their printed service period; drafts follow the new dates.
+    const kept: string[] = [];
+    for (const invoice of database.invoices.filter((candidate) => candidate.membership_id === membership.id)) {
+      if (invoice.status === 'draft') {
+        invoice.service_period_start = start;
+        invoice.service_period_end = end;
+      } else {
+        kept.push(invoice.invoice_no);
+      }
+    }
+    const cancelled = cancelPendingFeeReminders(database, membership.id, 'Membership dates changed; reminder schedule recalculated.');
+    addAudit(database, 'membership.dates_changed', 'membership', membership.id, {
+      reason,
+      context: {
+        old: before,
+        new: { start_date: start, end_date: end, due_date: membership.due_date },
+        end_date_source: input.end_date ? 'entered' : 'plan',
+        invoices_unchanged: kept,
+        reminders_cancelled: cancelled,
+      },
+      profile,
+    });
+    commit(database); // re-derives effective status and days remaining in place
+    return membership;
   },
 };
 

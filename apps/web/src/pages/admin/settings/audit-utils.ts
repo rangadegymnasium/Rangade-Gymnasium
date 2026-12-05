@@ -65,6 +65,8 @@ const ACTION_LABELS: Record<string, string> = {
   'auth.password_changed': 'Account — password changed by the user',
   'member.login_invited': 'Member — login created',
   'account.invite_resent': 'Account — invite resent (old email invitations)',
+  'membership.dates_changed': 'Membership — dates changed',
+  'member.joined_on_changed': 'Member — joining date changed',
 };
 
 export function humaniseAction(action: string): string {
@@ -82,12 +84,12 @@ export const KNOWN_AUDIT_ACTIONS = [
   'auth.password_changed',
   'account.status_changed', 'account.permissions_updated', 'account.invite_resent', 'account.sessions_revoked',
   'account.login_created', 'account.password_set_by_admin',
-  'member.created', 'member.updated', 'member.deactivated', 'member.merged', 'member.duplicate_override', 'member.login_invited',
+  'member.created', 'member.updated', 'member.joined_on_changed', 'member.deactivated', 'member.merged', 'member.duplicate_override', 'member.login_invited',
   'member.note_added', 'member.note_archived',
   'health_declaration.submitted', 'health_declaration.viewed', 'health_declaration.flagged', 'health_declaration.reviewed',
   'privacy.request_submitted',
   'plan.created', 'plan.updated', 'plan.deactivated',
-  'membership.created', 'membership.renewed', 'membership.frozen', 'membership.extended', 'membership.held', 'membership.hold_released',
+  'membership.created', 'membership.renewed', 'membership.frozen', 'membership.extended', 'membership.dates_changed', 'membership.held', 'membership.hold_released',
   'membership.status_refresh',
   'payment.recorded', 'payment.reversed', 'payment.dispute_flagged', 'payment.dispute_resolved',
   'invoice.finalised', 'invoice.cancelled', 'invoice.adjusted',

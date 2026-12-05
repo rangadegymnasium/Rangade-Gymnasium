@@ -90,7 +90,7 @@ export function EditProfileDialog({ member, open, onOpenChange }: { member: Memb
         <Textarea label="Address" optional rows={2} containerClassName="sm:col-span-2" {...register('address')} />
         <Input label="Emergency contact name" required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
         <Input label="Emergency contact mobile" required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
-        <DateInput label="Joining date" required max={gymToday()} {...register('joined_on')} error={errors.joined_on?.message} />
+        <DateInput label="Joined on" required max={gymToday()} hint="Shown as “Member since”. The member ID does not change." {...register('joined_on')} error={errors.joined_on?.message} />
         <Select
           label="Preferred contact channel"
           required

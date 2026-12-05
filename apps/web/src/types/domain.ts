@@ -359,6 +359,15 @@ export interface Membership {
   effective_status: MembershipStatus;
 }
 
+/** Admin correction of one membership period (membership_change_dates). */
+export interface MembershipDatesInput {
+  start_date: string;
+  /** Omit to use the plan length from start_date plus the extension days already granted. */
+  end_date?: string;
+  /** Audited; at least 5 characters. */
+  reason: string;
+}
+
 export interface MembershipInput {
   member_id: string;
   plan_id: string;

@@ -183,6 +183,47 @@ export function calculateExtension(endDate: string, extensionDays: number): stri
   return addDaysToDate(endDate, extensionDays);
 }
 
+/** Change-dates rules shared by the dialog and the demo adapter (server: membership_change_dates). */
+export const CHANGE_DATES_PAST_DAYS = 730;
+export const CHANGE_DATES_FUTURE_DAYS = 365;
+
+/** End date for a moved period: plan length from the new start plus extension days already granted. */
+export function planEndDateForStart(startDate: string, plan: PlanDuration, extensionDays = 0): string {
+  return addDaysToDate(computeMembershipEndDate(startDate, plan), Math.max(0, extensionDays));
+}
+
+/** The fee due date keeps its offset from the start, clamped into the new period. */
+export function shiftedDueDate(
+  membership: Pick<Membership, 'start_date' | 'due_date'>,
+  newStart: string,
+  newEnd: string,
+): string {
+  const shifted = addDaysToDate(membership.due_date, daysBetween(membership.start_date, newStart));
+  if (shifted < newStart) return newStart;
+  if (shifted > newEnd) return newEnd;
+  return shifted;
+}
+
+/** Why a period cannot be moved, or null. Mirrors the server checks that need no other rows. */
+export function changeDatesProblem(
+  membership: Pick<Membership, 'start_date' | 'end_date' | 'status' | 'freeze_start' | 'freeze_end'>,
+  newStart: string,
+  newEnd: string,
+  today = gymToday(),
+): string | null {
+  if (membership.status === 'cancelled') return 'A cancelled membership cannot be changed.';
+  if (membership.freeze_start || membership.freeze_end) {
+    return 'This membership has a freeze recorded, so its dates cannot be moved. Use Extend to adjust the end date instead.';
+  }
+  if (newStart < subtractDaysFromDate(today, CHANGE_DATES_PAST_DAYS) || newStart > addDaysToDate(today, CHANGE_DATES_FUTURE_DAYS)) {
+    return 'The start date must be within the last 2 years or the next 12 months.';
+  }
+  if (newEnd < newStart) return 'The end date must be on or after the start date.';
+  if (newEnd > addMonthsToDate(newStart, 60)) return 'A membership period cannot be longer than 5 years.';
+  if (newStart === membership.start_date && newEnd === membership.end_date) return 'The new dates are the same as the current ones.';
+  return null;
+}
+
 export interface MembershipTotalsInput {
   priceMinor: number;
   discountMinor: number;

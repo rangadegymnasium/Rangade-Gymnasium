@@ -44,6 +44,7 @@ import type {
   MemberPortalSummary,
   MemberStatus,
   Membership,
+  MembershipDatesInput,
   MembershipInput,
   MembershipPlan,
   NotificationAttempt,
@@ -374,6 +375,9 @@ export const supabaseApi: AppApi = {
     async setHold(id: string, onHold: boolean, reason: string) {
       await rpc('membership_set_hold', { p_membership_id: id, p_on_hold: onHold, p_reason: reason });
       return membershipById(id);
+    },
+    changeDates(id: string, input: MembershipDatesInput) {
+      return rpc<Membership>('membership_change_dates', { p_membership_id: id, p_payload: input });
     },
   },
 

@@ -355,7 +355,7 @@ export function HoldDialog({ membership, onClose }: { membership: Membership; on
 // Detail sheet
 // ---------------------------------------------------------------------------
 
-export type MembershipAction = 'renew' | 'freeze' | 'extend' | 'hold';
+export type MembershipAction = 'renew' | 'freeze' | 'extend' | 'dates' | 'hold';
 
 export function MembershipSheet({ membership, onClose, onAction }: { membership: Membership; onClose: () => void; onAction: (a: MembershipAction) => void }) {
   const { manage_payments } = usePermissions();
@@ -376,6 +376,7 @@ export function MembershipSheet({ membership, onClose, onAction }: { membership:
           {!closed && <Button onClick={() => onAction('renew')}>Renew</Button>}
           {!closed && <Button variant="secondary" onClick={() => onAction('freeze')}>Freeze</Button>}
           {!closed && <Button variant="secondary" onClick={() => onAction('extend')}>Extend</Button>}
+          {!closed && <Button variant="secondary" onClick={() => onAction('dates')}>Change dates</Button>}
           {!closed && <Button variant="secondary" onClick={() => onAction('hold')}>{status === 'on_hold' ? 'Release hold' : 'Hold'}</Button>}
         </div>
       }
