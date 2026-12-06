@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { Download, Share2 } from 'lucide-react';
 import { Button, Skeleton, cn, toast } from '@/components/ui';
 import { upiQrFileName } from '@/lib/upi';
+import { translate, useT } from '@/lib/i18n';
 
 export interface UpiQrProps {
   /** The upi://pay link to encode. */
@@ -23,6 +24,7 @@ export interface UpiQrProps {
  * generated only when the user downloads or shares it.
  */
 export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = true, className }: UpiQrProps) {
+  const t = useT();
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
@@ -55,7 +57,7 @@ export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = 
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      toast.error('Couldn’t create the QR image', { description: 'Take a screenshot instead.' });
+      toast.error(translate('shared.upi.qr.imageFailed'), { description: translate('shared.upi.qr.imageFailedBody') });
     } finally {
       setBusy(null);
     }
@@ -67,13 +69,13 @@ export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = 
     try {
       const file = new File([await pngBlob()], upiQrFileName(orderRef), { type: 'image/png' });
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'UPI payment QR', text: label });
+        await navigator.share({ files: [file], title: translate('shared.upi.qr.shareTitle'), text: label });
       } else {
         await download();
       }
     } catch (error) {
       if ((error as { name?: string } | null)?.name !== 'AbortError') {
-        toast.error('Couldn’t share the QR image', { description: 'Use Download instead.' });
+        toast.error(translate('shared.upi.qr.shareFailed'), { description: translate('shared.upi.qr.shareFailedBody') });
       }
     } finally {
       setBusy(null);
@@ -95,11 +97,11 @@ export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = 
           />
         ) : failed ? (
           <div role="alert" className="flex h-full items-center justify-center p-4 text-center text-sm text-black">
-            The QR code could not be drawn. Use the UPI ID shown below.
+            {t('shared.upi.qr.drawFailed')}
           </div>
         ) : (
           <div role="status" className="size-full">
-            <span className="sr-only">Drawing QR code…</span>
+            <span className="sr-only">{t('shared.upi.qr.drawing')}</span>
             <Skeleton className="size-full" />
           </div>
         )}
@@ -107,11 +109,11 @@ export function UpiQr({ uri, size = 240, label, orderRef = 'payment', actions = 
       {actions && svg && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button size="sm" variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={busy === 'download'} onClick={() => void download()}>
-            Download QR
+            {t('shared.upi.qr.download')}
           </Button>
           {canShareFiles && (
             <Button size="sm" variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={busy === 'share'} onClick={() => void share()}>
-              Share QR
+              {t('shared.upi.qr.share')}
             </Button>
           )}
         </div>

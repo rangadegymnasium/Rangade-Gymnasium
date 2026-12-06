@@ -3,6 +3,9 @@ import { demoAuthApi, demoBootstrap } from './api-auth';
 import { demoCouponsApi } from './api-coupons';
 import { demoImportsApi } from './api-imports';
 import { demoPayrollApi } from './api-payroll';
+import { demoTimetableApi } from './api-timetable';
+import { demoBodyApi } from './api-body';
+import { demoGoalsApi } from './api-goals';
 import { createDemoUpiApi } from './api-upi';
 import { demoPublicSiteApi } from './api-public-site';
 import { demoInvoiceShareApi, demoWhatsappApi } from './api-whatsapp';
@@ -59,6 +62,9 @@ export const demoApi: AppApi = {
   invoiceShare: demoInvoiceShareApi,
   imports: demoImportsApi,
   payroll: demoPayrollApi,
+  timetable: demoTimetableApi,
+  body: demoBodyApi,
+  goals: demoGoalsApi,
 };
 
 export { DEMO_CREDENTIALS, resetDemoDb } from './store';

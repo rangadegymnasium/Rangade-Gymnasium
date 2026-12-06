@@ -7,8 +7,9 @@ import { memberFormSchema } from '@/lib/validation';
 import { gymToday } from '@/lib/dates';
 import { Button, Card, Checkbox, DateInput, Fieldset, Input, Notice, RadioGroup, Select, Switch, Textarea } from '@/components/ui';
 import { passwordProblem } from '@/lib/login-id';
+import { T, translate, useT } from '@/lib/i18n';
 import { CONSENT_WORDING_VERSION, PRIVACY_NOTICE_VERSION } from './shared';
-import { LoginPasswordField, loginIdForPhone, PASSWORD_HINT } from '../ops/LoginCredentials';
+import { LoginPasswordField, loginIdForPhone, passwordHint } from '../ops/LoginCredentials';
 
 /* ------------------------------------------------------------------ */
 /* Step 2 — member details + emergency contact                         */
@@ -18,23 +19,17 @@ export const detailsSchema = memberFormSchema
   .omit({ create_login: true, allow_duplicate: true })
   .superRefine((values, ctx) => {
     if (values.date_of_birth && values.date_of_birth > gymToday()) {
-      ctx.addIssue({ code: 'custom', path: ['date_of_birth'], message: 'Date of birth cannot be in the future' });
+      ctx.addIssue({ code: 'custom', path: ['date_of_birth'], message: translate('adminMembers.profileForm.dobFuture') });
     }
     if (values.joined_on > gymToday()) {
-      ctx.addIssue({ code: 'custom', path: ['joined_on'], message: 'Joining date cannot be in the future' });
+      ctx.addIssue({ code: 'custom', path: ['joined_on'], message: translate('adminMembers.profileForm.joinedFuture') });
     }
     if (values.preferred_channel === 'email' && !values.email) {
-      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Add an email address to use email as the preferred channel' });
+      ctx.addIssue({ code: 'custom', path: ['email'], message: translate('adminMembers.profileForm.emailForChannel') });
     }
   });
 export type DetailsValues = z.infer<typeof detailsSchema>;
 
-const CHANNEL_OPTIONS = [
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'email', label: 'Email' },
-  { value: 'sms', label: 'SMS' },
-  { value: 'none', label: 'No automated messages' },
-];
 
 export function DetailsStep({
   defaults,
@@ -47,6 +42,13 @@ export function DetailsStep({
   onSubmit: (values: DetailsValues) => void;
   checking?: boolean;
 }) {
+  const t = useT();
+  const channelOptions = [
+    { value: 'whatsapp', label: 'WhatsApp' },
+    { value: 'email', label: t('adminMembers.profileForm.email') },
+    { value: 'sms', label: 'SMS' },
+    { value: 'none', label: t('adminMembers.profileForm.channelNone') },
+  ];
   const {
     register,
     handleSubmit,
@@ -71,35 +73,35 @@ export function DetailsStep({
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <Card as="section" aria-labelledby="details-title">
-        <h2 id="details-title" className="font-display text-lg font-semibold">Member details</h2>
-        <p className="mt-1 text-sm text-muted">Fields marked * are required. Collect only what the member is comfortable sharing.</p>
+        <h2 id="details-title" className="font-display text-lg font-semibold">{t('adminMembers.details.title')}</h2>
+        <p className="mt-1 text-sm text-muted">{t('adminMembers.details.description')}</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Input label="Full name" required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
-          <Input label="Mobile number" required type="tel" inputMode="numeric" className="tabular" hint="Changing this number repeats the duplicate check" {...register('phone')} error={errors.phone?.message} />
-          <Input label="Email" optional type="email" autoComplete="off" hint="Needed for email receipts" {...register('email')} error={errors.email?.message} />
-          <DateInput label="Date of birth" optional max={gymToday()} {...register('date_of_birth')} error={errors.date_of_birth?.message} />
-          <Textarea label="Address" optional rows={2} containerClassName="sm:col-span-2" {...register('address')} error={errors.address?.message} />
-          <DateInput label="Joining date" required max={gymToday()} {...register('joined_on')} error={errors.joined_on?.message} />
-          <Select label="Preferred contact channel" required options={CHANNEL_OPTIONS} {...register('preferred_channel')} error={errors.preferred_channel?.message} />
+          <Input label={t('adminMembers.profileForm.fullName')} required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
+          <Input label={t('adminMembers.profileForm.mobile')} required type="tel" inputMode="numeric" className="tabular" hint={t('adminMembers.details.mobileHint')} {...register('phone')} error={errors.phone?.message} />
+          <Input label={t('adminMembers.profileForm.email')} optional type="email" autoComplete="off" hint={t('adminMembers.details.emailHint')} {...register('email')} error={errors.email?.message} />
+          <DateInput label={t('adminMembers.profileForm.dateOfBirth')} optional max={gymToday()} {...register('date_of_birth')} error={errors.date_of_birth?.message} />
+          <Textarea label={t('adminMembers.profileForm.address')} optional rows={2} containerClassName="sm:col-span-2" {...register('address')} error={errors.address?.message} />
+          <DateInput label={t('adminMembers.profileForm.joiningDate')} required max={gymToday()} {...register('joined_on')} error={errors.joined_on?.message} />
+          <Select label={t('adminMembers.profileForm.channel')} required options={channelOptions} {...register('preferred_channel')} error={errors.preferred_channel?.message} />
         </div>
       </Card>
 
       <Card as="section">
-        <Fieldset legend="Emergency contact" description="Who should the gym contact in an emergency?">
+        <Fieldset legend={t('adminMembers.details.emergencyLegend')} description={t('adminMembers.details.emergencyDescription')}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Contact name" required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
-            <Input label="Contact mobile" required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
+            <Input label={t('adminMembers.profileForm.contactName')} required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
+            <Input label={t('adminMembers.profileForm.contactMobile')} required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
           </div>
         </Fieldset>
       </Card>
 
       <Card as="section">
-        <Textarea label="Internal note" optional rows={2} hint="Visible to admins only. Do not record health information here." {...register('notes')} error={errors.notes?.message} />
+        <Textarea label={t('adminMembers.profileForm.internalNote')} optional rows={2} hint={t('adminMembers.details.noteHint')} {...register('notes')} error={errors.notes?.message} />
       </Card>
 
       <div className="flex flex-wrap justify-between gap-3">
-        <Button variant="ghost" onClick={onBack}>Back</Button>
-        <Button type="submit" loading={checking} loadingText="Checking…">Continue to privacy notice</Button>
+        <Button variant="ghost" onClick={onBack}>{t('common.back')}</Button>
+        <Button type="submit" loading={checking} loadingText={t('adminMembers.details.checking')}>{t('adminMembers.details.continue')}</Button>
       </div>
     </form>
   );
@@ -111,7 +113,7 @@ export function DetailsStep({
 
 const consentSchema = z
   .object({
-    privacy_acknowledged: z.boolean().refine((v) => v, 'The member must acknowledge the privacy notice to continue'),
+    privacy_acknowledged: z.boolean().refine((v) => v, { error: () => translate('adminMembers.consent.acknowledgeRequired') }),
     whatsapp_enabled: z.boolean(),
     email_enabled: z.boolean(),
     service_updates: z.boolean(),
@@ -152,6 +154,7 @@ export function PrivacyConsentStep({
   saving: boolean;
   error?: React.ReactNode;
 }) {
+  const t = useT();
   const {
     register,
     handleSubmit,
@@ -184,22 +187,22 @@ export function PrivacyConsentStep({
         <div className="flex items-start gap-3">
           <ShieldCheck aria-hidden className="mt-0.5 size-6 shrink-0 text-info-fg" />
           <div className="min-w-0">
-            <h2 id="privacy-title" className="font-display text-lg font-semibold">Privacy notice</h2>
-            <p className="text-xs tabular text-muted">Wording version {PRIVACY_NOTICE_VERSION}</p>
+            <h2 id="privacy-title" className="font-display text-lg font-semibold">{t('adminMembers.consent.privacyTitle')}</h2>
+            <p className="text-xs tabular text-muted">{t('adminMembers.consent.wordingVersion', { version: PRIVACY_NOTICE_VERSION })}</p>
           </div>
         </div>
         <div className="mt-4 space-y-3 rounded-2xl bg-surface-sunken p-4 text-sm leading-relaxed text-fg">
-          <p>Please read this notice to the member, or let them read it, before continuing.</p>
-          <p><strong>What we collect.</strong> {gymName} records your name, mobile number, emergency contact, membership, payment and invoice details, and anything optional you choose to share, such as email, date of birth and address.</p>
-          <p><strong>Why.</strong> To manage your membership, issue invoices and receipts, contact you about your membership and keep you safe while training.</p>
-          <p><strong>Who can see it.</strong> The gym owner and authorised staff, only as needed for their work. Health information is visible only to the owner and specifically authorised staff, and every view is logged.</p>
-          <p><strong>Your choices.</strong> Messages beyond essential service information are optional. You can change your choices, ask for a copy of your data, ask for a correction, or ask for deletion where the law allows, by speaking to the front desk or using the member app.</p>
-          <p><strong>Retention.</strong> Financial records are kept as required by law. Other information is kept only while it is needed.</p>
+          <p>{t('adminMembers.consent.readIntro')}</p>
+          <p><strong>{t('adminMembers.consent.collectTitle')}</strong> {t('adminMembers.consent.collectBody', { gym: gymName })}</p>
+          <p><strong>{t('adminMembers.consent.whyTitle')}</strong> {t('adminMembers.consent.whyBody')}</p>
+          <p><strong>{t('adminMembers.consent.whoTitle')}</strong> {t('adminMembers.consent.whoBody')}</p>
+          <p><strong>{t('adminMembers.consent.choicesTitle')}</strong> {t('adminMembers.consent.choicesBody')}</p>
+          <p><strong>{t('adminMembers.consent.retentionTitle')}</strong> {t('adminMembers.consent.retentionBody')}</p>
         </div>
         <Checkbox
           className="mt-4"
           required
-          label="The member has read or been read this privacy notice and acknowledges it"
+          label={t('adminMembers.consent.acknowledge')}
           {...register('privacy_acknowledged')}
           error={errors.privacy_acknowledged?.message}
         />
@@ -207,37 +210,37 @@ export function PrivacyConsentStep({
 
       <Card as="section">
         <Fieldset
-          legend="Communication choices"
-          description={`Ask the member and switch on only what they clearly agree to. Wording version ${CONSENT_WORDING_VERSION}.`}
+          legend={t('adminMembers.consent.choicesLegend')}
+          description={t('adminMembers.consent.choicesDescription', { version: CONSENT_WORDING_VERSION })}
         >
           <div className="grid gap-x-6 sm:grid-cols-2">
             <div>
-              <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">Channels</p>
-              <Switch label="WhatsApp" description="Messages to the registered mobile number" {...register('whatsapp_enabled')} />
-              <Switch label="Email" description={hasEmail ? 'Messages to the email address provided' : 'Add an email address in the previous step to enable'} disabled={!hasEmail} {...register('email_enabled')} />
+              <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.consent.channels')}</p>
+              <Switch label="WhatsApp" description={t('adminMembers.consent.whatsappHint')} {...register('whatsapp_enabled')} />
+              <Switch label={t('adminMembers.consent.email')} description={hasEmail ? t('adminMembers.consent.emailHint') : t('adminMembers.consent.emailMissing')} disabled={!hasEmail} {...register('email_enabled')} />
             </div>
             <div>
-              <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">Message types</p>
-              <Switch label="Service updates and receipts" description="Invoices, receipts and renewal confirmations" {...register('service_updates')} />
-              <Switch label="Payment and expiry reminders" description="Before and after the fee due date" {...register('payment_reminders')} />
-              <Switch label="Rejoining offers" description="Optional promotional messages after membership ends" {...register('rejoining_marketing')} />
+              <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.consent.messageTypes')}</p>
+              <Switch label={t('adminMembers.comms.serviceUpdates')} description={t('adminMembers.consent.serviceUpdatesHint')} {...register('service_updates')} />
+              <Switch label={t('adminMembers.comms.paymentReminders')} description={t('adminMembers.consent.remindersHint')} {...register('payment_reminders')} />
+              <Switch label={t('adminMembers.comms.rejoiningOffers')} description={t('adminMembers.consent.rejoiningHint')} {...register('rejoining_marketing')} />
             </div>
           </div>
           {!anyChannel && (
-            <Notice tone="info">With no channel switched on, the member will not receive automated reminders. Staff can still follow up in person.</Notice>
+            <Notice tone="info">{t('adminMembers.consent.noChannel')}</Notice>
           )}
         </Fieldset>
       </Card>
 
       <Card as="section">
-        <Fieldset legend="Member app access" description="Optional. The member can view their membership, payments and invoices.">
+        <Fieldset legend={t('adminMembers.consent.appLegend')} description={t('adminMembers.consent.appDescription')}>
           <Checkbox
-            label="Create a member app login"
-            description={<>The member signs in with their full name and a password: by default their mobile number (<span className="tabular">{loginIdForPhone(phone)}</span>). They can change it after signing in.</>}
+            label={t('adminMembers.consent.createLogin')}
+            description={<T k="adminMembers.consent.createLoginHint" values={{ mobile: <span className="tabular">{loginIdForPhone(phone)}</span> }} />}
             {...register('create_login')}
           />
           {!createLogin && (
-            <p className="mt-2 text-xs text-muted">Not needed in most cases: the member can just sign in with their full name and mobile number, and the login is created automatically.</p>
+            <p className="mt-2 text-xs text-muted">{t('adminMembers.consent.loginNotNeeded')}</p>
           )}
           {createLogin && (
             <div className="mt-3 space-y-3">
@@ -247,12 +250,12 @@ export function PrivacyConsentStep({
                 render={({ field }) => (
                   <RadioGroup
                     name="login_password_mode"
-                    label="Member app password"
+                    label={t('adminMembers.consent.passwordLabel')}
                     value={field.value}
                     onChange={field.onChange}
                     options={[
-                      { value: 'mobile', label: 'Use their mobile number as password (recommended)', description: <span className="tabular">{loginIdForPhone(phone)}</span> },
-                      { value: 'custom', label: 'Set a custom password', description: PASSWORD_HINT },
+                      { value: 'mobile', label: t('adminMembers.consent.useMobile'), description: <span className="tabular">{loginIdForPhone(phone)}</span> },
+                      { value: 'custom', label: t('adminMembers.consent.customPassword'), description: passwordHint() },
                     ]}
                   />
                 )}
@@ -262,7 +265,7 @@ export function PrivacyConsentStep({
                   control={control}
                   name="login_password"
                   render={({ field }) => (
-                    <LoginPasswordField label="Custom password" value={field.value} onChange={field.onChange} error={errors.login_password?.message} />
+                    <LoginPasswordField label={t('adminMembers.consent.customPasswordLabel')} value={field.value} onChange={field.onChange} error={errors.login_password?.message} />
                   )}
                 />
               )}
@@ -273,11 +276,11 @@ export function PrivacyConsentStep({
 
       {error}
 
-      <Notice tone="info">Continuing creates the member record with status “Enquiry”. The status changes once a membership is assigned.</Notice>
+      <Notice tone="info">{t('adminMembers.consent.enquiryNotice')}</Notice>
 
       <div className="flex flex-wrap justify-between gap-3">
-        <Button variant="ghost" onClick={onBack} disabled={saving}>Back</Button>
-        <Button type="submit" loading={saving} loadingText="Creating member…">Create member and continue</Button>
+        <Button variant="ghost" onClick={onBack} disabled={saving}>{t('common.back')}</Button>
+        <Button type="submit" loading={saving} loadingText={t('adminMembers.consent.creating')}>{t('adminMembers.consent.submit')}</Button>
       </div>
     </form>
   );

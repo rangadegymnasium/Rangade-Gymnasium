@@ -6,11 +6,12 @@ import { HeartPulse, Lock } from 'lucide-react';
 import { healthDeclarationSchema } from '@/lib/validation';
 import { Button, Card, Checkbox, Fieldset, Input, Notice, Textarea } from '@/components/ui';
 import { HEALTH_NOTICE_VERSION } from './shared';
+import { translate, useT } from '@/lib/i18n';
 
 const healthStepSchema = healthDeclarationSchema.extend({
-  privacy_acknowledged: z.boolean().refine((v) => v, 'The member must acknowledge the health notice before it is saved'),
+  privacy_acknowledged: z.boolean().refine((v) => v, { error: () => translate('adminMembers.healthStep.acknowledgeRequired') }),
   escalate: z.boolean(),
-  escalate_reason: z.string().trim().max(300, 'Keep the reason under 300 characters').refine((v) => v === '' || v.length >= 5, 'Use at least 5 characters, or leave it blank').optional(),
+  escalate_reason: z.string().trim().max(300, { error: () => translate('adminMembers.healthStep.reasonMax') }).refine((v) => v === '' || v.length >= 5, { error: () => translate('adminMembers.healthStep.reasonMin') }).optional(),
 });
 export type HealthStepValues = z.infer<typeof healthStepSchema>;
 
@@ -36,6 +37,7 @@ export function HealthStep({
   saving: boolean;
   error?: React.ReactNode;
 }) {
+  const t = useT();
   const {
     register,
     handleSubmit,
@@ -61,12 +63,12 @@ export function HealthStep({
   if (!canEnter) {
     return (
       <div className="space-y-5">
-        <Notice tone="info" icon={<Lock />} title="Health declaration is restricted">
-          Your account does not include the health-access permission. The member can complete the declaration from the member app, or the owner can record it from the member’s Health tab.
+        <Notice tone="info" icon={<Lock />} title={t('adminMembers.healthStep.restrictedTitle')}>
+          {t('adminMembers.healthStep.restrictedBody')}
         </Notice>
         <div className="flex flex-wrap justify-between gap-3">
-          {onBack ? <Button variant="ghost" onClick={onBack}>Back</Button> : <span />}
-          <Button onClick={onSkip}>Continue to plan</Button>
+          {onBack ? <Button variant="ghost" onClick={onBack}>{t('common.back')}</Button> : <span />}
+          <Button onClick={onSkip}>{t('adminMembers.healthStep.continuePlan')}</Button>
         </div>
       </div>
     );
@@ -78,57 +80,57 @@ export function HealthStep({
         <div className="flex items-start gap-3">
           <HeartPulse aria-hidden className="mt-0.5 size-6 shrink-0 text-danger-fg" />
           <div className="min-w-0">
-            <h2 id="health-title" className="font-display text-lg font-semibold">Health and safety declaration</h2>
-            <p className="text-xs tabular text-muted">Notice version {HEALTH_NOTICE_VERSION}</p>
+            <h2 id="health-title" className="font-display text-lg font-semibold">{t('adminMembers.healthStep.title')}</h2>
+            <p className="text-xs tabular text-muted">{t('adminMembers.healthStep.noticeVersion', { version: HEALTH_NOTICE_VERSION })}</p>
           </div>
         </div>
         <div className="mt-4 space-y-2 rounded-2xl bg-surface-sunken p-4 text-sm leading-relaxed">
-          <p>We ask only what helps us keep the member safe while training. Every field is optional — the member may leave any of them blank.</p>
-          <p>Only the owner and specifically authorised staff can see these answers, and each view is recorded. They never appear on attendance screens, invoices or messages.</p>
-          <p>The gym does not diagnose or give medical advice. If unsure, the member should consult a doctor before training.</p>
+          <p>{t('adminMembers.healthStep.intro1')}</p>
+          <p>{t('adminMembers.healthStep.intro2')}</p>
+          <p>{t('adminMembers.healthStep.intro3')}</p>
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Textarea label="Relevant injuries" optional rows={2} {...register('injuries')} error={errors.injuries?.message} />
-          <Textarea label="Physical limitations" optional rows={2} {...register('physical_limitations')} error={errors.physical_limitations?.message} />
-          <Textarea label="Allergies" optional rows={2} {...register('allergies')} error={errors.allergies?.message} />
-          <Textarea label="Ongoing conditions the member chooses to share" optional rows={2} {...register('ongoing_conditions')} error={errors.ongoing_conditions?.message} />
-          <Textarea label="Doctor or medical clearance note" optional rows={2} containerClassName="sm:col-span-2" {...register('medical_clearance_note')} error={errors.medical_clearance_note?.message} />
+          <Textarea label={t('adminMembers.healthStep.injuries')} optional rows={2} {...register('injuries')} error={errors.injuries?.message} />
+          <Textarea label={t('adminMembers.healthStep.limitations')} optional rows={2} {...register('physical_limitations')} error={errors.physical_limitations?.message} />
+          <Textarea label={t('adminMembers.healthStep.allergies')} optional rows={2} {...register('allergies')} error={errors.allergies?.message} />
+          <Textarea label={t('adminMembers.healthStep.conditions')} optional rows={2} {...register('ongoing_conditions')} error={errors.ongoing_conditions?.message} />
+          <Textarea label={t('adminMembers.healthStep.clearance')} optional rows={2} containerClassName="sm:col-span-2" {...register('medical_clearance_note')} error={errors.medical_clearance_note?.message} />
         </div>
       </Card>
 
       <Card as="section">
-        <Fieldset legend="Emergency contact for this declaration">
+        <Fieldset legend={t('adminMembers.healthStep.emergencyLegend')}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Contact name" required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
-            <Input label="Contact mobile" required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
+            <Input label={t('adminMembers.profileForm.contactName')} required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
+            <Input label={t('adminMembers.profileForm.contactMobile')} required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
           </div>
         </Fieldset>
       </Card>
 
       <Card as="section" className="space-y-2">
         {disclosed && (
-          <Notice tone="warn" title="Something was disclosed">
-            Injuries, limitations and ongoing conditions are flagged for owner review automatically when saved. Add a note below if something needs particular attention. Do not advise the member yourself.
+          <Notice tone="warn" title={t('adminMembers.healthStep.disclosedTitle')}>
+            {t('adminMembers.healthStep.disclosedBody')}
           </Notice>
         )}
         <Checkbox
-          label="Flag for owner review before training starts"
-          description="Marks this declaration as needing owner review. The flag stays inside the restricted health record."
+          label={t('adminMembers.healthStep.escalate')}
+          description={t('adminMembers.healthStep.escalateHint')}
           {...register('escalate')}
         />
         {watch('escalate') && (
           <Textarea
-            label="Why does the owner need to review it?"
+            label={t('adminMembers.healthStep.escalateReason')}
             optional
             rows={2}
-            hint="Shown only to people with health access. Leave blank to use a standard note."
+            hint={t('adminMembers.healthStep.escalateReasonHint')}
             {...register('escalate_reason')}
             error={errors.escalate_reason?.message}
           />
         )}
         <Checkbox
           required
-          label="The member has read the notice above and confirms the information is accurate"
+          label={t('adminMembers.healthStep.confirm')}
           {...register('privacy_acknowledged')}
           error={errors.privacy_acknowledged?.message}
         />
@@ -137,8 +139,8 @@ export function HealthStep({
       {error}
 
       <div className="flex flex-col-reverse justify-between gap-3 sm:flex-row">
-        <Button variant="ghost" onClick={onSkip} disabled={saving}>Member will complete it later</Button>
-        <Button type="submit" loading={saving} loadingText="Saving…">Save declaration and continue</Button>
+        <Button variant="ghost" onClick={onSkip} disabled={saving}>{t('adminMembers.healthStep.later')}</Button>
+        <Button type="submit" loading={saving} loadingText={t('common.saving')}>{t('adminMembers.healthStep.submit')}</Button>
       </div>
     </form>
   );

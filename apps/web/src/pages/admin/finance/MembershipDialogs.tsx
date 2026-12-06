@@ -29,9 +29,11 @@ import { MemberPicker, errorText, formatBps, usePermissions } from './shared';
 import { durationLabel } from './PlanCatalogue';
 import { CouponField } from '@/components/coupon-field';
 import type { CouponQuote } from '@/types/coupons';
+import { T, translate, useT } from '@/lib/i18n';
 
-const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date');
-const reason = (what: string) => z.string().trim().min(5, `Enter a reason for the ${what} (at least 5 characters)`).max(500);
+const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: () => translate('adminFinance.membership.chooseDate') });
+const reason = (key: 'adminFinance.membership.reasonFreeze' | 'adminFinance.membership.reasonExtension') =>
+  z.string().trim().min(5, { error: () => translate(key) }).max(500);
 
 function invalidateMembershipData(qc: ReturnType<typeof useQueryClient>) {
   for (const key of ['memberships', 'member', 'members', 'payments', 'invoices', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
@@ -42,10 +44,10 @@ function invalidateMembershipData(qc: ReturnType<typeof useQueryClient>) {
 // ---------------------------------------------------------------------------
 
 const periodSchema = z.object({
-  plan_id: z.string().min(1, 'Choose a membership plan'),
+  plan_id: z.string().min(1, { error: () => translate('adminFinance.membership.choosePlan') }),
   start_date: dateString,
-  due_date: z.string().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Choose a valid date'),
-  discount: z.string().trim().refine((v) => v === '' || parseRupeesToMinor(v) !== null, 'Enter a valid discount amount'),
+  due_date: z.string().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), { error: () => translate('adminFinance.membership.validDate') }),
+  discount: z.string().trim().refine((v) => v === '' || parseRupeesToMinor(v) !== null, { error: () => translate('adminFinance.membership.validDiscount') }),
   notes: z.string().trim().max(1000),
   create_invoice: z.boolean(),
   reason: z.string().trim().max(500),
@@ -62,6 +64,7 @@ export interface PeriodDialogProps {
 }
 
 export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClose, onDone }: PeriodDialogProps) {
+  const t = useT();
   const qc = useQueryClient();
   const isRenewal = Boolean(renewFrom);
   const [member, setMember] = useState<MemberListItem | null>(initialMember ?? null);
@@ -118,7 +121,7 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
     },
     meta: { silentError: true },
     onSuccess: (m) => {
-      notify.success(isRenewal ? 'Membership renewed' : 'Membership created', `${m.plan_name}: ${formatDate(m.start_date)} – ${formatDate(m.end_date)}`);
+      notify.success(translate(isRenewal ? 'adminFinance.membership.renewed' : 'adminFinance.membership.created'), `${m.plan_name}: ${formatDate(m.start_date)} – ${formatDate(m.end_date)}`);
       invalidateMembershipData(qc);
       onDone?.(m);
       onClose();
@@ -126,24 +129,24 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
   });
 
   const submit = handleSubmit((v) => {
-    if (!renewFrom && !member) { setMemberError('Choose a member'); return; }
+    if (!renewFrom && !member) { setMemberError(t('adminFinance.labels.chooseMember')); return; }
     if (preview?.discountTooBig) return;
     save.mutate(v);
   });
 
-  const title = isRenewal ? 'Renew membership' : 'New membership';
+  const title = t(isRenewal ? 'adminFinance.membership.renewTitle' : 'adminFinance.membership.newTitle');
   return (
     <Dialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
       title={title}
-      description={isRenewal ? 'Creates a new membership period. The previous period, its payments and invoices stay in history.' : 'Assign a plan and dates. An invoice is created for the amount due.'}
+      description={t(isRenewal ? 'adminFinance.membership.renewDescription' : 'adminFinance.membership.newDescription')}
       size="lg"
       dismissible={!save.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="period-form" loading={save.isPending} loadingText="Saving…" disabled={plans.isPending}>{isRenewal ? 'Renew membership' : 'Create membership'}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="period-form" loading={save.isPending} loadingText={t('common.saving')} disabled={plans.isPending}>{t(isRenewal ? 'adminFinance.membership.renewTitle' : 'adminFinance.membership.create')}</Button>
         </>
       }
     >
@@ -152,30 +155,30 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
           <div className="rounded-xl border border-line bg-surface-sunken p-3 text-sm">
             <div className="font-semibold text-fg">{renewFrom.member_name} <span className="font-normal text-muted tabular">{renewFrom.member_code}</span></div>
             <div className="mt-1 text-muted">
-              Current: {renewFrom.plan_name} · <span className="tabular">{formatDate(renewFrom.start_date)} – {formatDate(renewFrom.end_date)}</span>
+              <T k="adminFinance.membership.current" values={{ plan: renewFrom.plan_name, period: <span className="tabular">{formatDate(renewFrom.start_date)} – {formatDate(renewFrom.end_date)}</span> }} />
             </div>
             {renewFrom.outstanding_minor > 0 && (
-              <p className="mt-2 text-warn-fg">The current period still has {formatINR(renewFrom.outstanding_minor)} outstanding. It stays on that period’s invoice.</p>
+              <p className="mt-2 text-warn-fg">{t('adminFinance.membership.outstandingWarn', { amount: formatINR(renewFrom.outstanding_minor) })}</p>
             )}
           </div>
         ) : (
           <MemberPicker required value={member} onChange={(m) => { setMember(m); setMemberError(undefined); }} error={memberError} autoFocus={!initialMember} />
         )}
-        {plans.isError && <Notice tone="danger" title="Couldn’t load plans" action={<Button size="sm" variant="secondary" onClick={() => void plans.refetch()}>Retry</Button>}>{errorText(plans.error)}</Notice>}
-        {plans.isSuccess && activePlans.length === 0 && <Notice tone="warn" title="No active plans">Create a plan in the Plan catalogue tab first.</Notice>}
-        {renewFrom && !defaultPlan && plans.isSuccess && <Notice tone="info">The previous plan ({renewFrom.plan_name}) is no longer active. Choose a current plan.</Notice>}
+        {plans.isError && <Notice tone="danger" title={t('adminFinance.membership.plansFailed')} action={<Button size="sm" variant="secondary" onClick={() => void plans.refetch()}>{t('common.retry')}</Button>}>{errorText(plans.error)}</Notice>}
+        {plans.isSuccess && activePlans.length === 0 && <Notice tone="warn" title={t('adminFinance.membership.noActivePlans')}>{t('adminFinance.membership.createPlanFirst')}</Notice>}
+        {renewFrom && !defaultPlan && plans.isSuccess && <Notice tone="info">{t('adminFinance.membership.previousInactive', { plan: renewFrom.plan_name })}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
-            label="Plan"
+            label={t('adminFinance.labels.plan')}
             required
-            placeholder={plans.isPending ? 'Loading plans…' : 'Choose a plan'}
+            placeholder={t(plans.isPending ? 'adminFinance.membership.loadingPlans' : 'adminFinance.membership.choosePlanPlaceholder')}
             options={activePlans.map((p) => ({ value: p.id, label: `${p.name} · ${durationLabel(p)} · ${formatINR(p.price_minor)}` }))}
             {...register('plan_id')}
             error={errors.plan_id?.message}
           />
-          <DateInput label="Start date" required {...register('start_date')} error={errors.start_date?.message} />
-          <DateInput label="Fee due date" optional {...register('due_date')} error={errors.due_date?.message} hint="Defaults to the start date" />
-          <Input label="Discount (₹)" optional inputMode="decimal" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? 'Coupon applied instead' : undefined} {...register('discount')} error={errors.discount?.message ?? (preview?.discountTooBig ? 'Discount can’t be more than the plan price' : undefined)} />
+          <DateInput label={t('adminFinance.labels.startDate')} required {...register('start_date')} error={errors.start_date?.message} />
+          <DateInput label={t('adminFinance.labels.feeDueDate')} optional {...register('due_date')} error={errors.due_date?.message} hint={t('adminFinance.membership.dueDefaults')} />
+          <Input label={t('adminFinance.membership.discountRupees')} optional inputMode="decimal" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? t('adminFinance.membership.couponInstead') : undefined} {...register('discount')} error={errors.discount?.message ?? (preview?.discountTooBig ? t('adminFinance.membership.discountTooBig') : undefined)} />
         </div>
         <CouponField
           planId={planId}
@@ -184,27 +187,27 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
           onQuote={setCoupon}
           disabled={!renewFrom && !member}
         />
-        {overlap && <Notice tone="warn">The new period starts before the current one ends ({formatDate(renewFrom!.end_date)}). Check the dates if this is not intended.</Notice>}
+        {overlap && <Notice tone="warn">{t('adminFinance.membership.overlap', { date: formatDate(renewFrom!.end_date) })}</Notice>}
         {preview && (
           <div className="rounded-xl border border-line p-3">
             <DescriptionList
               columns={3}
               items={[
-                { label: 'Period', value: <span className="tabular">{formatDate(startDate)} – {formatDate(preview.end)}</span> },
-                { label: 'Grace after expiry', value: <span className="tabular">{plan!.grace_days} days</span> },
-                { label: 'Plan price', value: <span className="tabular">{formatINR(plan!.price_minor)}</span> },
-                ...(preview.totals.discountMinor > 0 ? [{ label: appliedCoupon ? `Discount (${appliedCoupon.code})` : 'Discount', value: <span className="tabular">−{formatINR(preview.totals.discountMinor)}</span> }] : []),
-                ...(preview.taxBps > 0 ? [{ label: `Tax (${formatBps(preview.taxBps)})`, value: <span className="tabular">{formatINR(preview.totals.taxMinor)}</span> }] : []),
-                { label: 'Total payable', value: <span className="font-semibold tabular">{formatINR(preview.totals.totalMinor)}</span> },
+                { label: t('adminFinance.labels.period'), value: <span className="tabular">{formatDate(startDate)} – {formatDate(preview.end)}</span> },
+                { label: t('adminFinance.membership.graceAfterExpiry'), value: <span className="tabular">{t('adminFinance.labels.days', { count: plan!.grace_days })}</span> },
+                { label: t('adminFinance.membership.planPrice'), value: <span className="tabular">{formatINR(plan!.price_minor)}</span> },
+                ...(preview.totals.discountMinor > 0 ? [{ label: appliedCoupon ? t('adminFinance.membership.discountCode', { code: appliedCoupon.code }) : t('adminFinance.labels.discount'), value: <span className="tabular">−{formatINR(preview.totals.discountMinor)}</span> }] : []),
+                ...(preview.taxBps > 0 ? [{ label: t('adminFinance.labels.taxRate', { rate: formatBps(preview.taxBps) }), value: <span className="tabular">{formatINR(preview.totals.taxMinor)}</span> }] : []),
+                { label: t('adminFinance.membership.totalPayable'), value: <span className="font-semibold tabular">{formatINR(preview.totals.totalMinor)}</span> },
               ]}
             />
-            <p className="mt-2 text-xs text-muted">Final amounts are calculated by the server and shown on the invoice.</p>
+            <p className="mt-2 text-xs text-muted">{t('adminFinance.membership.serverCalculates')}</p>
           </div>
         )}
-        <Textarea label="Notes" optional rows={2} {...register('notes')} />
-        {isRenewal && <Input label="Renewal note" optional {...register('reason')} hint="For example: renewed at the front desk, plan upgrade" />}
-        <Checkbox label="Create invoice now" description="Recommended. The invoice gets the next financial-year number." {...register('create_invoice')} />
-        {save.isError && <Notice tone="danger" title="Couldn’t save the membership">{errorText(save.error)}</Notice>}
+        <Textarea label={t('adminFinance.labels.notes')} optional rows={2} {...register('notes')} />
+        {isRenewal && <Input label={t('adminFinance.membership.renewalNote')} optional {...register('reason')} hint={t('adminFinance.membership.renewalNoteHint')} />}
+        <Checkbox label={t('adminFinance.membership.createInvoice')} description={t('adminFinance.membership.createInvoiceHint')} {...register('create_invoice')} />
+        {save.isError && <Notice tone="danger" title={t('adminFinance.membership.saveFailed')}>{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
   );
@@ -214,11 +217,12 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
 // Freeze
 // ---------------------------------------------------------------------------
 
-const freezeSchema = z.object({ freeze_start: dateString, freeze_end: dateString, reason: reason('freeze') })
-  .refine((v) => v.freeze_end >= v.freeze_start, { path: ['freeze_end'], message: 'End must be on or after the start date' });
+const freezeSchema = z.object({ freeze_start: dateString, freeze_end: dateString, reason: reason('adminFinance.membership.reasonFreeze') })
+  .refine((v) => v.freeze_end >= v.freeze_start, { path: ['freeze_end'], error: () => translate('adminFinance.membership.endAfterStart') });
 type FreezeForm = z.infer<typeof freezeSchema>;
 
 export function FreezeDialog({ membership, plan, onClose }: { membership: Membership; plan?: MembershipPlan; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const today = gymToday();
   const { register, handleSubmit, control, formState: { errors } } = useForm<FreezeForm>({
@@ -236,37 +240,39 @@ export function FreezeDialog({ membership, plan, onClose }: { membership: Member
   const save = useMutation({
     mutationFn: (v: FreezeForm) => api.memberships.freeze(membership.id, v.freeze_start, v.freeze_end, v.reason.trim()),
     meta: { silentError: true },
-    onSuccess: (m) => { notify.success('Membership frozen', `New end date ${formatDate(m.end_date)}`); invalidateMembershipData(qc); onClose(); },
+    onSuccess: (m) => { notify.success(translate('adminFinance.membership.frozen'), translate('adminFinance.membership.newEndDate', { date: formatDate(m.end_date) })); invalidateMembershipData(qc); onClose(); },
   });
   const blocked = alreadyFrozen || notAllowed;
   return (
     <Dialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Freeze membership"
+      title={t('adminFinance.membership.freezeTitle')}
       description={`${membership.member_name ?? ''} · ${membership.plan_name}`}
       dismissible={!save.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="freeze-form" loading={save.isPending} disabled={blocked || Boolean(tooLong)}>Freeze membership</Button>
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="freeze-form" loading={save.isPending} disabled={blocked || Boolean(tooLong)}>{t('adminFinance.membership.freezeTitle')}</Button>
         </>
       }
     >
       <form id="freeze-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
-        {notAllowed && <Notice tone="warn">The {plan?.name} plan does not allow freezes.</Notice>}
-        {alreadyFrozen && <Notice tone="warn">A freeze is already recorded ({formatDate(membership.freeze_start)} – {formatDate(membership.freeze_end)}). Use an extension instead.</Notice>}
+        {notAllowed && <Notice tone="warn">{t('adminFinance.membership.noFreezes', { plan: plan?.name ?? '' })}</Notice>}
+        {alreadyFrozen && <Notice tone="warn">{t('adminFinance.membership.alreadyFrozen', { start: formatDate(membership.freeze_start), end: formatDate(membership.freeze_end) })}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <DateInput label="Freeze from" required {...register('freeze_start')} error={errors.freeze_start?.message} disabled={blocked} />
-          <DateInput label="Freeze until" required {...register('freeze_end')} error={errors.freeze_end?.message} disabled={blocked} />
+          <DateInput label={t('adminFinance.membership.freezeFrom')} required {...register('freeze_start')} error={errors.freeze_start?.message} disabled={blocked} />
+          <DateInput label={t('adminFinance.membership.freezeUntil')} required {...register('freeze_end')} error={errors.freeze_end?.message} disabled={blocked} />
         </div>
         {days > 0 && (
           <p className={tooLong ? 'text-sm text-danger-fg' : 'text-sm text-muted'}>
-            <span className="tabular">{days}</span> day(s){plan ? ` of ${plan.max_freeze_days} allowed` : ''}. New end date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span>
+            {plan
+              ? <T k="adminFinance.membership.freezeDaysOf" values={{ count: days, max: plan.max_freeze_days, date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span> }} />
+              : <T k="adminFinance.membership.freezeDays" values={{ count: days, date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span> }} />}
           </p>
         )}
-        <Textarea label="Reason" required {...register('reason')} error={errors.reason?.message} placeholder="Saved to the audit log" disabled={blocked} />
-        {save.isError && <Notice tone="danger" title="Couldn’t freeze the membership">{errorText(save.error)}</Notice>}
+        <Textarea label={t('common.reason')} required {...register('reason')} error={errors.reason?.message} placeholder={t('adminFinance.labels.auditPlaceholder')} disabled={blocked} />
+        {save.isError && <Notice tone="danger" title={t('adminFinance.membership.freezeFailed')}>{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
   );
@@ -277,41 +283,42 @@ export function FreezeDialog({ membership, plan, onClose }: { membership: Member
 // ---------------------------------------------------------------------------
 
 const extendSchema = z.object({
-  days: z.string().trim().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365, 'Enter 1 to 365 days'),
-  reason: reason('extension'),
+  days: z.string().trim().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365, { error: () => translate('adminFinance.membership.daysRange') }),
+  reason: reason('adminFinance.membership.reasonExtension'),
 });
 type ExtendForm = z.infer<typeof extendSchema>;
 
 export function ExtendDialog({ membership, onClose }: { membership: Membership; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const { register, handleSubmit, control, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', reason: '' }, mode: 'onTouched' });
   const days = Number(useWatch({ control, name: 'days' }) || 0);
   const save = useMutation({
     mutationFn: (v: ExtendForm) => api.memberships.extend(membership.id, Number(v.days), v.reason.trim()),
     meta: { silentError: true },
-    onSuccess: (m) => { notify.success('Membership extended', `New end date ${formatDate(m.end_date)}`); invalidateMembershipData(qc); onClose(); },
+    onSuccess: (m) => { notify.success(translate('adminFinance.membership.extended'), translate('adminFinance.membership.newEndDate', { date: formatDate(m.end_date) })); invalidateMembershipData(qc); onClose(); },
   });
   return (
     <Dialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Extend membership"
-      description={`${membership.member_name ?? ''} · ends ${formatDate(membership.end_date)}`}
+      title={t('adminFinance.membership.extendTitle')}
+      description={t('adminFinance.membership.endsOn', { name: membership.member_name ?? '', date: formatDate(membership.end_date) })}
       dismissible={!save.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="extend-form" loading={save.isPending}>Extend</Button>
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="extend-form" loading={save.isPending}>{t('adminFinance.membership.extend')}</Button>
         </>
       }
     >
       <form id="extend-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
-        <Input label="Extra days" required inputMode="numeric" {...register('days')} error={errors.days?.message} />
+        <Input label={t('adminFinance.membership.extraDays')} required inputMode="numeric" {...register('days')} error={errors.days?.message} />
         {days >= 1 && days <= 365 && (
-          <p className="text-sm text-muted">New end date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span>. No extra fee is charged.</p>
+          <p className="text-sm text-muted"><T k="adminFinance.membership.extendPreview" values={{ date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span> }} /></p>
         )}
-        <Textarea label="Reason" required {...register('reason')} error={errors.reason?.message} placeholder="e.g. Gym closed for maintenance – saved to the audit log" />
-        {save.isError && <Notice tone="danger" title="Couldn’t extend the membership">{errorText(save.error)}</Notice>}
+        <Textarea label={t('common.reason')} required {...register('reason')} error={errors.reason?.message} placeholder={t('adminFinance.membership.extendPlaceholder')} />
+        {save.isError && <Notice tone="danger" title={t('adminFinance.membership.extendFailed')}>{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
   );
@@ -322,26 +329,25 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
 // ---------------------------------------------------------------------------
 
 export function HoldDialog({ membership, onClose }: { membership: Membership; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const onHold = membership.status === 'on_hold' || membership.effective_status === 'on_hold';
   return (
     <ConfirmDialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={onHold ? 'Release hold?' : 'Put membership on hold?'}
-      description={onHold
-        ? 'The membership becomes active again based on its dates.'
-        : 'Holding a membership pauses its active status for review (for example a disputed payment). Dates are not changed.'}
-      confirmLabel={onHold ? 'Release hold' : 'Put on hold'}
+      title={t(onHold ? 'adminFinance.membership.releaseTitle' : 'adminFinance.membership.holdTitle')}
+      description={t(onHold ? 'adminFinance.membership.releaseDescription' : 'adminFinance.membership.holdDescription')}
+      confirmLabel={t(onHold ? 'adminFinance.membership.releaseHold' : 'adminFinance.membership.putOnHold')}
       requireReason
-      reasonLabel="Reason"
+      reasonLabel={t('common.reason')}
       onConfirm={async (r) => {
         try {
           await api.memberships.setHold(membership.id, !onHold, r);
-          notify.success(onHold ? 'Hold released' : 'Membership on hold');
+          notify.success(translate(onHold ? 'adminFinance.membership.holdReleased' : 'adminFinance.membership.onHold'));
           invalidateMembershipData(qc);
         } catch (error) {
-          notify.error('Couldn’t update the membership', errorText(error));
+          notify.error(translate('adminFinance.membership.updateFailed'), errorText(error));
           throw error;
         }
       }}
@@ -358,6 +364,7 @@ export function HoldDialog({ membership, onClose }: { membership: Membership; on
 export type MembershipAction = 'renew' | 'freeze' | 'extend' | 'dates' | 'hold';
 
 export function MembershipSheet({ membership, onClose, onAction }: { membership: Membership; onClose: () => void; onAction: (a: MembershipAction) => void }) {
+  const t = useT();
   const { manage_payments } = usePermissions();
   const status = membership.effective_status ?? membership.status;
   const history = useQuery({
@@ -369,15 +376,15 @@ export function MembershipSheet({ membership, onClose, onAction }: { membership:
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={membership.member_name ?? 'Membership'}
+      title={membership.member_name ?? t('adminFinance.membership.sheetFallback')}
       description={<span className="tabular">{membership.member_code} · {membership.plan_name}</span>}
       footer={
         <div className="flex w-full flex-wrap gap-2">
-          {!closed && <Button onClick={() => onAction('renew')}>Renew</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('freeze')}>Freeze</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('extend')}>Extend</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('dates')}>Change dates</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('hold')}>{status === 'on_hold' ? 'Release hold' : 'Hold'}</Button>}
+          {!closed && <Button onClick={() => onAction('renew')}>{t('adminFinance.membership.renew')}</Button>}
+          {!closed && <Button variant="secondary" onClick={() => onAction('freeze')}>{t('adminFinance.membership.freeze')}</Button>}
+          {!closed && <Button variant="secondary" onClick={() => onAction('extend')}>{t('adminFinance.membership.extend')}</Button>}
+          {!closed && <Button variant="secondary" onClick={() => onAction('dates')}>{t('adminFinance.membership.changeDates')}</Button>}
+          {!closed && <Button variant="secondary" onClick={() => onAction('hold')}>{t(status === 'on_hold' ? 'adminFinance.membership.releaseHold' : 'adminFinance.membership.hold')}</Button>}
         </div>
       }
     >
@@ -385,44 +392,44 @@ export function MembershipSheet({ membership, onClose, onAction }: { membership:
         <div className="flex flex-wrap items-center gap-2">
           <StatusChip status={status} kind="membership" size="md" />
           {membership.days_remaining !== null && status !== 'expired' && (
-            <span className="text-sm text-muted tabular">{membership.days_remaining} day(s) left</span>
+            <span className="text-sm text-muted tabular">{t('adminFinance.labels.daysLeft', { count: membership.days_remaining })}</span>
           )}
         </div>
         <DescriptionList
           columns={2}
           items={[
-            { label: 'Start', value: <span className="tabular">{formatDate(membership.start_date)}</span> },
-            { label: 'Expiry', value: <span className="tabular">{formatDate(membership.end_date)}</span> },
-            { label: 'Fee due', value: <span className="tabular">{formatDate(membership.due_date)}</span> },
-            { label: 'Grace', value: <span className="tabular">{membership.grace_days} days (until {formatDate(addDaysToDate(membership.end_date, membership.grace_days))})</span> },
-            { label: 'Freeze', value: membership.freeze_start ? <span className="tabular">{formatDate(membership.freeze_start)} – {formatDate(membership.freeze_end)}</span> : 'None' },
-            { label: 'Extension', value: <span className="tabular">{membership.extension_days} days</span> },
-            { label: 'Price', value: <span className="tabular">{formatINR(membership.price_minor)}</span> },
-            { label: 'Discount', value: <span className="tabular">{formatINR(membership.discount_minor)}</span> },
-            ...(membership.tax_minor > 0 ? [{ label: 'Tax', value: <span className="tabular">{formatINR(membership.tax_minor)}</span> }] : []),
-            { label: 'Total', value: <span className="font-semibold tabular">{formatINR(membership.total_minor)}</span> },
-            { label: 'Paid', value: <span className="tabular text-positive-fg">{formatINR(membership.paid_minor)}</span> },
-            { label: 'Balance', value: <span className={membership.outstanding_minor > 0 ? 'font-semibold tabular text-warn-fg' : 'tabular'}>{formatINR(membership.outstanding_minor)}</span> },
-            { label: 'Invoice', value: membership.invoice ? <span className="tabular">{membership.invoice.invoice_no}</span> : 'Not issued' },
+            { label: t('adminFinance.membership.start'), value: <span className="tabular">{formatDate(membership.start_date)}</span> },
+            { label: t('adminFinance.membership.expiry'), value: <span className="tabular">{formatDate(membership.end_date)}</span> },
+            { label: t('adminFinance.membership.feeDue'), value: <span className="tabular">{formatDate(membership.due_date)}</span> },
+            { label: t('adminFinance.membership.grace'), value: <span className="tabular">{t('adminFinance.membership.graceUntil', { count: membership.grace_days, date: formatDate(addDaysToDate(membership.end_date, membership.grace_days)) })}</span> },
+            { label: t('adminFinance.membership.freeze'), value: membership.freeze_start ? <span className="tabular">{formatDate(membership.freeze_start)} – {formatDate(membership.freeze_end)}</span> : t('adminFinance.membership.none') },
+            { label: t('adminFinance.membership.extension'), value: <span className="tabular">{t('adminFinance.labels.days', { count: membership.extension_days })}</span> },
+            { label: t('adminFinance.membership.price'), value: <span className="tabular">{formatINR(membership.price_minor)}</span> },
+            { label: t('adminFinance.labels.discount'), value: <span className="tabular">{formatINR(membership.discount_minor)}</span> },
+            ...(membership.tax_minor > 0 ? [{ label: t('adminFinance.labels.tax'), value: <span className="tabular">{formatINR(membership.tax_minor)}</span> }] : []),
+            { label: t('adminFinance.labels.total'), value: <span className="font-semibold tabular">{formatINR(membership.total_minor)}</span> },
+            { label: t('adminFinance.labels.paid'), value: <span className="tabular text-positive-fg">{formatINR(membership.paid_minor)}</span> },
+            { label: t('adminFinance.labels.balance'), value: <span className={membership.outstanding_minor > 0 ? 'font-semibold tabular text-warn-fg' : 'tabular'}>{formatINR(membership.outstanding_minor)}</span> },
+            { label: t('adminFinance.membership.invoice'), value: membership.invoice ? <span className="tabular">{membership.invoice.invoice_no}</span> : t('adminFinance.membership.notIssued') },
           ]}
         />
         {membership.notes && <p className="whitespace-pre-line rounded-xl bg-surface-sunken p-3 text-sm text-muted">{membership.notes}</p>}
         <div className="flex flex-wrap gap-2">
           {manage_payments && membership.outstanding_minor > 0 && (
-            <Link to={`/admin/payments?record=${membership.id}&member=${encodeURIComponent(membership.member_code ?? "")}`} className={buttonStyles({ variant: 'primary', size: 'sm' })}>Record payment</Link>
+            <Link to={`/admin/payments?record=${membership.id}&member=${encodeURIComponent(membership.member_code ?? "")}`} className={buttonStyles({ variant: 'primary', size: 'sm' })}>{t('adminFinance.labels.recordPayment')}</Link>
           )}
-          <Link to={`/admin/members/${membership.member_id}`} className={buttonStyles({ variant: 'outline', size: 'sm' })}>Open member</Link>
+          <Link to={`/admin/members/${membership.member_id}`} className={buttonStyles({ variant: 'outline', size: 'sm' })}>{t('adminFinance.labels.openMember')}</Link>
         </div>
         <section aria-labelledby="period-history">
-          <h3 id="period-history" className="mb-2 font-display text-base font-semibold text-fg">Membership history</h3>
-          {history.isPending && <p className="text-sm text-muted">Loading history…</p>}
-          {history.isError && <Notice tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>Retry</Button>}>{errorText(history.error)}</Notice>}
+          <h3 id="period-history" className="mb-2 font-display text-base font-semibold text-fg">{t('adminFinance.membership.history')}</h3>
+          {history.isPending && <p className="text-sm text-muted">{t('adminFinance.membership.loadingHistory')}</p>}
+          {history.isError && <Notice tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>{t('common.retry')}</Button>}>{errorText(history.error)}</Notice>}
           {history.data && (
             <ol className="divide-y divide-line rounded-xl border border-line">
               {history.data.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-fg">{m.plan_name}{m.id === membership.id && <span className="ml-1 text-xs text-muted">(this period)</span>}</div>
+                    <div className="truncate font-medium text-fg">{m.plan_name}{m.id === membership.id && <span className="ml-1 text-xs text-muted">{t('adminFinance.membership.thisPeriod')}</span>}</div>
                     <div className="text-xs text-muted tabular">{formatDate(m.start_date)} – {formatDate(m.end_date)} · {formatINR(m.total_minor)}</div>
                   </div>
                   <StatusChip status={m.effective_status ?? m.status} kind="membership" />

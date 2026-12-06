@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { cn } from './cn';
 import { Button, buttonStyles } from './button';
 import { userMessageForError } from '@/lib/api/errors';
+import { useT } from '@/lib/i18n';
 
 /* Skeleton ----------------------------------------------------------- */
 
@@ -12,10 +13,11 @@ export function Skeleton({ className, rounded = 'md' }: { className?: string; ro
 }
 
 /** Ready-made page skeleton: header + metric tiles + list rows. Announces "Loading". */
-export function LoadingState({ label = 'Loading', variant = 'list', className }: { label?: string; variant?: 'list' | 'cards' | 'detail'; className?: string }) {
+export function LoadingState({ label, variant = 'list', className }: { label?: string; variant?: 'list' | 'cards' | 'detail'; className?: string }) {
+  const t = useT();
   return (
     <div role="status" aria-live="polite" className={cn('space-y-4', className)}>
-      <span className="sr-only">{label}…</span>
+      <span className="sr-only">{label ?? t('common.loading')}…</span>
       {variant === 'cards' && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} rounded="card" className="h-28" />)}
@@ -85,19 +87,20 @@ export interface ErrorStateProps {
   className?: string;
 }
 
-export function ErrorState({ error, title = 'Something went wrong', message, onRetry, retrying, compact, className }: ErrorStateProps) {
+export function ErrorState({ error, title, message, onRetry, retrying, compact, className }: ErrorStateProps) {
+  const t = useT();
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const text = message ?? (offline ? 'You appear to be offline. Check your connection and try again.' : error ? userMessageForError(error) : 'The information could not be loaded.');
+  const text = message ?? (offline ? t('common.error.offline') : error ? userMessageForError(error) : t('common.error.loadFailed'));
   return (
     <div role="alert" className={cn('flex flex-col items-center justify-center text-center', compact ? 'px-4 py-10' : 'rounded-card border border-danger/30 bg-danger/5 px-6 py-12', className)}>
       <div aria-hidden className="mb-3 flex size-12 items-center justify-center rounded-full bg-danger/15 text-danger-fg">
         {offline ? <WifiOff className="size-6" /> : <AlertOctagon className="size-6" />}
       </div>
-      <p className="font-display text-base font-semibold text-fg">{offline ? 'No connection' : title}</p>
+      <p className="font-display text-base font-semibold text-fg">{offline ? t('common.error.offlineTitle') : (title ?? t('common.error.title'))}</p>
       <p className="mt-1 max-w-sm text-sm text-muted">{text}</p>
       {onRetry && (
         <Button className="mt-4" variant="secondary" onClick={onRetry} loading={retrying} leftIcon={<RefreshCw aria-hidden className="size-4" />}>
-          Retry
+          {t('common.retry')}
         </Button>
       )}
     </div>
@@ -107,10 +110,10 @@ export function ErrorState({ error, title = 'Something went wrong', message, onR
 /* Permission denied -------------------------------------------------- */
 
 export function PermissionDenied({
-  title = 'You don’t have access to this',
-  description = 'Your role does not include permission for this information. Ask the gym owner if you need access.',
+  title,
+  description,
   backTo,
-  backLabel = 'Go back',
+  backLabel,
   className,
 }: {
   title?: string;
@@ -119,16 +122,17 @@ export function PermissionDenied({
   backLabel?: string;
   className?: string;
 }) {
+  const t = useT();
   return (
     <div role="alert" className={cn('flex flex-col items-center justify-center rounded-card border border-line bg-surface px-6 py-14 text-center', className)}>
       <div aria-hidden className="mb-3 flex size-12 items-center justify-center rounded-full bg-surface-raised text-muted">
         <Lock className="size-6" />
       </div>
-      <p className="font-display text-base font-semibold text-fg">{title}</p>
-      <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>
+      <p className="font-display text-base font-semibold text-fg">{title ?? t('common.denied.title')}</p>
+      <p className="mt-1 max-w-sm text-sm text-muted">{description ?? t('common.denied.description')}</p>
       {backTo && (
         <Link to={backTo} className={cn(buttonStyles({ variant: 'secondary' }), 'mt-4')}>
-          {backLabel}
+          {backLabel ?? t('common.goBack')}
         </Link>
       )}
     </div>
@@ -137,11 +141,12 @@ export function PermissionDenied({
 
 /* Offline banner ----------------------------------------------------- */
 
-export function OfflineBanner({ className, message = 'You’re offline. Changes can’t be saved until the connection returns — nothing has been recorded.' }: { className?: string; message?: string }) {
+export function OfflineBanner({ className, message }: { className?: string; message?: string }) {
+  const t = useT();
   return (
     <div role="status" aria-live="polite" className={cn('flex items-center justify-center gap-2 bg-brand px-4 py-2 text-center text-xs font-semibold text-ink', className)}>
       <WifiOff aria-hidden className="size-4 shrink-0" />
-      {message}
+      {message ?? t('common.offlineBanner')}
     </div>
   );
 }
@@ -180,6 +185,7 @@ export interface QueryStateProps<T> {
 
 /** Renders loading / error+retry / empty / content for a TanStack Query result. Shows PermissionDenied on FORBIDDEN. */
 export function QueryState<T>({ query, isEmpty, empty, loading, children }: QueryStateProps<T>) {
+  const t = useT();
   if (query.isPending) return <>{loading ?? <LoadingState />}</>;
   if (query.isError) {
     const code = (query.error as { code?: string } | null)?.code;
@@ -187,6 +193,6 @@ export function QueryState<T>({ query, isEmpty, empty, loading, children }: Quer
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
   }
   const data = query.data as T;
-  if (isEmpty?.(data)) return <>{empty ?? <EmptyState title="Nothing here yet" />}</>;
+  if (isEmpty?.(data)) return <>{empty ?? <EmptyState title={t('common.empty.nothingYet')} />}</>;
   return <>{children(data)}</>;
 }

@@ -1,11 +1,12 @@
 /**
  * Shared helpers for the member mobile pages (queries, labels, PDF actions, notification "seen" marker).
- * Strings are kept as whole sentences/labels so they can be extracted for Marathi/Hindi later.
+ * Labels come from the `member` i18n namespace (translate() so they follow the current language).
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import type { PdfResult } from '@/lib/api/types';
+import { translate, type TKey } from '@/lib/i18n';
 import type { NotificationCategory, NotificationChannel, NotificationOutboxItem, PaymentMode, TaskType } from '@/types/domain';
 
 /* ------------------------------------------------------------------ */
@@ -23,6 +24,8 @@ export const memberKeys = {
   health: (memberId: string) => ['portal-health', memberId] as const,
   session: ['portal-session'] as const,
   privacy: ['portal-privacy-requests'] as const,
+  /** In-app goal reminders (section 11.11); same key as goalKeys.notifications in ./goals/goal-ui. */
+  goalNotifications: ['goal-notifications'] as const,
 };
 
 export function usePortalSummary() {
@@ -35,6 +38,11 @@ export function useMemberRequests() {
 
 export function usePortalNotifications() {
   return useQuery({ queryKey: memberKeys.notifications, queryFn: () => api.memberPortal.notifications() });
+}
+
+/** In-app goal reminders that are due (the WhatsApp/email copies of them are hidden from the outbox list). */
+export function useGoalNotifications() {
+  return useQuery({ queryKey: memberKeys.goalNotifications, queryFn: () => api.goals.notifications(), staleTime: 60_000 });
 }
 
 /** Gym identity/contact details for the signed-in member (bootstrap is readable by every role). */
@@ -52,29 +60,32 @@ export function useGymContact() {
 /* ------------------------------------------------------------------ */
 
 export function firstName(name: string | null | undefined): string {
-  return (name ?? '').trim().split(/\s+/)[0] || 'there';
+  return (name ?? '').trim().split(/\s+/)[0] || translate('member.shared.there');
 }
 
-const categoryLabels: Record<NotificationCategory, string> = {
-  welcome: 'Welcome to the gym',
-  membership_due_4d: 'Membership due in 4 days',
-  membership_due_3d: 'Membership due in 3 days',
-  membership_due_date: 'Membership due today',
-  membership_overdue: 'Membership payment pending',
-  membership_expired: 'Membership has ended',
-  membership_rejoin_7d: 'We would love to see you back',
-  membership_rejoin_final: 'A final note about rejoining',
-  payment_receipt: 'Payment receipt',
-  invoice_ready: 'Invoice ready',
-  renewal_confirmed: 'Renewal confirmed',
-  renewal_request: 'Renewal request received',
-};
+const categoryKeys = {
+  welcome: 'member.shared.category.welcome',
+  membership_due_4d: 'member.shared.category.membershipDue4d',
+  membership_due_3d: 'member.shared.category.membershipDue3d',
+  membership_due_date: 'member.shared.category.membershipDueToday',
+  membership_overdue: 'member.shared.category.membershipOverdue',
+  membership_expired: 'member.shared.category.membershipExpired',
+  membership_rejoin_7d: 'member.shared.category.rejoin7d',
+  membership_rejoin_final: 'member.shared.category.rejoinFinal',
+  payment_receipt: 'member.shared.category.paymentReceipt',
+  invoice_ready: 'member.shared.category.invoiceReady',
+  renewal_confirmed: 'member.shared.category.renewalConfirmed',
+  renewal_request: 'member.shared.category.renewalRequest',
+  goal_reminder: 'member.shared.category.goalReminder',
+} as const satisfies Record<NotificationCategory, TKey>;
 
 export function categoryLabel(category: NotificationCategory | string): string {
-  return categoryLabels[category as NotificationCategory] ?? category.replace(/_/g, ' ');
+  const key = categoryKeys[category as NotificationCategory] as (typeof categoryKeys)[NotificationCategory] | undefined;
+  return key ? translate(key) : category.replace(/_/g, ' ');
 }
 
-export function categoryGroup(category: NotificationCategory | string): 'due' | 'expiry' | 'receipt' | 'renewal' | 'service' {
+export function categoryGroup(category: NotificationCategory | string): 'due' | 'expiry' | 'receipt' | 'renewal' | 'goals' | 'service' {
+  if (category === 'goal_reminder') return 'goals';
   if (category.startsWith('membership_due') || category === 'membership_overdue') return 'due';
   if (category === 'membership_expired' || category.startsWith('membership_rejoin')) return 'expiry';
   if (category === 'payment_receipt' || category === 'invoice_ready') return 'receipt';
@@ -82,17 +93,19 @@ export function categoryGroup(category: NotificationCategory | string): 'due' | 
   return 'service';
 }
 
-export const groupLabels = {
-  due: 'Fee due',
-  expiry: 'Expiry',
-  receipt: 'Receipts',
-  renewal: 'Renewal',
-  service: 'Service updates',
-} as const;
+/** Message keys for the notification filter groups. */
+export const groupLabelKeys = {
+  due: 'member.shared.group.due',
+  expiry: 'member.shared.group.expiry',
+  receipt: 'member.shared.group.receipt',
+  renewal: 'member.shared.group.renewal',
+  goals: 'member.shared.group.goals',
+  service: 'member.shared.group.service',
+} as const satisfies Record<string, TKey>;
 
 export function channelLabel(channel: NotificationChannel | string): string {
   if (channel === 'whatsapp') return 'WhatsApp';
-  if (channel === 'email') return 'Email';
+  if (channel === 'email') return translate('member.shared.channel.email');
   if (channel === 'sms') return 'SMS';
   return channel;
 }
@@ -104,6 +117,8 @@ export function notificationLink(item: Pick<NotificationOutboxItem, 'category'>)
       return '/member/payments';
     case 'renewal':
       return '/member/support';
+    case 'goals':
+      return '/member/goals';
     case 'service':
       return '/member';
     default:
@@ -111,42 +126,44 @@ export function notificationLink(item: Pick<NotificationOutboxItem, 'category'>)
   }
 }
 
-const modeLabels: Record<PaymentMode, string> = {
-  cash: 'Cash',
-  upi: 'UPI',
-  card: 'Card',
-  bank_transfer: 'Bank transfer',
-  other: 'Other',
-};
+const modeKeys = {
+  cash: 'member.shared.mode.cash',
+  upi: 'member.shared.mode.upi',
+  card: 'member.shared.mode.card',
+  bank_transfer: 'member.shared.mode.bankTransfer',
+  other: 'member.shared.mode.otherMode',
+} as const satisfies Record<PaymentMode, TKey>;
 
 export function paymentModeLabel(mode: PaymentMode | string): string {
-  return modeLabels[mode as PaymentMode] ?? mode;
+  const key = modeKeys[mode as PaymentMode] as (typeof modeKeys)[PaymentMode] | undefined;
+  return key ? translate(key) : mode;
 }
 
-const requestTypeLabels: Record<TaskType, string> = {
-  renewal_follow_up: 'Renewal request',
-  support_request: 'Help request',
-  payment_follow_up: 'Payment follow-up',
-  general: 'General',
-};
+const requestTypeKeys = {
+  renewal_follow_up: 'member.shared.requestType.renewal',
+  support_request: 'member.shared.requestType.support',
+  payment_follow_up: 'member.shared.requestType.payment',
+  general: 'member.shared.requestType.general',
+} as const satisfies Record<TaskType, TKey>;
 
 export function requestTypeLabel(type: TaskType): string {
-  return requestTypeLabels[type] ?? type;
+  const key = requestTypeKeys[type] as (typeof requestTypeKeys)[TaskType] | undefined;
+  return key ? translate(key) : type;
 }
 
 /** Member-facing wording for task statuses. */
 export function requestStatusLabel(status: string): string {
   switch (status) {
     case 'open':
-      return 'Received';
+      return translate('member.shared.requestStatus.open');
     case 'in_progress':
-      return 'In progress';
+      return translate('member.shared.requestStatus.inProgress');
     case 'completed':
-      return 'Resolved';
+      return translate('member.shared.requestStatus.completed');
     case 'cancelled':
-      return 'Closed';
+      return translate('member.shared.requestStatus.cancelled');
     case 'escalated':
-      return 'With the owner';
+      return translate('member.shared.requestStatus.escalated');
     default:
       return status;
   }
@@ -261,9 +278,12 @@ export function countUnread(items: Array<Pick<NotificationOutboxItem, 'scheduled
  */
 export function useUnreadNotifications(): number {
   const summary = usePortalSummary();
+  const goals = useGoalNotifications();
   const memberId = summary.data?.member.id;
   const seenAt = useSyncExternalStore(subscribeSeen, () => readSeen(memberId), () => null);
-  return countUnread(summary.data?.recent_notifications ?? [], seenAt);
+  const outbox = (summary.data?.recent_notifications ?? []).filter((n) => n.category !== 'goal_reminder');
+  const inApp = (goals.data ?? []).map((g) => ({ scheduled_at: g.due_at, sent_at: null, status: 'sent' as const }));
+  return countUnread([...outbox, ...inApp], seenAt);
 }
 
 /* ------------------------------------------------------------------ */

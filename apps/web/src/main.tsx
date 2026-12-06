@@ -12,7 +12,9 @@ import { initMonitoring } from '@/app/monitoring';
 import { ConfigErrorScreen, runtimeConfigProblems } from '@/app/runtime-config';
 import App from '@/app/App';
 import { Toaster } from '@/components/ui';
-// Latin + Latin Extended only (English/Marathi-transliterated names); other scripts fall back to system fonts.
+import { LanguageRoot } from '@/app/language';
+import { initLanguage } from '@/lib/i18n';
+// Latin + Latin Extended only; Devanagari (Hindi/Marathi) uses the system font listed in tailwind.config fontFamily.
 // fonts.css adds the unicode-range the per-subset @fontsource files lack, so Latin Extended loads only when used.
 import '@/app/fonts.css';
 import '@/styles.css';
@@ -35,18 +37,22 @@ if (configProblems.length > 0) {
   root.render(<ConfigErrorScreen problems={configProblems} />);
 } else {
   const queryClient = createAppQueryClient();
-  root.render(
+  // Hindi/Marathi chosen on this device: load that dictionary first so the first screen is already in it
+  // (English resolves at once). initLanguage never rejects.
+  void initLanguage().then(() => root.render(
     <React.StrictMode>
       <ErrorBoundary variant="app">
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
             <AuthProvider>
-              <App />
+              <LanguageRoot>
+                <App />
+              </LanguageRoot>
               <Toaster />
             </AuthProvider>
           </BrowserRouter>
         </QueryClientProvider>
       </ErrorBoundary>
     </React.StrictMode>,
-  );
+  ));
 }

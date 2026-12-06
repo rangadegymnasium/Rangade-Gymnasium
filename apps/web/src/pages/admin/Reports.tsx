@@ -24,52 +24,54 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import type { ReportColumn, ReportResult, ReportType } from '@/types/domain';
+import { T, useT } from '@/lib/i18n';
 
 type FilterKey = 'from' | 'to' | 'status' | 'plan_id' | 'mode' | 'month' | 'staff_id';
 
+type ReportDateKey = keyof typeof import('@/lib/i18n/locales/en/adminOps').adminOps.reports.dates;
+type ReportStatusKey = 'enquiry' | 'active' | 'expiring_soon' | 'expired' | 'on_hold' | 'cancelled' | 'draft' | 'finalised' | 'adjusted'
+  | 'scheduled' | 'sent' | 'delivered' | 'failed' | 'skipped';
+
 interface ReportDef {
   type: ReportType;
-  label: string;
-  description: string;
   filters: FilterKey[];
-  dateLabel?: [string, string];
-  statusOptions?: Array<{ value: string; label: string }>;
+  dateLabel?: [ReportDateKey, ReportDateKey];
+  /** Filter value and the status label (status.*) shown for it. */
+  statusOptions?: Array<{ value: string; label: ReportStatusKey }>;
   core: boolean;
 }
 
-const MEMBER_STATUSES = [
-  { value: 'enquiry', label: 'Enquiry' }, { value: 'active', label: 'Active' }, { value: 'expiring_soon', label: 'Expiring soon' },
-  { value: 'expired', label: 'Expired' }, { value: 'on_hold', label: 'On hold' }, { value: 'cancelled', label: 'Cancelled' },
+const MEMBER_STATUSES: ReportDef['statusOptions'] = [
+  { value: 'enquiry', label: 'enquiry' }, { value: 'active', label: 'active' }, { value: 'expiring_soon', label: 'expiring_soon' },
+  { value: 'expired', label: 'expired' }, { value: 'on_hold', label: 'on_hold' }, { value: 'cancelled', label: 'cancelled' },
 ];
-const INVOICE_STATUSES = [
-  { value: 'draft', label: 'Draft' }, { value: 'finalised', label: 'Issued' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'adjusted', label: 'Adjusted' },
+const INVOICE_STATUSES: ReportDef['statusOptions'] = [
+  { value: 'draft', label: 'draft' }, { value: 'finalised', label: 'finalised' }, { value: 'cancelled', label: 'cancelled' }, { value: 'adjusted', label: 'adjusted' },
 ];
-const OUTBOX_STATUSES = [
-  { value: 'scheduled', label: 'Scheduled' }, { value: 'sent', label: 'Sent' }, { value: 'delivered', label: 'Delivered' },
-  { value: 'failed', label: 'Failed' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'suppressed', label: 'Skipped' },
+const OUTBOX_STATUSES: ReportDef['statusOptions'] = [
+  { value: 'scheduled', label: 'scheduled' }, { value: 'sent', label: 'sent' }, { value: 'delivered', label: 'delivered' },
+  { value: 'failed', label: 'failed' }, { value: 'cancelled', label: 'cancelled' }, { value: 'suppressed', label: 'skipped' },
 ];
 
-/** SOP 8 / PRD 6.6 reports first; the rest under "More reports". */
+/** SOP 8 / PRD 6.6 reports first; the rest under "More reports". Labels: adminOps.reports.defs.<type>. */
 const REPORTS: ReportDef[] = [
-  { type: 'member_register', label: 'Member register', description: 'All members with contact, plan and status.', filters: ['status', 'plan_id'], statusOptions: MEMBER_STATUSES, core: true },
-  { type: 'expiring_members', label: 'Membership expiry list', description: 'Memberships ending in the chosen window.', filters: ['from', 'to', 'plan_id'], dateLabel: ['Expiring from', 'Expiring to'], core: true },
-  { type: 'fee_collection', label: 'Fee collection', description: 'Payments received, by date and mode.', filters: ['from', 'to', 'mode'], dateLabel: ['Received from', 'Received to'], core: true },
-  { type: 'outstanding_fees', label: 'Outstanding fees', description: 'Balances still pending.', filters: ['from', 'to'], dateLabel: ['Due from', 'Due to'], core: true },
-  { type: 'invoice_register', label: 'Invoice register', description: 'Invoices and receipts by number.', filters: ['from', 'to', 'status'], dateLabel: ['Issued from', 'Issued to'], statusOptions: INVOICE_STATUSES, core: true },
-  { type: 'refunds_adjustments', label: 'Refunds & adjustments', description: 'Credit and debit notes, cancelled invoices and reversed payments.', filters: ['from', 'to'], core: true },
-  { type: 'payment_disputes', label: 'Payment disputes', description: 'Payments flagged for review, with the reason and how each was resolved.', filters: ['from', 'to'], dateLabel: ['Flagged from', 'Flagged to'], core: true },
-  { type: 'staff_attendance', label: 'Staff attendance', description: 'Monthly attendance with late marks, leave and hours.', filters: ['month', 'staff_id'], core: true },
-  { type: 'audit_logs', label: 'Audit log', description: 'Sensitive actions and changes.', filters: ['from', 'to'], core: true },
-  { type: 'active_members', label: 'Active members', description: 'Members with a current membership.', filters: ['plan_id'], core: false },
-  { type: 'expired_members', label: 'Expired members', description: 'Memberships that have ended.', filters: ['from', 'to', 'plan_id'], core: false },
-  { type: 'plans', label: 'Membership plans', description: 'Plans and members on each.', filters: [], core: false },
-  { type: 'payment_history', label: 'Payment history', description: 'All payment records including reversals.', filters: ['from', 'to', 'mode'], core: false },
-  { type: 'notification_history', label: 'Message history', description: 'Reminders and receipts sent.', filters: ['from', 'to', 'status'], statusOptions: OUTBOX_STATUSES, core: false },
+  { type: 'member_register', filters: ['status', 'plan_id'], statusOptions: MEMBER_STATUSES, core: true },
+  { type: 'expiring_members', filters: ['from', 'to', 'plan_id'], dateLabel: ['expiringFrom', 'expiringTo'], core: true },
+  { type: 'fee_collection', filters: ['from', 'to', 'mode'], dateLabel: ['receivedFrom', 'receivedTo'], core: true },
+  { type: 'outstanding_fees', filters: ['from', 'to'], dateLabel: ['dueFrom', 'dueTo'], core: true },
+  { type: 'invoice_register', filters: ['from', 'to', 'status'], dateLabel: ['issuedFrom', 'issuedTo'], statusOptions: INVOICE_STATUSES, core: true },
+  { type: 'refunds_adjustments', filters: ['from', 'to'], core: true },
+  { type: 'payment_disputes', filters: ['from', 'to'], dateLabel: ['flaggedFrom', 'flaggedTo'], core: true },
+  { type: 'staff_attendance', filters: ['month', 'staff_id'], core: true },
+  { type: 'audit_logs', filters: ['from', 'to'], core: true },
+  { type: 'active_members', filters: ['plan_id'], core: false },
+  { type: 'expired_members', filters: ['from', 'to', 'plan_id'], core: false },
+  { type: 'plans', filters: [], core: false },
+  { type: 'payment_history', filters: ['from', 'to', 'mode'], core: false },
+  { type: 'notification_history', filters: ['from', 'to', 'status'], statusOptions: OUTBOX_STATUSES, core: false },
 ];
 
-const PAYMENT_MODES = [
-  { value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI' }, { value: 'card', label: 'Card' }, { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'other', label: 'Other' },
-];
+const PAYMENT_MODES = ['cash', 'upi', 'card', 'bank_transfer', 'other'] as const;
 
 /** Rows rendered on screen. Undated registers run to tens of thousands of rows at 5,000 members. */
 const REPORT_VIEW_LIMIT = 500;
@@ -97,6 +99,7 @@ function download(blob: Blob, filename: string) {
 }
 
 export default function AdminReports() {
+  const t = useT();
   const { user } = useAuth();
   const online = useOnlineStatus();
   const [params, setParams] = useSearchParams();
@@ -136,12 +139,12 @@ export default function AdminReports() {
       }
     },
     meta: { silentError: true },
-    onSuccess: (_d, format) => toast.success(`${format.toUpperCase()} downloaded`, { description: 'This export has been recorded in the audit log.' }),
-    onError: (error) => toast.error('Export failed', { description: userMessageForError(error) }),
+    onSuccess: (_d, format) => toast.success(t('adminOps.reports.downloaded', { format: format.toUpperCase() }), { description: t('adminOps.reports.downloadedHint') }),
+    onError: (error) => toast.error(t('adminOps.exportFailed'), { description: userMessageForError(error) }),
     onSettled: () => setExporting(null),
   });
 
-  if (!canView) return <PermissionDenied description="Reports are available to the gym owner and admins only." backTo="/admin" />;
+  if (!canView) return <PermissionDenied description={t('adminOps.reports.denied')} backTo="/admin" />;
 
   function setParam(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -162,49 +165,50 @@ export default function AdminReports() {
     cell: (row) => formatCell(c, row[c.key]),
   }));
 
-  const fromLabel = def.dateLabel?.[0] ?? 'From';
-  const toLabel = def.dateLabel?.[1] ?? 'To';
+  const reportLabel = (type: ReportType) => t(`adminOps.reports.defs.${type}.label`);
+  const fromLabel = t(`adminOps.reports.dates.${def.dateLabel?.[0] ?? 'from'}`);
+  const toLabel = t(`adminOps.reports.dates.${def.dateLabel?.[1] ?? 'to'}`);
 
   return (
     <div>
-      <PageHeader title="Reports" description="Operational and financial reports with CSV and PDF export" />
+      <PageHeader title={t('adminOps.reports.title')} description={t('adminOps.reports.description')} />
 
       <Card className="mb-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
-          <Select label="Report" value={def.type} onChange={(e) => chooseReport(e.target.value)} containerClassName="lg:w-64">
-            <optgroup label="Standard reports">{REPORTS.filter((r) => r.core).map((r) => <option key={r.type} value={r.type}>{r.label}</option>)}</optgroup>
-            <optgroup label="More reports">{REPORTS.filter((r) => !r.core).map((r) => <option key={r.type} value={r.type}>{r.label}</option>)}</optgroup>
+          <Select label={t('adminOps.reports.report')} value={def.type} onChange={(e) => chooseReport(e.target.value)} containerClassName="lg:w-64">
+            <optgroup label={t('adminOps.reports.standardReports')}>{REPORTS.filter((r) => r.core).map((r) => <option key={r.type} value={r.type}>{reportLabel(r.type)}</option>)}</optgroup>
+            <optgroup label={t('adminOps.reports.moreReports')}>{REPORTS.filter((r) => !r.core).map((r) => <option key={r.type} value={r.type}>{reportLabel(r.type)}</option>)}</optgroup>
           </Select>
           {def.filters.includes('from') && <DateInput label={fromLabel} value={params.get('from') ?? ''} max={params.get('to') || undefined} onChange={(e) => setParam('from', e.target.value)} containerClassName="lg:w-44" />}
           {def.filters.includes('to') && <DateInput label={toLabel} value={params.get('to') ?? ''} min={params.get('from') || undefined} onChange={(e) => setParam('to', e.target.value)} containerClassName="lg:w-44" />}
-          {def.filters.includes('month') && <DateInput type="month" label="Month" value={filters.month ?? ''} onChange={(e) => setParam('month', e.target.value)} containerClassName="lg:w-44" />}
+          {def.filters.includes('month') && <DateInput type="month" label={t('adminOps.month')} value={filters.month ?? ''} onChange={(e) => setParam('month', e.target.value)} containerClassName="lg:w-44" />}
           {def.filters.includes('status') && def.statusOptions && (
-            <Select label="Status" value={params.get('status') ?? 'all'} onChange={(e) => setParam('status', e.target.value)} options={[{ value: 'all', label: 'All statuses' }, ...def.statusOptions]} containerClassName="lg:w-44" />
+            <Select label={t('adminOps.status')} value={params.get('status') ?? 'all'} onChange={(e) => setParam('status', e.target.value)} options={[{ value: 'all', label: t('adminOps.allStatuses') }, ...def.statusOptions.map((o) => ({ value: o.value, label: t(`status.${o.label}`) }))]} containerClassName="lg:w-44" />
           )}
           {def.filters.includes('mode') && (
-            <Select label="Payment mode" value={params.get('mode') ?? 'all'} onChange={(e) => setParam('mode', e.target.value)} options={[{ value: 'all', label: 'All modes' }, ...PAYMENT_MODES]} containerClassName="lg:w-44" />
+            <Select label={t('adminOps.reports.paymentMode')} value={params.get('mode') ?? 'all'} onChange={(e) => setParam('mode', e.target.value)} options={[{ value: 'all', label: t('adminOps.reports.allModes') }, ...PAYMENT_MODES.map((m) => ({ value: m, label: t(`adminOps.reports.modes.${m === 'other' ? 'otherMode' : m}`) }))]} containerClassName="lg:w-44" />
           )}
           {def.filters.includes('plan_id') && (
-            <Select label="Plan" value={params.get('plan_id') ?? 'all'} onChange={(e) => setParam('plan_id', e.target.value)} disabled={plans.isPending}
-              options={[{ value: 'all', label: plans.isError ? 'Plans unavailable' : 'All plans' }, ...(plans.data ?? []).map((p) => ({ value: p.id, label: p.name }))]} containerClassName="lg:w-48" />
+            <Select label={t('adminOps.reports.plan')} value={params.get('plan_id') ?? 'all'} onChange={(e) => setParam('plan_id', e.target.value)} disabled={plans.isPending}
+              options={[{ value: 'all', label: plans.isError ? t('adminOps.reports.plansUnavailable') : t('adminOps.reports.allPlans') }, ...(plans.data ?? []).map((p) => ({ value: p.id, label: p.name }))]} containerClassName="lg:w-48" />
           )}
           {def.filters.includes('staff_id') && (
-            <Select label="Staff member" value={params.get('staff_id') ?? 'all'} onChange={(e) => setParam('staff_id', e.target.value)} disabled={staff.isPending}
-              options={[{ value: 'all', label: staff.isError ? 'Staff list unavailable' : 'All staff' }, ...(staff.data ?? []).map((s) => ({ value: s.id, label: `${s.full_name} (${s.staff_code})` }))]} containerClassName="lg:w-56" />
+            <Select label={t('adminOps.staffMember')} value={params.get('staff_id') ?? 'all'} onChange={(e) => setParam('staff_id', e.target.value)} disabled={staff.isPending}
+              options={[{ value: 'all', label: staff.isError ? t('adminOps.reports.staffUnavailable') : t('adminOps.allStaff') }, ...(staff.data ?? []).map((s) => ({ value: s.id, label: `${s.full_name} (${s.staff_code})` }))]} containerClassName="lg:w-56" />
           )}
           <div className="flex flex-wrap gap-2 lg:ml-auto">
-            <Button variant="ghost" onClick={() => void report.refetch()} loading={report.isFetching} leftIcon={<RefreshCw aria-hidden className="size-4" />}>Refresh</Button>
-            <Button variant="secondary" disabled={!canExport || !online || exportMutation.isPending || !result?.rows.length} loading={exporting === 'csv'} onClick={() => exportMutation.mutate('csv')} leftIcon={<Download aria-hidden className="size-4" />}>Export CSV</Button>
-            <Button variant="secondary" disabled={!canExport || !online || exportMutation.isPending || !result?.rows.length} loading={exporting === 'pdf'} onClick={() => exportMutation.mutate('pdf')} leftIcon={<FileText aria-hidden className="size-4" />}>Export PDF</Button>
+            <Button variant="ghost" onClick={() => void report.refetch()} loading={report.isFetching} leftIcon={<RefreshCw aria-hidden className="size-4" />}>{t('adminOps.reports.refresh')}</Button>
+            <Button variant="secondary" disabled={!canExport || !online || exportMutation.isPending || !result?.rows.length} loading={exporting === 'csv'} onClick={() => exportMutation.mutate('csv')} leftIcon={<Download aria-hidden className="size-4" />}>{t('adminOps.exportCsv')}</Button>
+            <Button variant="secondary" disabled={!canExport || !online || exportMutation.isPending || !result?.rows.length} loading={exporting === 'pdf'} onClick={() => exportMutation.mutate('pdf')} leftIcon={<FileText aria-hidden className="size-4" />}>{t('adminOps.exportPdf')}</Button>
           </div>
         </div>
-        <p className="mt-3 text-sm text-muted">{def.description}</p>
+        <p className="mt-3 text-sm text-muted">{t(`adminOps.reports.defs.${def.type}.description`)}</p>
       </Card>
 
       {canExport ? (
-        <Notice tone="info" icon={<ShieldCheck />} className="mb-4">Every export is recorded in the audit log with your name, the report and the filters used. Store downloaded files securely and share them only with people who need them.</Notice>
+        <Notice tone="info" icon={<ShieldCheck />} className="mb-4">{t('adminOps.reports.exportNotice')}</Notice>
       ) : (
-        <Notice tone="warn" className="mb-4">You can view reports but your role does not include export permission.</Notice>
+        <Notice tone="warn" className="mb-4">{t('adminOps.reports.noExport')}</Notice>
       )}
 
       {result && result.totals && result.totals.length > 0 && (
@@ -220,27 +224,31 @@ export default function AdminReports() {
 
       {result && typeof result.total_rows === 'number' && result.total_rows > result.rows.length && (
         <Notice tone="info" className="mb-4">
-          Showing the first <span className="tabular">{result.rows.length.toLocaleString('en-IN')}</span> of{' '}
-          <span className="tabular">{result.total_rows.toLocaleString('en-IN')}</span> rows. The totals above cover all of them;
-          narrow the filters to see the rest here, or export CSV/PDF for every row.
+          <T k="adminOps.reports.showingFirst" values={{ shown: <span className="tabular">{result.rows.length.toLocaleString('en-IN')}</span>, total: <span className="tabular">{result.total_rows.toLocaleString('en-IN')}</span> }} />
         </Notice>
       )}
 
       <DataTable
-        caption={result?.title ?? def.label}
+        caption={result?.title ?? reportLabel(def.type)}
         columns={columns}
         rows={result?.rows}
         getRowId={(row) => String(row.id ?? JSON.stringify(row))}
         loading={report.isPending}
         error={report.isError ? report.error : undefined}
         onRetry={() => void report.refetch()}
-        emptyTitle="No records for these filters"
-        emptyDescription="Try a wider date range or clear the filters."
+        emptyTitle={t('adminOps.reports.noRecords')}
+        emptyDescription={t('adminOps.tryWider')}
         pageSize={50}
         maxHeight="65vh"
         dense
       />
-      {result && <p className="mt-2 text-xs text-muted">Generated <span className="tabular">{formatDateTime(result.generated_at)}</span> · {result.total_rows !== undefined && result.total_rows > result.rows.length ? `${result.rows.length} of ${result.total_rows}` : result.rows.length} rows · times in IST</p>}
+      {result && (
+        <p className="mt-2 text-xs text-muted">
+          {result.total_rows !== undefined && result.total_rows > result.rows.length
+            ? <T k="adminOps.reports.generatedPartial" values={{ time: <span className="tabular">{formatDateTime(result.generated_at)}</span>, shown: result.rows.length, total: result.total_rows }} />
+            : <T k="adminOps.reports.generated" values={{ time: <span className="tabular">{formatDateTime(result.generated_at)}</span>, count: result.rows.length }} />}
+        </p>
+      )}
     </div>
   );
 }

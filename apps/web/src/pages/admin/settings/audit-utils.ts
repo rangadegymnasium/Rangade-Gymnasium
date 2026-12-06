@@ -1,5 +1,6 @@
 /** Helpers for the audit log viewer. Kept framework-free so they can be unit tested. */
 import { displayLoginId, isMobileLoginEmail } from '@/lib/login-id';
+import { hasKey, getLanguage, translateIn } from '@/lib/i18n';
 
 /** Keys whose values are never shown in the audit viewer (credentials and health data). */
 const REDACT_KEY = /(password|secret|token|api_?key|otp|authorization|health|medical|condition|injur|allerg|medication|pregnan|declaration_answers|answers|symptom|diagnos)/i;
@@ -58,20 +59,13 @@ export function otherContext(context: Record<string, unknown> | null | undefined
     .map(([k, v]) => [k, displayValue(v)]);
 }
 
-/** Human labels for actions whose generic wording would mislead (logins are mobile number + admin-set password). */
-const ACTION_LABELS: Record<string, string> = {
-  'account.login_created': 'Account — login created (mobile number + password)',
-  'account.password_set_by_admin': 'Account — password reset by admin',
-  'auth.password_changed': 'Account — password changed by the user',
-  'member.login_invited': 'Member — login created',
-  'account.invite_resent': 'Account — invite resent (old email invitations)',
-  'membership.dates_changed': 'Membership — dates changed',
-  'member.joined_on_changed': 'Member — joining date changed',
-};
-
+/**
+ * Human labels for actions whose generic wording would mislead (logins are mobile number + admin-set password):
+ * adminComms.audit.<entity>__<verb>. Other actions are built from the action name (English).
+ */
 export function humaniseAction(action: string): string {
-  const label = ACTION_LABELS[action];
-  if (label) return label;
+  const key = `adminComms.audit.${action.replace(/\./g, '__')}`;
+  if (hasKey(key)) return translateIn(getLanguage(), key);
   const [entity, verb] = action.split('.');
   const words = (s: string | undefined) => (s ?? '').replace(/_/g, ' ');
   if (!verb) return words(entity).replace(/^\w/, (c) => c.toUpperCase());

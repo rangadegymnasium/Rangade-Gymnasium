@@ -3,6 +3,7 @@ import { MessageCircle } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { canSendWhatsapp } from '@/lib/whatsapp';
+import { useT } from '@/lib/i18n';
 import { MetricCard } from '@/components/ui';
 
 export const whatsappQueueKey = ['whatsapp-queue'] as const;
@@ -12,6 +13,7 @@ export const whatsappQueueKey = ['whatsapp-queue'] as const;
  * send, when the gym is not in own_click mode, or when the counter cannot be loaded.
  */
 export function WhatsappQueueMetric({ to, className }: { to: string; className?: string }) {
+  const t = useT();
   const { user } = useAuth();
   const allowed = canSendWhatsapp(user);
   const summary = useQuery({
@@ -26,14 +28,14 @@ export function WhatsappQueueMetric({ to, className }: { to: string; className?:
   if (data && (!data.can_send || data.mode !== 'own_click')) return null;
   return (
     <MetricCard
-      label="WhatsApp to send"
+      label={t('shared.whatsapp.queueLabel')}
       value={data?.total ?? 0}
-      unit="messages"
+      unit={t('shared.whatsapp.queueUnit')}
       icon={<MessageCircle aria-hidden />}
       tone={(data?.overdue ?? 0) > 0 ? 'warn' : 'info'}
-      hint={data ? (data.overdue > 0 ? `${data.overdue} from earlier days` : 'Reminders ready on the gym’s WhatsApp') : undefined}
+      hint={data ? (data.overdue > 0 ? t('shared.whatsapp.queueEarlier', { count: data.overdue }) : t('shared.whatsapp.queueReady')) : undefined}
       to={to}
-      linkLabel="Open queue"
+      linkLabel={t('shared.whatsapp.queueOpen')}
       loading={summary.isPending}
       className={className}
     />

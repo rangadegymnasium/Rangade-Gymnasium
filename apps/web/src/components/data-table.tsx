@@ -6,6 +6,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from './cn';
 import { EmptyState, ErrorState } from './feedback';
 import { Button, IconButton } from './button';
+import { useT } from '@/lib/i18n';
 
 export type SortDirection = 'asc' | 'desc';
 export interface SortState {
@@ -122,7 +123,7 @@ export function DataTable<T>({
   loading,
   error,
   onRetry,
-  emptyTitle = 'Nothing to show yet',
+  emptyTitle,
   emptyDescription,
   emptyAction,
   sort: controlledSort,
@@ -141,6 +142,7 @@ export function DataTable<T>({
   className,
   loadingRows = 6,
 }: DataTableProps<T>) {
+  const t = useT();
   const navigate = useNavigate();
   // JS (not CSS) switch so only one layout is in the DOM: no duplicate text for tests / find-in-page.
   // Unknown (no matchMedia) → table, the pre-existing behaviour.
@@ -207,7 +209,7 @@ export function DataTable<T>({
                 </li>
               ))}
         </ul>
-        {isEmpty && <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} compact />}
+        {isEmpty && <EmptyState title={emptyTitle ?? t('common.empty.nothingToShow')} description={emptyDescription} action={emptyAction} compact />}
         {pageInfo && pageInfo.total > pageInfo.pageSize && <Pagination {...pageInfo} />}
       </div>
     );
@@ -280,7 +282,7 @@ export function DataTable<T>({
               })}
               {rowActions && (
                 <th scope="col" className={cn('w-12 border-b border-line bg-surface-raised md:sticky md:top-0 md:z-10', cellPad)}>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t('common.actions')}</span>
                 </th>
               )}
             </tr>
@@ -335,7 +337,7 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
-      {isEmpty && <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} compact />}
+      {isEmpty && <EmptyState title={emptyTitle ?? t('common.empty.nothingToShow')} description={emptyDescription} action={emptyAction} compact />}
       {pageInfo && pageInfo.total > pageInfo.pageSize && <Pagination {...pageInfo} />}
     </div>
   );
@@ -401,12 +403,13 @@ function RowCard<T>({ row, index, columns, interactive, onActivate, actions }: {
 
 /** Overflow (⋯) menu for row actions. The menu is portaled, so it reads the active theme from the document. */
 function RowActionsMenu({ actions, className }: { actions: DataTableRowAction[]; className?: string }) {
+  const t = useT();
   if (actions.length === 0) return null;
   const theme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'theme-light' : 'theme-dark';
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <IconButton label="More actions" icon={<MoreHorizontal aria-hidden className="size-5" />} size="sm" className={className} />
+        <IconButton label={t('common.moreActions')} icon={<MoreHorizontal aria-hidden className="size-5" />} size="sm" className={className} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={cn(theme, 'z-[70] min-w-48 max-w-[calc(100vw-1rem)] rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in')}>
@@ -431,23 +434,24 @@ function RowActionsMenu({ actions, className }: { actions: DataTableRowAction[];
 }
 
 export function Pagination({ page, pageSize, total, onPageChange, className }: DataTablePagination & { className?: string }) {
+  const t = useT();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   return (
-    <nav aria-label="Pagination" className={cn('flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-sm text-muted', className)}>
+    <nav aria-label={t('common.pagination.label')} className={cn('flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 text-sm text-muted', className)}>
       <span className="tabular" aria-live="polite">
-        {from}–{to} of {total}
+        {t('common.pagination.range', { from, to, total })}
       </span>
       <div className="flex items-center gap-1">
-        <Button variant="ghost" size="sm" onClick={() => onPageChange(page - 1)} disabled={page <= 1} aria-label="Previous page" leftIcon={<ChevronLeft aria-hidden className="size-4" />}>
-          Prev
+        <Button variant="ghost" size="sm" onClick={() => onPageChange(page - 1)} disabled={page <= 1} aria-label={t('common.pagination.previousPage')} leftIcon={<ChevronLeft aria-hidden className="size-4" />}>
+          {t('common.pagination.prev')}
         </Button>
         <span className="px-2 tabular">
           {page} / {pages}
         </span>
-        <Button variant="ghost" size="sm" onClick={() => onPageChange(page + 1)} disabled={page >= pages} aria-label="Next page" rightIcon={<ChevronRight aria-hidden className="size-4" />}>
-          Next
+        <Button variant="ghost" size="sm" onClick={() => onPageChange(page + 1)} disabled={page >= pages} aria-label={t('common.pagination.nextPage')} rightIcon={<ChevronRight aria-hidden className="size-4" />}>
+          {t('common.pagination.next')}
         </Button>
       </div>
     </nav>

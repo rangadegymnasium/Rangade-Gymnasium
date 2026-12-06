@@ -3,6 +3,7 @@ import { Copy, Eye, EyeOff, KeyRound, Wand2 } from 'lucide-react';
 import { Button, Dialog, Input, Notice, RadioGroup, toast } from '@/components/ui';
 import { displayLoginId, generatePassword, loginEmailForMobile, normaliseMobile, passwordProblem, PASSWORD_MIN } from '@/lib/login-id';
 import { userMessageForError } from '@/lib/api/errors';
+import { translate, useT } from '@/lib/i18n';
 
 /**
  * Admin-created logins (owner decision 2026-12-04): staff login ID = their 10-digit mobile number,
@@ -17,7 +18,10 @@ export function loginIdForPhone(phone: string | null | undefined): string {
   return mobile ? displayLoginId(loginEmailForMobile(mobile)) : String(phone ?? '');
 }
 
-export const PASSWORD_HINT = `At least ${PASSWORD_MIN} characters, with letters and numbers.`;
+/** The password rule in the current language. */
+export function passwordHint(): string {
+  return translate('adminOps.login.passwordHint', { min: PASSWORD_MIN });
+}
 
 /**
  * Problem with a member login password, or null. The member's own 10-digit mobile number is always accepted
@@ -34,8 +38,8 @@ export function LoginPasswordField({
   value,
   onChange,
   error,
-  label = 'Password',
-  hint = PASSWORD_HINT,
+  label,
+  hint,
   disabled,
   name = 'login_password',
 }: {
@@ -47,11 +51,12 @@ export function LoginPasswordField({
   disabled?: boolean;
   name?: string;
 }) {
+  const t = useT();
   const [visible, setVisible] = useState(false);
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
       <Input
-        label={label}
+        label={label ?? t('adminOps.login.password')}
         required
         name={name}
         containerClassName="flex-1"
@@ -64,13 +69,13 @@ export function LoginPasswordField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        hint={hint}
+        hint={hint ?? passwordHint()}
         error={error}
         rightAdornment={
           <button
             type="button"
             onClick={() => setVisible((v) => !v)}
-            aria-label={visible ? 'Hide password' : 'Show password'}
+            aria-label={visible ? t('adminOps.login.hidePassword') : t('adminOps.login.showPassword')}
             aria-pressed={visible}
             className="focus-ring -mr-3 flex size-11 items-center justify-center rounded-lg text-muted hover:text-fg"
           >
@@ -89,7 +94,7 @@ export function LoginPasswordField({
           setVisible(true);
         }}
       >
-        Generate
+        {t('adminOps.login.generate')}
       </Button>
     </div>
   );
@@ -98,9 +103,9 @@ export function LoginPasswordField({
 async function copyCredentials(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success('Login details copied');
+    toast.success(translate('adminOps.login.copied'));
   } catch {
-    toast.error('Couldn’t copy. Write the details down instead.');
+    toast.error(translate('adminOps.login.copyFailed'));
   }
 }
 
@@ -123,28 +128,29 @@ export function CredentialsHandover({
   member?: boolean;
   passwordIsMobile?: boolean;
 }) {
+  const t = useT();
   const headingId = useId();
-  const passwordText = passwordIsMobile ? `their mobile number (${password})` : password;
-  const copyText = member ? `Login: full name ${name}\nPassword: ${passwordText}` : `Login ID (mobile): ${loginId}\nPassword: ${password}`;
+  const passwordText = passwordIsMobile ? t('adminOps.login.theirMobile', { mobile: password }) : password;
+  const copyText = member ? t('adminOps.login.copyMember', { name, password: passwordText }) : t('adminOps.login.copyStaff', { id: loginId, password });
   return (
-    <Notice tone="positive" icon={<KeyRound />} className={className} title={<span id={headingId}>Give these sign-in details to {name}</span>}>
+    <Notice tone="positive" icon={<KeyRound />} className={className} title={<span id={headingId}>{t('adminOps.login.giveTo', { name })}</span>}>
       <dl aria-labelledby={headingId} className="mt-2 grid gap-2 text-fg sm:grid-cols-2">
         <div>
-          <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{member ? 'Login: full name' : 'Login ID (mobile number)'}</dt>
+          <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{member ? t('adminOps.login.loginFullName') : t('adminOps.login.loginIdMobile')}</dt>
           <dd className={member ? 'break-words text-base' : 'font-mono text-base tabular'} data-testid="handover-login-id">{member ? name : loginId}</dd>
         </div>
         <div>
-          <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{passwordIsMobile ? 'Password: their mobile number' : 'Password'}</dt>
+          <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{passwordIsMobile ? t('adminOps.login.passwordIsMobile') : t('adminOps.login.password')}</dt>
           <dd className="break-all font-mono text-base" data-testid="handover-password">{password}</dd>
         </div>
       </dl>
       <p className="mt-2">
         {passwordIsMobile
-          ? 'They can change it after signing in. If they forget it, reset it to their mobile number from their record.'
-          : 'This password will not be shown again. If it is lost, reset it from the person’s record.'}
+          ? t('adminOps.login.mobileNote')
+          : t('adminOps.login.onceNote')}
       </p>
       <Button size="sm" variant="secondary" className="mt-3" leftIcon={<Copy aria-hidden className="size-4" />} onClick={() => void copyCredentials(copyText)}>
-        Copy login details
+        {t('adminOps.login.copyDetails')}
       </Button>
     </Notice>
   );
@@ -177,6 +183,7 @@ export function LoginPasswordDialog({
   /** Member login: sign-in is their full name and the password defaults to their mobile number. */
   memberMobileDefault?: boolean;
 }) {
+  const t = useT();
   const mobile = memberMobileDefault ? normaliseMobile(phone) : null;
   const [choice, setChoice] = useState<'mobile' | 'custom'>('mobile');
   const useMobile = Boolean(mobile) && choice === 'mobile';
@@ -216,7 +223,7 @@ export function LoginPasswordDialog({
     }
   };
 
-  const title = saved ? (mode === 'create' ? 'Login created' : 'Password reset') : mode === 'create' ? `Create a login for ${name}` : `Reset ${name}’s password`;
+  const title = saved ? (mode === 'create' ? t('adminOps.login.created') : t('adminOps.login.reset')) : mode === 'create' ? t('adminOps.login.createFor', { name }) : t('adminOps.login.resetFor', { name });
   const formId = `login-password-${mode}`;
   return (
     <Dialog
@@ -228,20 +235,20 @@ export function LoginPasswordDialog({
           ? undefined
           : memberMobileDefault
             ? mode === 'create'
-              ? 'Members sign in with their full name and this password. A login is also created automatically the first time they sign in with their name and mobile number.'
-              : 'Members sign in with their full name and this password. They are signed out on all devices.'
+              ? t('adminOps.login.memberCreateHelp')
+              : t('adminOps.login.memberResetHelp')
             : mode === 'create'
-              ? 'They sign in with their mobile number and the password you set here. Hand the password over in person.'
-              : 'Set a new password and hand it over in person. They are signed out on all devices.'
+              ? t('adminOps.login.staffCreateHelp')
+              : t('adminOps.login.staffResetHelp')
       }
       dismissible={!saving}
       footer={
         saved ? (
-          <Button onClick={() => close(false)}>Done</Button>
+          <Button onClick={() => close(false)}>{t('adminOps.done')}</Button>
         ) : (
           <>
-            <Button variant="secondary" onClick={() => close(false)} disabled={saving}>Cancel</Button>
-            <Button type="submit" form={formId} loading={saving}>{mode === 'create' ? 'Create login' : 'Set new password'}</Button>
+            <Button variant="secondary" onClick={() => close(false)} disabled={saving}>{t('common.cancel')}</Button>
+            <Button type="submit" form={formId} loading={saving}>{mode === 'create' ? t('adminOps.login.createLogin') : t('adminOps.login.setNewPassword')}</Button>
           </>
         )
       }
@@ -260,39 +267,39 @@ export function LoginPasswordDialog({
         >
           {memberMobileDefault ? (
             <div>
-              <p className="text-sm font-medium text-fg">Login</p>
+              <p className="text-sm font-medium text-fg">{t('adminOps.login.login')}</p>
               <p className="break-words text-base text-fg">{name}</p>
-              <p className="text-xs text-muted">Their full name, as registered</p>
+              <p className="text-xs text-muted">{t('adminOps.login.fullNameRegistered')}</p>
             </div>
           ) : (
             <div>
-              <p className="text-sm font-medium text-fg">Login ID</p>
+              <p className="text-sm font-medium text-fg">{t('adminOps.login.loginId')}</p>
               <p className="font-mono text-base tabular text-fg">{loginId}</p>
-              <p className="text-xs text-muted">Their mobile number</p>
+              <p className="text-xs text-muted">{t('adminOps.login.theirMobileNumber')}</p>
             </div>
           )}
           {mobile && (
             <RadioGroup
               name={`${formId}-choice`}
-              label={mode === 'create' ? 'Password' : 'New password'}
+              label={mode === 'create' ? t('adminOps.login.password') : t('adminOps.login.newPassword')}
               value={choice}
               onChange={(v) => setChoice(v as 'mobile' | 'custom')}
               options={[
-                { value: 'mobile', label: 'Use their mobile number as password (recommended)', description: <span className="tabular">{loginId}</span> },
-                { value: 'custom', label: 'Set a custom password', description: PASSWORD_HINT },
+                { value: 'mobile', label: t('adminOps.login.useMobile'), description: <span className="tabular">{loginId}</span> },
+                { value: 'custom', label: t('adminOps.login.useCustom'), description: passwordHint() },
               ]}
             />
           )}
           {!useMobile && (
             <LoginPasswordField
-              label={mode === 'create' ? 'Password' : 'New password'}
+              label={mode === 'create' ? t('adminOps.login.password') : t('adminOps.login.newPassword')}
               value={password}
               onChange={setPassword}
               disabled={saving}
               error={submitted ? problem : null}
             />
           )}
-          {error && <Notice tone="danger" title={mode === 'create' ? 'Login not created' : 'Password not changed'}>{error}</Notice>}
+          {error && <Notice tone="danger" title={mode === 'create' ? t('adminOps.login.notCreated') : t('adminOps.login.notChanged')}>{error}</Notice>}
         </form>
       )}
     </Dialog>

@@ -14,9 +14,20 @@ import type {
   PayslipStatus,
   SalaryPaymentMode,
 } from '@/types/payroll';
+import { translate } from '@/lib/i18n/store';
+import type { TKey } from '@/lib/i18n/types';
 
 export const PAY_TYPE_LABEL: Record<PayType, string> = { monthly: 'Monthly salary', per_day: 'Per day' };
 export const SALARY_MODE_LABEL: Record<SalaryPaymentMode, string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank transfer' };
+const SALARY_MODE_KEY = {
+  cash: 'shared.payroll.mode.cash',
+  upi: 'shared.payroll.mode.upi',
+  bank_transfer: 'shared.payroll.mode.bank_transfer',
+} as const satisfies Record<SalaryPaymentMode, TKey>;
+/** Salary payment mode in the current language (the *_LABEL tables stay English for the payslip PDF and CSV). */
+export function salaryModeLabel(mode: SalaryPaymentMode): string {
+  return translate(SALARY_MODE_KEY[mode]);
+}
 export const PAYSLIP_STATUS_LABEL: Record<PayslipStatus, string> = { draft: 'Draft', finalised: 'Finalised', paid: 'Paid' };
 export const ITEM_KIND_LABEL: Record<PayslipItemKind, string> = {
   bonus: 'Bonus',
@@ -210,11 +221,11 @@ export function payrollCsvRows(payroll: PayrollMonth): { headers: string[]; rows
   return { headers, rows };
 }
 
-/** '2026-11' -> 'November 2026'. */
-export function payrollMonthLabel(month: string): string {
+/** '2026-11' -> 'November 2026'. English by default (payslip PDF); pass intlLocale() for on-screen text. */
+export function payrollMonthLabel(month: string, locale = 'en-IN'): string {
   const [year, monthNumber] = month.split('-').map(Number);
   if (!year || !monthNumber) return month;
-  return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
 }
 
 /** '2026-11' -> '2026-10'. */

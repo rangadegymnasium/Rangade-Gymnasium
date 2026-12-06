@@ -4,6 +4,7 @@ import type {
   NotificationOutboxItem,
   NotificationStatus,
 } from '@/types/domain';
+import { hasKey, getLanguage, translate, translateIn } from '@/lib/i18n';
 
 /**
  * Message tokens the server-side dispatcher fills in (TSD 10.4), plus the legacy aliases it still accepts.
@@ -86,6 +87,7 @@ export const TEMPLATE_KEYS: TemplateKeyInfo[] = [
   { specKey: 'welcome', category: 'welcome', label: 'Welcome', purpose: 'Account activated', suggested: ['member_name', 'member_code', 'gym_name'], marketing: false },
   { specKey: 'renewal_confirmed', category: 'renewal_confirmed', label: 'Renewal confirmed', purpose: 'Renewal recorded', suggested: ['member_name', 'plan_name', 'expiry_date'], marketing: false },
   { specKey: 'renewal_request', category: 'renewal_request', label: 'Renewal request received', purpose: 'Acknowledge a renewal request', suggested: ['member_name', 'renewal_contact'], marketing: false },
+  { specKey: 'goal_reminder', category: 'goal_reminder', label: 'Goal reminder', purpose: 'Copy of a reminder the member set on their own fitness goal (sent only if the member chose WhatsApp/email for it)', suggested: ['member_name', 'gym_name'], marketing: false },
 ];
 
 /** The six keys TSD 10.4 requires; shown first and flagged when missing. */
@@ -102,8 +104,17 @@ export function templateKeyInfo(category: NotificationCategory): TemplateKeyInfo
   };
 }
 
+/** Label in the current language (TemplateKeyInfo.label stays English: it is also the default stored template name). */
 export function categoryLabel(category: string): string {
+  const key = `adminComms.categories.${category}`;
+  if (hasKey(key)) return translateIn(getLanguage(), key);
   return TEMPLATE_KEYS.find((info) => info.category === category)?.label ?? category.replace(/_/g, ' ');
+}
+
+export function categoryPurpose(category: string): string {
+  const key = `adminComms.purposes.${category}`;
+  if (hasKey(key)) return translateIn(getLanguage(), key);
+  return TEMPLATE_KEYS.find((info) => info.category === category)?.purpose ?? '';
 }
 
 const TOKEN_RE = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
@@ -164,40 +175,28 @@ export function canRetry(item: OutboxRow): boolean {
 
 export function retryBlockedReason(item: OutboxRow): string | null {
   if (item.status !== 'failed') return null;
-  if (item.attempts >= item.max_attempts) return 'Maximum attempts reached';
+  if (item.attempts >= item.max_attempts) return translate('adminComms.retryBlocked.maxAttempts');
   const kind = failureKind(item);
-  if (kind === 'permanent') return 'Permanent failure — fix contact details, preferences or template first';
-  if (kind === 'ambiguous') return 'Outcome unclear — check with the provider before resending';
-  if (kind === 'suppressed') return 'Skipped by a rule (opt-out, pause or payment received)';
+  if (kind === 'permanent') return translate('adminComms.retryBlocked.permanent');
+  if (kind === 'ambiguous') return translate('adminComms.retryBlocked.ambiguous');
+  if (kind === 'suppressed') return translate('adminComms.retryBlocked.suppressed');
   return null;
 }
 
-export const FAILURE_KIND_LABEL: Record<FailureKind, string> = {
-  transient: 'Temporary failure',
-  permanent: 'Permanent failure',
-  ambiguous: 'Outcome unclear',
-  suppressed: 'Skipped',
-  unknown: 'Failure type not recorded',
-};
+export function failureKindLabel(kind: FailureKind): string {
+  return translateIn(getLanguage(), `adminComms.failure.${kind}`);
+}
 
 export function canCancel(item: OutboxRow): boolean {
   return item.status === 'scheduled' || item.status === 'processing';
 }
 
-/** Display label for outbox statuses ("suppressed" is shown as "Skipped" to staff). */
-export const OUTBOX_STATUSES: Array<{ value: NotificationStatus; label: string }> = [
-  { value: 'scheduled', label: 'Scheduled' },
-  { value: 'processing', label: 'Sending' },
-  { value: 'sent', label: 'Sent' },
-  { value: 'delivered', label: 'Delivered' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'cancelled', label: 'Cancelled' },
-  { value: 'suppressed', label: 'Skipped' },
-  { value: 'ready_manual', label: 'In WhatsApp queue' },
-];
+/** Outbox statuses shown in the filter ("suppressed" is shown as "Skipped" to staff). */
+export const OUTBOX_STATUSES: NotificationStatus[] = ['scheduled', 'processing', 'sent', 'delivered', 'failed', 'cancelled', 'suppressed', 'ready_manual'];
 
 export function outboxStatusLabel(status: NotificationStatus): string {
-  return OUTBOX_STATUSES.find((s) => s.value === status)?.label ?? status;
+  const key = `adminComms.outboxStatus.${status}`;
+  return hasKey(key) ? translateIn(getLanguage(), key) : status;
 }
 
 /* Reminder policy stored in gym.settings (jsonb merge in settings_update) -- */

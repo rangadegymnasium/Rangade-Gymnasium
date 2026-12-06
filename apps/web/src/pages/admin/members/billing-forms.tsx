@@ -6,23 +6,24 @@ import { z } from 'zod';
 import { computeMembershipEndDate } from '@/lib/membership';
 import { computeInvoiceTotals, formatINR, parseRupeesToMinor } from '@/lib/money';
 import { formatDate, gymToday } from '@/lib/dates';
+import { translate, useT } from '@/lib/i18n';
 import { Button, DateInput, DescriptionList, Input, RadioGroup, Select, Textarea } from '@/components/ui';
 import type { MembershipPlan, PaymentMode } from '@/types/domain';
-import { PAYMENT_MODE_OPTIONS } from './shared';
+import { PAYMENT_MODE_KEY, PAYMENT_MODE_OPTIONS } from './shared';
 import { CouponField } from '@/components/coupon-field';
 import type { CouponPurchaseKind, CouponQuote } from '@/types/coupons';
 
-const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid date');
+const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: () => translate('adminMembers.billing.chooseDate') });
 
 /* ------------------------------------------------------------------ */
 /* Membership plan selection (registration step 5 + renew dialog)      */
 /* ------------------------------------------------------------------ */
 
 const planSchema = z.object({
-  plan_id: z.string().min(1, 'Choose a membership plan'),
+  plan_id: z.string().min(1, { error: () => translate('adminMembers.billing.choosePlan') }),
   start_date: dateString,
   due_date: dateString,
-  discount_rupees: z.string().trim().refine((v) => v === '' || parseRupeesToMinor(v) !== null, 'Enter a valid discount amount'),
+  discount_rupees: z.string().trim().refine((v) => v === '' || parseRupeesToMinor(v) !== null, { error: () => translate('adminMembers.billing.validDiscount') }),
   notes: z.string().trim().max(500),
 });
 export type PlanFormValues = z.infer<typeof planSchema>;
@@ -62,6 +63,7 @@ export function MembershipPlanForm({
   /** Member the plan is for (coupon per-member limits). */
   memberId?: string;
 }) {
+  const t = useT();
   const active = plans.filter((p) => p.is_active);
   const [coupon, setCoupon] = useState<CouponQuote | null>(null);
   const {
@@ -95,12 +97,12 @@ export function MembershipPlanForm({
     if (!selected) return;
     const discount = appliedCoupon ? 0 : parseRupeesToMinor(values.discount_rupees || '0') ?? 0;
     if (discount > selected.price_minor) {
-      setError('discount_rupees', { message: 'Discount cannot be more than the plan fee' });
+      setError('discount_rupees', { message: t('adminMembers.billing.discountTooHigh') });
       return;
     }
     const end = computeMembershipEndDate(values.start_date, selected);
     if (values.due_date < values.start_date || values.due_date > end) {
-      setError('due_date', { message: 'The due date must fall within the membership period' });
+      setError('due_date', { message: t('adminMembers.billing.dueOutsidePeriod') });
       return;
     }
     onSubmit({
@@ -119,30 +121,30 @@ export function MembershipPlanForm({
     <form id={formId} noValidate onSubmit={handleSubmit(submit)} className="space-y-4">
       <RadioGroup
         name={`${formId}-plan`}
-        label="Membership plan"
+        label={t('adminMembers.billing.plan')}
         required
         value={planId}
         onChange={(v) => setValue('plan_id', v, { shouldValidate: true })}
         options={active.map((p) => ({
           value: p.id,
           label: `${p.name} · ${formatINR(p.price_minor)}`,
-          description: p.description ?? (p.duration_days ? `${p.duration_days} days` : `${p.duration_months} month${p.duration_months === 1 ? '' : 's'}`),
+          description: p.description ?? (p.duration_days ? t('adminMembers.billing.durationDays', { count: p.duration_days }) : t('adminMembers.billing.durationMonths', { count: p.duration_months })),
         }))}
         error={errors.plan_id?.message}
       />
       <div className="grid gap-4 sm:grid-cols-3">
         <DateInput
-          label="Start date"
+          label={t('adminMembers.billing.startDate')}
           required
           {...register('start_date', { onChange: (e: React.ChangeEvent<HTMLInputElement>) => setValue('due_date', e.target.value) })}
           error={errors.start_date?.message}
         />
-        <Field label="End date (calculated)">
+        <Field label={t('adminMembers.billing.endDateCalculated')}>
           <p className="flex min-h-11 items-center rounded-xl border border-dashed border-line px-3 text-sm tabular">{endDate ? formatDate(endDate) : '—'}</p>
         </Field>
-        <DateInput label="Fee due date" required min={start} max={endDate ?? undefined} hint="Usually the start date" {...register('due_date')} error={errors.due_date?.message} />
-        <Input label="Discount (₹)" optional inputMode="decimal" className="tabular" placeholder="0" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? 'Coupon applied instead' : undefined} {...register('discount_rupees')} error={errors.discount_rupees?.message} />
-        <Textarea label="Note" optional rows={1} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />
+        <DateInput label={t('adminMembers.billing.feeDueDate')} required min={start} max={endDate ?? undefined} hint={t('adminMembers.billing.feeDueHint')} {...register('due_date')} error={errors.due_date?.message} />
+        <Input label={t('adminMembers.billing.discount')} optional inputMode="decimal" className="tabular" placeholder="0" disabled={Boolean(appliedCoupon)} hint={appliedCoupon ? t('adminMembers.billing.couponApplied') : undefined} {...register('discount_rupees')} error={errors.discount_rupees?.message} />
+        <Textarea label={t('adminMembers.billing.note')} optional rows={1} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />
       </div>
       {couponKind && (
         <CouponField planId={planId} memberId={memberId} kind={couponKind} onQuote={setCoupon} />
@@ -153,17 +155,17 @@ export function MembershipPlanForm({
           <DescriptionList
             columns={3}
             items={[
-              { label: 'Period', value: <span className="tabular">{formatDate(start)} – {endDate ? formatDate(endDate) : '—'}</span> },
-              { label: 'Plan fee', value: <span className="tabular">{formatINR(plan.price_minor)}</span> },
-              { label: appliedCoupon ? `Discount (${appliedCoupon.code})` : 'Discount', value: <span className="tabular">{totals.discountMinor ? `− ${formatINR(totals.discountMinor)}` : '—'}</span> },
+              { label: t('adminMembers.billing.period'), value: <span className="tabular">{formatDate(start)} – {endDate ? formatDate(endDate) : '—'}</span> },
+              { label: t('adminMembers.billing.planFee'), value: <span className="tabular">{formatINR(plan.price_minor)}</span> },
+              { label: appliedCoupon ? t('adminMembers.billing.discountWithCode', { code: appliedCoupon.code }) : t('adminMembers.billing.discountLabel'), value: <span className="tabular">{totals.discountMinor ? `− ${formatINR(totals.discountMinor)}` : '—'}</span> },
               ...(taxConfigured
                 ? [
-                    { label: 'Taxable value', value: <span className="tabular">{formatINR(totals.taxableMinor)}</span> },
-                    { label: `Tax ${(plan.tax_rate_bps / 100).toFixed(2).replace(/\.00$/, '')}%${plan.tax_inclusive ? ' (included)' : ''}`, value: <span className="tabular">{formatINR(totals.taxMinor)}</span> },
+                    { label: t('adminMembers.billing.taxableValue'), value: <span className="tabular">{formatINR(totals.taxableMinor)}</span> },
+                    { label: t(plan.tax_inclusive ? 'adminMembers.billing.taxIncluded' : 'adminMembers.billing.tax', { rate: (plan.tax_rate_bps / 100).toFixed(2).replace(/\.00$/, '') }), value: <span className="tabular">{formatINR(totals.taxMinor)}</span> },
                   ]
                 : []),
-              { label: 'Total payable', value: <span className="font-display text-lg font-bold tabular">{formatINR(totals.totalMinor)}</span> },
-              { label: 'Due on', value: <span className="tabular">{formatDate(due)}</span> },
+              { label: t('adminMembers.billing.totalPayable'), value: <span className="font-display text-lg font-bold tabular">{formatINR(totals.totalMinor)}</span> },
+              { label: t('adminMembers.billing.dueOn'), value: <span className="tabular">{formatDate(due)}</span> },
             ]}
           />
         </div>
@@ -172,7 +174,7 @@ export function MembershipPlanForm({
       {submitLabel && (
         <div className="flex flex-wrap justify-between gap-3">
           {footerStart ?? <span />}
-          <Button type="submit" loading={saving} loadingText="Saving…" disabled={!active.length}>{submitLabel}</Button>
+          <Button type="submit" loading={saving} loadingText={t('common.saving')} disabled={!active.length}>{submitLabel}</Button>
         </div>
       )}
     </form>
@@ -215,23 +217,24 @@ export function PaymentForm({
   balanceMinor: number;
   onSubmit: (values: PaymentSubmit) => void;
 }) {
+  const t = useT();
   const schema = useMemo(
     () =>
       z
         .object({
-          amount_rupees: z.string().trim().refine((v) => (parseRupeesToMinor(v) ?? 0) > 0, 'Enter the amount received'),
+          amount_rupees: z.string().trim().refine((v) => (parseRupeesToMinor(v) ?? 0) > 0, { error: () => translate('adminMembers.billing.amountRequired') }),
           mode: z.enum(['cash', 'upi', 'card', 'bank_transfer', 'other']),
           reference: z.string().trim().max(120),
-          received_at: dateString.refine((v) => v <= gymToday(), 'Payment date cannot be in the future'),
+          received_at: dateString.refine((v) => v <= gymToday(), { error: () => translate('adminMembers.billing.futureDate') }),
           notes: z.string().trim().max(500),
         })
         .superRefine((v, ctx) => {
           const minor = parseRupeesToMinor(v.amount_rupees);
           if (minor !== null && minor > balanceMinor) {
-            ctx.addIssue({ code: 'custom', path: ['amount_rupees'], message: `Amount cannot be more than the balance of ${formatINR(balanceMinor)}` });
+            ctx.addIssue({ code: 'custom', path: ['amount_rupees'], message: translate('adminMembers.billing.amountOverBalance', { amount: formatINR(balanceMinor) }) });
           }
           if (v.mode !== 'cash' && !v.reference) {
-            ctx.addIssue({ code: 'custom', path: ['reference'], message: 'Enter the transaction or reference ID for this payment mode' });
+            ctx.addIssue({ code: 'custom', path: ['reference'], message: translate('adminMembers.billing.referenceRequired') });
           }
         }),
     [balanceMinor],
@@ -263,11 +266,11 @@ export function PaymentForm({
         }),
       )}
     >
-      <Input label="Amount received (₹)" required inputMode="decimal" className="tabular" hint={`Balance ${formatINR(balanceMinor)}`} {...register('amount_rupees')} error={errors.amount_rupees?.message} />
-      <Select label="Payment mode" required options={PAYMENT_MODE_OPTIONS} {...register('mode')} error={errors.mode?.message} />
-      <Input label="Transaction / reference ID" required={mode !== 'cash'} optional={mode === 'cash'} autoComplete="off" {...register('reference')} error={errors.reference?.message} />
-      <DateInput label="Date received" required max={gymToday()} {...register('received_at')} error={errors.received_at?.message} />
-      <Textarea label="Note" optional rows={2} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />
+      <Input label={t('adminMembers.billing.amountReceived')} required inputMode="decimal" className="tabular" hint={t('adminMembers.billing.balanceHint', { amount: formatINR(balanceMinor) })} {...register('amount_rupees')} error={errors.amount_rupees?.message} />
+      <Select label={t('adminMembers.billing.paymentMode')} required options={PAYMENT_MODE_OPTIONS.map((o) => ({ value: o.value, label: t(PAYMENT_MODE_KEY[o.value]) }))} {...register('mode')} error={errors.mode?.message} />
+      <Input label={t('adminMembers.billing.reference')} required={mode !== 'cash'} optional={mode === 'cash'} autoComplete="off" {...register('reference')} error={errors.reference?.message} />
+      <DateInput label={t('adminMembers.billing.dateReceived')} required max={gymToday()} {...register('received_at')} error={errors.received_at?.message} />
+      <Textarea label={t('adminMembers.billing.note')} optional rows={2} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />
     </form>
   );
 }

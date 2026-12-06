@@ -28,7 +28,7 @@ vi.mock('@/lib/api/client', async () => {
 });
 
 import Landing from './Landing';
-import { LANDING_TITLE } from './use-landing-seo';
+import { LANDING_TITLE, gymJsonLd } from './use-landing-seo';
 
 function renderLanding() {
   return render(
@@ -60,7 +60,17 @@ describe('Landing page', { timeout: 15_000 }, () => {
     // Contact
     const wa = screen.getAllByRole('link').find((a) => a.getAttribute('href')?.startsWith('https://wa.me/917385541771?text='));
     expect(wa).toBeTruthy();
-    expect(screen.getByRole('link', { name: /open in maps/i }).getAttribute('href')).toContain('401209');
+    expect(screen.getByRole('link', { name: /^open in maps$/i }).getAttribute('href')).toContain('Damodar');
+    // Second branch (owner, 2026-12-06): its own address card and Maps link.
+    expect(screen.getAllByText('Rangade Fitness Point').length).toBeGreaterThan(0);
+    // FAQ: visible questions match the FAQPage JSON-LD (Google requires structured data to match the page).
+    const faq = gymJsonLd()['@graph'] as Array<{ '@type': unknown; mainEntity?: Array<{ name: string }> }>;
+    const questions = faq.find((node) => node['@type'] === 'FAQPage')?.mainEntity ?? [];
+    expect(questions.length).toBeGreaterThan(3);
+    for (const question of questions) expect(screen.getByRole('heading', { name: question.name })).toBeTruthy();
+    const branchMaps = screen.getByRole('link', { name: /open in maps: rangade fitness point/i }).getAttribute('href') ?? '';
+    expect(decodeURIComponent(branchMaps)).toContain('Sai Drushti Apartment');
+    expect(decodeURIComponent(branchMaps)).toContain('401209');
     expect(screen.getByText('rangadegymnasium@gmail.com')).toBeInTheDocument();
     // SEO
     expect(document.title).toBe(LANDING_TITLE);

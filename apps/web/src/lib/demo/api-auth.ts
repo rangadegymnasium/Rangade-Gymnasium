@@ -137,6 +137,12 @@ export const demoAuthApi: AppApi['auth'] = {
     commit(database);
   },
 
+  async setPreferredLanguage(language) {
+    const database = db();
+    currentProfile(database).preferred_language = language;
+    commit(database);
+  },
+
   async refreshSession() {},
 
   onAuthStateChange() {

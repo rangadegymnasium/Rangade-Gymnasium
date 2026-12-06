@@ -61,6 +61,30 @@ The SOP, PRD, DSD and TSD PDFs in the repository root are the business and produ
 
 No credentials are in this repository. Automatic provider messaging (Resend email, WhatsApp Cloud API) is **disabled** by default (`MESSAGING_MODE=disabled`); in the default own-WhatsApp mode a person sends every message. Policy values (prices, grace, reminder days, GST) are owner-configurable settings, not decisions made by the app.
 
+## Vendored dependencies (offline install)
+
+Every npm package the app needs (exact versions and hashes from `package-lock.json`) is kept in
+`vendor/npm-cache/` (~150 MB), so the project still installs and builds if the npm registry, a package
+or the internet is unavailable:
+
+```sh
+npm run install:offline        # npm ci --offline --cache ./vendor/npm-cache
+```
+
+After adding, removing or upgrading a dependency (including Dependabot updates), refresh the copy and
+commit it with the lockfile:
+
+```sh
+npm install <package>          # or let Dependabot update package-lock.json
+npm run vendor:npm             # rebuilds vendor/npm-cache from package-lock.json
+git add package-lock.json vendor/npm-cache
+```
+
+Native binaries are kept for macOS (Apple Silicon and Intel) and Linux x64 (GitHub Actions, Vercel); add a
+platform in `scripts/vendor-npm.mjs` if you build elsewhere. Not vendored: the Android Gradle/Maven and iOS
+CocoaPods dependencies, Playwright's test browsers and the Supabase Edge Functions' `npm:@supabase/supabase-js`
+import (bundled by Supabase at deploy). Those come from Google, Apple, Microsoft and Supabase at build time.
+
 ## Quick start (demo mode — no backend needed)
 
 Requires Node.js 22+ and npm.

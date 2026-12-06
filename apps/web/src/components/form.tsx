@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { translate } from '@/lib/i18n/store';
 import { cn } from './cn';
 
 /* ------------------------------------------------------------------ */
@@ -20,8 +21,8 @@ export function Label({ children, required, optional, className, ...props }: Lab
           *
         </span>
       )}
-      {required && <span className="sr-only"> (required)</span>}
-      {optional && !required && <span className="ml-1 text-xs font-normal text-muted">(optional)</span>}
+      {required && <span className="sr-only"> {translate('shared.form.required')}</span>}
+      {optional && !required && <span className="ml-1 text-xs font-normal text-muted">{translate('shared.form.optional')}</span>}
     </label>
   );
 }

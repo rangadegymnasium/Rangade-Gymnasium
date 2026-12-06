@@ -2,6 +2,7 @@ import type React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { cn } from './cn';
+import { translate, useLanguage, useT } from '@/lib/i18n';
 
 export interface Breadcrumb {
   label: string;
@@ -23,12 +24,13 @@ export interface PageHeaderProps {
 }
 
 /** Page title block. Renders the page's single <h1>. */
-export function PageHeader({ title, description, actions, backTo, backLabel = 'Back', breadcrumbs, meta, className }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, backTo, backLabel, breadcrumbs, meta, className }: PageHeaderProps) {
+  const t = useT();
   return (
     <header className={cn('mb-5 lg:mb-6', className)}>
       {backTo && (
         <Link to={backTo} className="focus-ring -ml-2 mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-muted hover:text-fg lg:min-h-8 coarse:min-h-11">
-          <ChevronLeft aria-hidden className="size-4" /> {backLabel}
+          <ChevronLeft aria-hidden className="size-4" /> {backLabel ?? t('common.back')}
         </Link>
       )}
       {breadcrumbs && breadcrumbs.length > 0 && (
@@ -68,6 +70,7 @@ export function PageTitle({ title, subtitle }: { title: string; subtitle?: strin
 
 /** Mobile greeting header (Turbin style): "Good morning," + big first name, with optional right slot (avatar/bell). */
 export function GreetingHeader({ name, subtitle, right, className }: { name: string; subtitle?: React.ReactNode; right?: React.ReactNode; className?: string }) {
+  useLanguage();
   return (
     <div className={cn('mb-5 flex items-start justify-between gap-3', className)}>
       <div className="min-w-0">
@@ -83,7 +86,7 @@ export function GreetingHeader({ name, subtitle, right, className }: { name: str
 /** Greeting by hour in Asia/Kolkata. */
 export function greeting(now: Date = new Date()): string {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(now));
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hour < 12) return translate('common.greeting.morning');
+  if (hour < 17) return translate('common.greeting.afternoon');
+  return translate('common.greeting.evening');
 }

@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from './cn';
+import { getLanguage, hasKey, translateIn, useLanguage } from '@/lib/i18n';
 
 export type ChipTone = 'positive' | 'info' | 'warn' | 'danger' | 'neutral' | 'accent';
 
@@ -113,11 +114,15 @@ const common: Record<string, StatusDef> = {
 };
 
 const overrides: Partial<Record<StatusKind, Record<string, Partial<StatusDef>>>> = {
-  invoice: { adjusted: { label: 'Adjusted', tone: 'info' }, cancelled: { label: 'Cancelled', tone: 'danger', icon: FileX2 } },
-  payment: { pending: { label: 'Pending' } },
-  reminder: { scheduled: { label: 'Scheduled' }, cancelled: { label: 'Cancelled' } },
+  invoice: { adjusted: { tone: 'info' }, cancelled: { tone: 'danger', icon: FileX2 } },
   attendance: { leave: { label: 'On leave' } },
 };
+
+/** Label in the current language: `status.<key>` (English fallback), else the given English label. */
+function localisedLabel(key: string, english: string): string {
+  const messageKey = `status.${key}`;
+  return hasKey(messageKey) ? translateIn(getLanguage(), messageKey) : english;
+}
 
 export function humaniseStatus(status: string): string {
   const s = status.replace(/[_-]+/g, ' ').trim();
@@ -127,7 +132,9 @@ export function humaniseStatus(status: string): string {
 export function resolveStatus(status: string | null | undefined, kind: StatusKind = 'generic'): StatusDef {
   const key = (status ?? 'unknown').toLowerCase();
   const base = common[key] ?? S(humaniseStatus(key), 'neutral', CircleDot);
-  return { ...base, ...(overrides[kind]?.[key] ?? {}) };
+  const resolved = { ...base, ...(overrides[kind]?.[key] ?? {}) };
+  const labelKey = kind === 'attendance' && key === 'leave' ? 'on_leave' : key;
+  return { ...resolved, label: localisedLabel(labelKey, resolved.label) };
 }
 
 const toneClass: Record<ChipTone, string> = {
@@ -155,6 +162,7 @@ export interface StatusChipProps {
 
 /** Status pill: text + colour + icon so status is never colour-only (DSD 4.3). */
 export function StatusChip({ status, kind = 'generic', label, tone, icon, size = 'sm', className }: StatusChipProps) {
+  useLanguage();
   const def = resolveStatus(status, kind);
   const Icon = def.icon;
   return (

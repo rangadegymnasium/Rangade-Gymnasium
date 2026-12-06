@@ -19,6 +19,29 @@ export const GYM_FACTS = {
   siteUrl: 'https://rangade-gymnasium.vercel.app',
 } as const;
 
+export interface GymBranch {
+  name: string;
+  lines: readonly string[];
+  locality: string;
+  city: string;
+  state: string;
+  postalCode: string;
+}
+
+/** Second branch (owner-provided, 2026-12-06). Same phone, WhatsApp and email as the main gym. */
+export const SECOND_BRANCH: GymBranch = {
+  name: 'Rangade Fitness Point',
+  lines: [
+    'Shop No. 101 & 102, Sai Drushti Apartment',
+    'Near Baba Sankul, Oswal Nagari, Achole Road',
+    'Nalasopara East',
+  ],
+  locality: 'Nallasopara',
+  city: 'Palghar',
+  state: 'Maharashtra',
+  postalCode: '401209',
+};
+
 export const WHATSAPP_GREETING = 'Hello Rangade Gymnasium, I would like to know more about membership. Please share the details.';
 
 export function whatsappLink(digits: string | null | undefined, text: string = WHATSAPP_GREETING): string {
@@ -26,8 +49,8 @@ export function whatsappLink(digits: string | null | undefined, text: string = W
   return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
 }
 
-export function mapsLink(parts: Array<string | null | undefined>): string {
-  const query = [GYM_FACTS.name, ...parts].filter(Boolean).join(', ');
+export function mapsLink(parts: Array<string | null | undefined>, name: string = GYM_FACTS.name): string {
+  const query = [name, ...parts].filter(Boolean).join(', ');
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 

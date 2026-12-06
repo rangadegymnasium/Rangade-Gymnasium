@@ -28,13 +28,14 @@ import {
   InvoiceSheet,
   netValue,
 } from './finance/InvoiceDialogs';
+import { T, translate, useT } from '@/lib/i18n';
 
 const PAGE_SIZE = 25;
-const STATUS_OPTIONS: Array<{ value: InvoiceStatus; label: string }> = [
-  { value: 'finalised', label: 'Issued' },
-  { value: 'adjusted', label: 'Adjusted' },
-  { value: 'cancelled', label: 'Cancelled' },
-  { value: 'draft', label: 'Draft' },
+const statusOptions = (): Array<{ value: InvoiceStatus; label: string }> => [
+  { value: 'finalised', label: translate('status.finalised') },
+  { value: 'adjusted', label: translate('status.adjusted') },
+  { value: 'cancelled', label: translate('status.cancelled') },
+  { value: 'draft', label: translate('status.draft') },
 ];
 
 /** "26-27" → { from: 2026-04-01, to: 2027-03-31 } */
@@ -51,11 +52,12 @@ function fyOptions(): Array<{ value: string; label: string }> {
   return Array.from({ length: 4 }, (_, i) => {
     const a = String(startYY - i).padStart(2, '0');
     const b = String(startYY - i + 1).padStart(2, '0');
-    return { value: `${a}-${b}`, label: `FY 20${a}-${b}` };
+    return { value: `${a}-${b}`, label: translate('adminFinance.invoicesPage.fy', { years: `20${a}-${b}` }) };
   });
 }
 
 export default function AdminInvoices() {
+  const t = useT();
   const perms = usePermissions();
   const { values, set } = useUrlFilters({ tab: 'register', q: '', status: 'all', fy: '', from: '', to: '', type: 'all', page: '1' });
   const [search, setSearch] = useDebouncedUrlSearch(values.q, (q) => set({ q }));
@@ -86,17 +88,17 @@ export default function AdminInvoices() {
     enabled: values.tab === 'adjustments' && perms.isAdmin,
   });
 
-  if (!perms.isAdmin) return <PermissionDenied description="Invoices are managed by the gym administrator." backTo="/" />;
+  if (!perms.isAdmin) return <PermissionDenied description={t('adminFinance.invoicesPage.denied')} backTo="/" />;
 
   const showTax = Boolean(gym.data?.gst_enabled) || (list.data?.rows.some((i) => i.tax_minor > 0) ?? false);
   // Filter-wide totals (all pages; cancelled invoices excluded from the sums) come from the server.
   const totals = list.data?.totals;
 
   const columns: DataTableColumn<Invoice>[] = [
-    { id: 'no', header: 'Invoice no.', cell: (i) => <span className="whitespace-nowrap font-medium tabular">{i.invoice_no}</span> },
-    { id: 'date', header: 'Date', hideBelow: 'md', cell: (i) => <span className="tabular">{formatDate(i.invoice_date)}</span> },
+    { id: 'no', header: t('adminFinance.invoicesPage.invoiceNo'), cell: (i) => <span className="whitespace-nowrap font-medium tabular">{i.invoice_no}</span> },
+    { id: 'date', header: t('adminFinance.labels.date'), hideBelow: 'md', cell: (i) => <span className="tabular">{formatDate(i.invoice_date)}</span> },
     {
-      id: 'member', header: 'Member',
+      id: 'member', header: t('adminFinance.labels.member'),
       cell: (i) => (
         <div className="min-w-0">
           <Link to={`/admin/members/${i.member_id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-fg hover:underline">{i.member_name_snapshot}</Link>
@@ -104,59 +106,59 @@ export default function AdminInvoices() {
         </div>
       ),
     },
-    { id: 'period', header: 'Service period', hideBelow: 'lg', cell: (i) => <span className="whitespace-nowrap tabular">{formatDate(i.service_period_start)} – {formatDate(i.service_period_end)}</span> },
-    { id: 'status', header: 'Status', cell: (i) => <StatusChip status={i.status} kind="invoice" /> },
-    ...(showTax ? [{ id: 'tax', header: 'Tax', numeric: true, hideBelow: 'xl' as const, cell: (i: Invoice) => (i.tax_minor > 0 ? formatINR(i.tax_minor) : '—') }] : []),
+    { id: 'period', header: t('adminFinance.invoice.servicePeriod'), hideBelow: 'lg', cell: (i) => <span className="whitespace-nowrap tabular">{formatDate(i.service_period_start)} – {formatDate(i.service_period_end)}</span> },
+    { id: 'status', header: t('adminFinance.labels.status'), cell: (i) => <StatusChip status={i.status} kind="invoice" /> },
+    ...(showTax ? [{ id: 'tax', header: t('adminFinance.labels.tax'), numeric: true, hideBelow: 'xl' as const, cell: (i: Invoice) => (i.tax_minor > 0 ? formatINR(i.tax_minor) : '—') }] : []),
     {
-      id: 'total', header: 'Total', numeric: true,
+      id: 'total', header: t('adminFinance.labels.total'), numeric: true,
       cell: (i) => (
         <div>
           <div className="tabular">{formatINR(i.total_minor)}</div>
-          {netValue(i) !== i.total_minor && <div className="text-xs text-muted tabular">adj. {formatINR(netValue(i))}</div>}
+          {netValue(i) !== i.total_minor && <div className="text-xs text-muted tabular">{t('adminFinance.invoicesPage.adjustedShort', { amount: formatINR(netValue(i)) })}</div>}
         </div>
       ),
     },
-    { id: 'paid', header: 'Paid', numeric: true, hideBelow: 'lg', cell: (i) => formatINR(i.amount_paid_minor) },
-    { id: 'balance', header: 'Balance', numeric: true, cell: (i) => <span className={i.balance_minor > 0 && i.status !== 'cancelled' ? 'font-semibold text-warn-fg' : ''}>{formatINR(i.balance_minor)}</span> },
-    { id: 'pdf', header: <span className="sr-only">PDF</span>, align: 'right', mobile: 'actions', cell: (i) => <InvoicePdfButtons invoice={i} compact /> },
+    { id: 'paid', header: t('adminFinance.labels.paid'), numeric: true, hideBelow: 'lg', cell: (i) => formatINR(i.amount_paid_minor) },
+    { id: 'balance', header: t('adminFinance.labels.balance'), numeric: true, cell: (i) => <span className={i.balance_minor > 0 && i.status !== 'cancelled' ? 'font-semibold text-warn-fg' : ''}>{formatINR(i.balance_minor)}</span> },
+    { id: 'pdf', header: <span className="sr-only">{t('adminFinance.invoicesPage.pdf')}</span>, align: 'right', mobile: 'actions', cell: (i) => <InvoicePdfButtons invoice={i} compact /> },
   ];
 
   const adjColumns: DataTableColumn<InvoiceAdjustment>[] = [
-    { id: 'date', header: 'Date', cell: (a) => <span className="whitespace-nowrap tabular">{formatDateTime(a.created_at)}</span> },
-    { id: 'type', header: 'Type', cell: (a) => <StatusChip status={a.adjustment_type} kind="invoice" label={ADJUSTMENT_LABEL[a.adjustment_type]} /> },
-    { id: 'no', header: 'Document no.', cell: (a) => <span className="tabular">{a.adjustment_no ?? '—'}</span> },
-    { id: 'invoice', header: 'Invoice', cell: (a) => <span className="tabular">{a.invoice_no ?? '—'}</span> },
-    { id: 'member', header: 'Member', hideBelow: 'md', cell: (a) => a.member_name ?? '—' },
-    { id: 'reason', header: 'Reason', hideBelow: 'lg', cell: (a) => <span className="line-clamp-2 text-muted">{a.reason}</span> },
-    { id: 'by', header: 'By', hideBelow: 'xl', cell: (a) => a.created_by_name ?? '—' },
-    { id: 'amount', header: 'Amount', numeric: true, cell: (a) => (a.adjustment_type === 'cancellation' ? '—' : `${a.adjustment_type === 'credit_note' ? '−' : '+'}${formatINR(a.amount_minor)}`) },
+    { id: 'date', header: t('adminFinance.labels.date'), cell: (a) => <span className="whitespace-nowrap tabular">{formatDateTime(a.created_at)}</span> },
+    { id: 'type', header: t('adminFinance.labels.type'), cell: (a) => <StatusChip status={a.adjustment_type} kind="invoice" label={ADJUSTMENT_LABEL[a.adjustment_type]} /> },
+    { id: 'no', header: t('adminFinance.invoicesPage.documentNo'), cell: (a) => <span className="tabular">{a.adjustment_no ?? '—'}</span> },
+    { id: 'invoice', header: t('adminFinance.invoicesPage.invoice'), cell: (a) => <span className="tabular">{a.invoice_no ?? '—'}</span> },
+    { id: 'member', header: t('adminFinance.labels.member'), hideBelow: 'md', cell: (a) => a.member_name ?? '—' },
+    { id: 'reason', header: t('common.reason'), hideBelow: 'lg', cell: (a) => <span className="line-clamp-2 text-muted">{a.reason}</span> },
+    { id: 'by', header: t('adminFinance.invoicesPage.by'), hideBelow: 'xl', cell: (a) => a.created_by_name ?? '—' },
+    { id: 'amount', header: t('adminFinance.labels.amount'), numeric: true, cell: (a) => (a.adjustment_type === 'cancellation' ? '—' : `${a.adjustment_type === 'credit_note' ? '−' : '+'}${formatINR(a.amount_minor)}`) },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Invoices"
-        description={<>Invoice register with financial-year numbering (e.g. <span className="tabular">{gym.data?.invoice_prefix ?? 'RG'}/{financialYearFor(gymToday())}/00001</span>). Finalised invoices are corrected only through notes or cancellation.</>}
+        title={t('adminFinance.invoicesPage.title')}
+        description={<T k="adminFinance.invoicesPage.description" values={{ example: <span className="tabular">{gym.data?.invoice_prefix ?? 'RG'}/{financialYearFor(gymToday())}/00001</span> }} />}
       />
-      <Tabs label="Invoice sections" value={values.tab} onValueChange={(tab) => set({ tab })}
-        items={[{ value: 'register', label: 'Invoice register' }, { value: 'adjustments', label: 'Credit notes & adjustments' }]} />
+      <Tabs label={t('adminFinance.invoicesPage.sections')} value={values.tab} onValueChange={(tab) => set({ tab })}
+        items={[{ value: 'register', label: t('adminFinance.invoicesPage.register') }, { value: 'adjustments', label: t('adminFinance.invoicesPage.adjustments') }]} />
 
       <FilterBar
-        search={values.tab === 'register' ? { value: search, onChange: setSearch, placeholder: 'Invoice no., member or mobile', label: 'Search invoices' } : undefined}
+        search={values.tab === 'register' ? { value: search, onChange: setSearch, placeholder: t('adminFinance.invoicesPage.searchPlaceholder'), label: t('adminFinance.invoicesPage.searchLabel') } : undefined}
         activeCount={activeCount}
         onClear={clear}
       >
-        <Select aria-label="Financial year" value={values.fy} onChange={(e) => set({ fy: e.target.value, from: '', to: '' })} className="sm:w-36"
-          options={[{ value: '', label: 'All years' }, ...fys]} />
+        <Select aria-label={t('adminFinance.invoicesPage.financialYear')} value={values.fy} onChange={(e) => set({ fy: e.target.value, from: '', to: '' })} className="sm:w-36"
+          options={[{ value: '', label: t('adminFinance.invoicesPage.allYears') }, ...fys]} />
         {values.tab === 'register' ? (
-          <Select aria-label="Invoice status" value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-40"
-            options={[{ value: 'all', label: 'All statuses' }, ...STATUS_OPTIONS]} />
+          <Select aria-label={t('adminFinance.invoicesPage.statusLabel')} value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-40"
+            options={[{ value: 'all', label: t('adminFinance.labels.allStatuses') }, ...statusOptions()]} />
         ) : (
-          <Select aria-label="Adjustment type" value={values.type} onChange={(e) => set({ type: e.target.value })} className="sm:w-44"
-            options={[{ value: 'all', label: 'All types' }, ...(Object.keys(ADJUSTMENT_LABEL) as InvoiceAdjustmentType[]).map((t) => ({ value: t, label: ADJUSTMENT_LABEL[t] }))]} />
+          <Select aria-label={t('adminFinance.invoicesPage.typeLabel')} value={values.type} onChange={(e) => set({ type: e.target.value })} className="sm:w-44"
+            options={[{ value: 'all', label: t('adminFinance.invoicesPage.allTypes') }, ...(Object.keys(ADJUSTMENT_LABEL) as InvoiceAdjustmentType[]).map((t) => ({ value: t, label: ADJUSTMENT_LABEL[t] }))]} />
         )}
-        <DateInput aria-label="From date" value={values.from} onChange={(e) => set({ from: e.target.value })} className="sm:w-40" />
-        <DateInput aria-label="To date" value={values.to} onChange={(e) => set({ to: e.target.value })} className="sm:w-40" />
+        <DateInput aria-label={t('adminFinance.invoicesPage.fromDate')} value={values.from} onChange={(e) => set({ from: e.target.value })} className="sm:w-40" />
+        <DateInput aria-label={t('adminFinance.invoicesPage.toDate')} value={values.to} onChange={(e) => set({ to: e.target.value })} className="sm:w-40" />
       </FilterBar>
 
       {values.tab === 'register' ? (
@@ -164,18 +166,18 @@ export default function AdminInvoices() {
           {totals && totals.count > 0 && (
             <TotalsStrip
               items={[
-                { label: 'Invoices', value: totals.cancelled_count > 0 ? `${totals.count} (${totals.cancelled_count} cancelled)` : String(totals.count) },
-                { label: 'Billed', value: formatINR(totals.total_minor) },
-                { label: 'Paid', value: formatINR(totals.paid_minor), tone: 'positive' },
-                { label: 'Balance', value: formatINR(totals.balance_minor), tone: totals.balance_minor > 0 ? 'warn' : 'default' },
+                { label: t('adminFinance.invoicesPage.invoices'), value: totals.cancelled_count > 0 ? t('adminFinance.invoicesPage.countWithCancelled', { count: totals.count, cancelled: totals.cancelled_count }) : String(totals.count) },
+                { label: t('adminFinance.invoicesPage.billed'), value: formatINR(totals.total_minor) },
+                { label: t('adminFinance.labels.paid'), value: formatINR(totals.paid_minor), tone: 'positive' },
+                { label: t('adminFinance.labels.balance'), value: formatINR(totals.balance_minor), tone: totals.balance_minor > 0 ? 'warn' : 'default' },
               ]}
             />
           )}
           {totals && totals.credit_minor > 0 && (
-            <p className="text-xs text-muted">Credit notes issued against these invoices: <span className="tabular">{formatINR(totals.credit_minor)}</span>. Balances already reflect them.</p>
+            <p className="text-xs text-muted"><T k="adminFinance.invoicesPage.creditNotesNote" values={{ amount: <span className="tabular">{formatINR(totals.credit_minor)}</span> }} /></p>
           )}
           <DataTable
-            caption="Invoice register"
+            caption={t('adminFinance.invoicesPage.register')}
             columns={columns}
             rows={list.data?.rows}
             getRowId={(i) => i.id}
@@ -183,14 +185,14 @@ export default function AdminInvoices() {
             error={list.error}
             onRetry={() => void list.refetch()}
             onRowClick={(i) => setSelectedId(i.id)}
-            emptyTitle={activeCount ? 'No invoices match these filters' : 'No invoices yet'}
-            emptyDescription={activeCount ? 'Try another financial year or clear the filters.' : 'Invoices are created when a membership is assigned or renewed.'}
-            emptyAction={activeCount ? <Button variant="secondary" onClick={clear}>Clear filters</Button> : undefined}
+            emptyTitle={t(activeCount ? 'adminFinance.invoicesPage.emptyFiltered' : 'adminFinance.invoicesPage.emptyTitle')}
+            emptyDescription={t(activeCount ? 'adminFinance.invoicesPage.emptyFilteredHint' : 'adminFinance.invoicesPage.emptyHint')}
+            emptyAction={activeCount ? <Button variant="secondary" onClick={clear}>{t('common.clearFilters')}</Button> : undefined}
             pagination={{ page, pageSize: PAGE_SIZE, total: list.data?.total ?? 0, onPageChange: (p) => set({ page: String(p) }) }}
             renderMobileRow={(i) => (
               <ListItem
                 title={<span className="tabular">{i.invoice_no}</span>}
-                subtitle={<span className="tabular">{i.member_name_snapshot} · {formatDate(i.invoice_date)} · bal {formatINR(i.balance_minor)}</span>}
+                subtitle={<span className="tabular">{t('adminFinance.invoicesPage.mobileSubtitle', { member: i.member_name_snapshot, date: formatDate(i.invoice_date), amount: formatINR(i.balance_minor) })}</span>}
                 trailing={<div className="flex flex-col items-end gap-1"><span className="tabular font-semibold">{formatINR(i.total_minor)}</span><StatusChip status={i.status} kind="invoice" /></div>}
                 onClick={() => setSelectedId(i.id)}
               />
@@ -199,21 +201,21 @@ export default function AdminInvoices() {
         </>
       ) : (
         <DataTable
-          caption="Credit notes, debit notes and cancellations"
+          caption={t('adminFinance.invoicesPage.adjustmentsCaption')}
           columns={adjColumns}
           rows={adjustments.data}
           getRowId={(a) => a.id}
           loading={adjustments.isPending}
           error={adjustments.error}
           onRetry={() => void adjustments.refetch()}
-          emptyTitle="No adjustments"
-          emptyDescription="Credit notes, debit notes and cancellations appear here with their reasons."
+          emptyTitle={t('adminFinance.invoicesPage.noAdjustments')}
+          emptyDescription={t('adminFinance.invoicesPage.noAdjustmentsHint')}
           pageSize={PAGE_SIZE}
           renderMobileRow={(a) => (
             <ListItem
               title={`${ADJUSTMENT_LABEL[a.adjustment_type]} ${a.adjustment_no ?? ''}`}
               subtitle={<span className="tabular">{a.invoice_no} · {formatDate(a.created_at)} · {a.reason}</span>}
-              trailing={a.adjustment_type === 'cancellation' ? <Chip tone="danger">Cancelled</Chip> : <span className="tabular font-semibold">{formatINR(a.amount_minor)}</span>}
+              trailing={a.adjustment_type === 'cancellation' ? <Chip tone="danger">{t('status.cancelled')}</Chip> : <span className="tabular font-semibold">{formatINR(a.amount_minor)}</span>}
             />
           )}
         />

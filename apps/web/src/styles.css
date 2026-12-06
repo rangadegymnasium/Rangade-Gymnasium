@@ -64,7 +64,9 @@ html {
 }
 
 body {
-  font-family: 'Inter', system-ui, sans-serif;
+  /* Inter is Latin-only: Hindi/Marathi (Devanagari) use the device's Devanagari font, named so every platform picks a
+     good one (Android Noto, iOS/macOS Kohinoor, Windows Nirmala UI). No web font download, nothing for the CSP. */
+  font-family: 'Inter', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', 'Mangal', system-ui, sans-serif;
   background: #1a1a1a;
   color: rgb(var(--c-fg));
   -webkit-font-smoothing: antialiased;
@@ -102,13 +104,18 @@ html.native :is(button, a, nav, header, label, [role='button'], [role='tab'], [r
   -webkit-touch-callout: none;
 }
 
+/* Devanagari vowel signs sit above/below the Latin line box: tight one-line labels (tab bar) need room in hi/mr. */
+html:is([lang='hi'], [lang='mr']) .leading-none {
+  line-height: 1.35;
+}
+
 html.native img {
   -webkit-user-drag: none;
 }
 
 @layer base {
   h1, h2, h3 {
-    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-family: 'Space Grotesk', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', 'Mangal', system-ui, sans-serif;
   }
 
   :focus-visible {
@@ -157,7 +164,7 @@ html.native img {
 
 @layer utilities {
   .font-display {
-    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-family: 'Space Grotesk', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Nirmala UI', 'Mangal', system-ui, sans-serif;
   }
 
   .tabular {

@@ -10,6 +10,7 @@ import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday, daysBetween } from '@/lib/dates';
+import { T, translate, useT, type TKey } from '@/lib/i18n';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
 import { memberProfileSchema } from '@/lib/validation';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
@@ -37,6 +38,7 @@ import {
 import type { Member, NotificationPreferences, PrivacyRequestType } from '@/types/domain';
 import type { NotificationPreferenceInput } from '@/lib/api/types';
 import { AppUpdateRow } from '@/components/app-update-row';
+import { LanguageSection } from '@/components/language-picker';
 import { memberKeys, usePortalSummary } from './shared';
 
 type ProfileValues = z.infer<typeof memberProfileSchema>;
@@ -44,19 +46,20 @@ type ProfileValues = z.infer<typeof memberProfileSchema>;
 /** Email can only be the preferred channel when an email address is saved with it. */
 export const contactFormSchema = memberProfileSchema.superRefine((v, ctx) => {
   if (v.preferred_channel === 'email' && !v.email?.trim()) {
-    ctx.addIssue({ code: 'custom', path: ['email'], message: 'Add an email address, or choose another preferred channel' });
+    ctx.addIssue({ code: 'custom', path: ['email'], message: translate('member.profile.emailNeeded') });
   }
 });
 
 export default function MemberProfile() {
+  const t = useT();
   const summary = usePortalSummary();
-  const header = <PageHeader title="Profile" description="Your details, messages and privacy" />;
+  const header = <PageHeader title={t('member.profile.title')} description={t('member.profile.description')} />;
 
   if (summary.isPending) {
     return (
       <>
         {header}
-        <div role="status" aria-label="Loading profile" className="space-y-4">
+        <div role="status" aria-label={t('member.profile.loading')} className="space-y-4">
           <Skeleton className="h-40 rounded-[28px]" />
           <Skeleton className="h-80 rounded-[28px]" />
         </div>
@@ -67,7 +70,7 @@ export default function MemberProfile() {
     return (
       <>
         {header}
-        <ErrorState error={summary.error} title="We couldn’t load your profile" onRetry={() => void summary.refetch()} retrying={summary.isRefetching} />
+        <ErrorState error={summary.error} title={t('member.profile.loadError')} onRetry={() => void summary.refetch()} retrying={summary.isRefetching} />
       </>
     );
   }
@@ -86,6 +89,7 @@ export default function MemberProfile() {
           <PasswordSection />
         </div>
         <div className="min-w-0 space-y-7">
+          <LanguageSection className="rounded-[28px] border-white/5" />
           <PreferencesCard member={member} preferences={preferences} />
           <PrivacySection />
           <MoreLinks />
@@ -119,10 +123,11 @@ function age(dob: string | null): number | null {
 }
 
 function IdentityCard({ member }: { member: Member }) {
+  const t = useT();
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const years = age(member.date_of_birth);
   return (
-    <section aria-label="Your details" className="relative overflow-hidden rounded-[28px] border border-white/5 bg-surface p-5">
+    <section aria-label={t('member.profile.yourDetails')} className="relative overflow-hidden rounded-[28px] border border-white/5 bg-surface p-5">
       <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 size-40 rounded-full bg-brand/10 blur-2xl" />
       <div className="relative flex items-center gap-4">
         <Avatar name={member.full_name} size="xl" />
@@ -134,26 +139,26 @@ function IdentityCard({ member }: { member: Member }) {
       </div>
       <dl className="relative mt-5 grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-2xl bg-surface-sunken px-4 py-3">
-          <dt className="text-xs text-muted">Mobile</dt>
+          <dt className="text-xs text-muted">{t('member.health.mobile')}</dt>
           <dd className="mt-0.5 font-medium tabular">{displayPhone(member.phone)}</dd>
         </div>
         <div className="rounded-2xl bg-surface-sunken px-4 py-3">
-          <dt className="text-xs text-muted">Date of birth</dt>
-          <dd className="mt-0.5 font-medium tabular">{member.date_of_birth ? <>{formatDate(member.date_of_birth)}{years !== null && <span className="text-muted"> · {years} yrs</span>}</> : '—'}</dd>
+          <dt className="text-xs text-muted">{t('member.profile.dob')}</dt>
+          <dd className="mt-0.5 font-medium tabular">{member.date_of_birth ? <>{formatDate(member.date_of_birth)}{years !== null && <span className="text-muted"> · {t('member.profile.years', { count: years })}</span>}</> : '—'}</dd>
         </div>
         <div className="rounded-2xl bg-surface-sunken px-4 py-3">
-          <dt className="text-xs text-muted">Member since</dt>
+          <dt className="text-xs text-muted">{t('member.profile.memberSince')}</dt>
           <dd className="mt-0.5 font-medium tabular">{formatDate(member.joined_on)}</dd>
         </div>
         <div className="rounded-2xl bg-surface-sunken px-4 py-3">
-          <dt className="text-xs text-muted">Preferred channel</dt>
+          <dt className="text-xs text-muted">{t('member.profile.preferredChannel')}</dt>
           <dd className="mt-0.5 font-medium">{preferredChannelLabel(member.preferred_channel)}</dd>
         </div>
       </dl>
       <div className="relative mt-4 flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
-        <p className="text-xs text-muted">Name, mobile and date of birth are verified by the gym. Ask the gym to change them.</p>
+        <p className="text-xs text-muted">{t('member.profile.verifiedHint')}</p>
         <Button size="sm" variant="secondary" className="shrink-0 rounded-full" leftIcon={<PencilLine aria-hidden className="size-4" />} onClick={() => setCorrectionOpen(true)}>
-          Request change
+          {t('member.profile.requestChange')}
         </Button>
       </div>
       <PrivacyRequestSheet open={correctionOpen} onOpenChange={setCorrectionOpen} initialType="correction" />
@@ -166,23 +171,24 @@ function IdentityCard({ member }: { member: Member }) {
 /* ------------------------------------------------------------------ */
 
 function PasswordSection() {
+  const t = useT();
   const { user } = useAuth();
   const loginId = displayLoginId(user?.email);
   return (
     <section id="password" aria-labelledby="password-heading" className="scroll-mt-20">
       <SectionHeader
-        title={<span id="password-heading" className="flex items-center gap-2"><KeyRound aria-hidden className="size-5" /> Sign-in &amp; password</span>}
-        description="Change the password you use to sign in."
+        title={<span id="password-heading" className="flex items-center gap-2"><KeyRound aria-hidden className="size-5" /> {t('member.profile.passwordTitle')}</span>}
+        description={t('member.profile.passwordHint')}
       />
       <Card className="rounded-[28px] border-white/5">
         {loginId && (
           <p className="mb-4 rounded-2xl bg-surface-sunken px-4 py-3 text-sm">
-            <span className="text-muted">Your login ID: </span>
+            <span className="text-muted">{t('member.profile.loginId')} </span>
             <span className="break-all font-semibold tabular">{loginId}</span>
           </p>
         )}
         <ChangePasswordForm />
-        <p className="mt-3 text-xs text-muted">Forgot your current password? Ask the gym front desk to reset it.</p>
+        <p className="mt-3 text-xs text-muted">{t('member.profile.forgot')}</p>
       </Card>
     </section>
   );
@@ -203,6 +209,7 @@ function profileDefaults(member: Member): ProfileValues {
 }
 
 function ContactForm({ member }: { member: Member }) {
+  const t = useT();
   const qc = useQueryClient();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<ProfileValues>({
     resolver: zodResolver(contactFormSchema),
@@ -224,7 +231,7 @@ function ContactForm({ member }: { member: Member }) {
       }),
     meta: { silentError: true },
     onSuccess: (_data, values) => {
-      toast.success('Contact details saved');
+      toast.success(t('member.profile.contactSaved'));
       reset(values);
       void qc.invalidateQueries({ queryKey: memberKeys.summary });
     },
@@ -233,29 +240,29 @@ function ContactForm({ member }: { member: Member }) {
   const channel = watch('preferred_channel');
   return (
     <section aria-labelledby="contact-heading">
-      <SectionHeader title={<span id="contact-heading">Contact details</span>} description="You can update these yourself." />
+      <SectionHeader title={<span id="contact-heading">{t('member.profile.contactTitle')}</span>} description={t('member.profile.contactHint')} />
       <Card className="rounded-[28px] border-white/5">
         <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4">
-          <Input label="Email" optional type="email" inputMode="email" autoComplete="email" autoCapitalize="none" {...register('email')} error={errors.email?.message} hint="Used for invoices and receipts if you choose email." />
-          <Textarea label="Address" optional rows={2} autoComplete="street-address" {...register('address')} error={errors.address?.message} />
+          <Input label={t('member.shared.channel.email')} optional type="email" inputMode="email" autoComplete="email" autoCapitalize="none" {...register('email')} error={errors.email?.message} hint={t('member.profile.emailHint')} />
+          <Textarea label={t('member.profile.address')} optional rows={2} autoComplete="street-address" {...register('address')} error={errors.address?.message} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Emergency contact name" required autoComplete="off" {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
-            <Input label="Emergency contact mobile" required type="tel" inputMode="tel" autoComplete="off" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
+            <Input label={t('member.profile.emergencyName')} required autoComplete="off" {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
+            <Input label={t('member.profile.emergencyMobile')} required type="tel" inputMode="tel" autoComplete="off" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
           </div>
           <RadioGroup
             name="preferred_channel"
-            label="Preferred channel"
+            label={t('member.profile.preferredChannel')}
             value={channel}
             onChange={(v) => setValue('preferred_channel', v as ProfileValues['preferred_channel'], { shouldDirty: true })}
             options={[
               { value: 'whatsapp', label: 'WhatsApp' },
-              { value: 'email', label: 'Email', disabled: !watch('email') },
-              { value: 'none', label: 'No automated messages', description: 'The gym may still call you about your membership.' },
+              { value: 'email', label: t('member.shared.channel.email'), disabled: !watch('email') },
+              { value: 'none', label: t('member.profile.noMessages'), description: t('member.profile.noMessagesHint') },
             ]}
           />
-          {save.isError && <Notice tone="danger" title="Not saved">{userMessageForError(save.error)}</Notice>}
-          <Button type="submit" fullWidth loading={save.isPending} loadingText="Saving…" disabled={!isDirty}>
-            Save contact details
+          {save.isError && <Notice tone="danger" title={t('member.health.notSaved')}>{userMessageForError(save.error)}</Notice>}
+          <Button type="submit" fullWidth loading={save.isPending} loadingText={t('common.saving')} disabled={!isDirty}>
+            {t('member.profile.saveContact')}
           </Button>
         </form>
       </Card>
@@ -278,6 +285,7 @@ function prefsFrom(preferences: NotificationPreferences | null, member: Member):
 }
 
 function PreferencesCard({ member, preferences }: { member: Member; preferences: NotificationPreferences | null }) {
+  const t = useT();
   const qc = useQueryClient();
   const initial = prefsFrom(preferences, member);
   const [draft, setDraft] = useState<NotificationPreferenceInput>(initial);
@@ -291,7 +299,7 @@ function PreferencesCard({ member, preferences }: { member: Member; preferences:
     mutationFn: (input: NotificationPreferenceInput) => api.memberPortal.updatePreferences(input),
     meta: { silentError: true },
     onSuccess: () => {
-      toast.success('Message preferences saved');
+      toast.success(t('member.profile.prefsSaved'));
       void qc.invalidateQueries({ queryKey: memberKeys.summary });
     },
   });
@@ -301,20 +309,20 @@ function PreferencesCard({ member, preferences }: { member: Member; preferences:
 
   return (
     <section aria-labelledby="prefs-heading" id="preferences">
-      <SectionHeader title={<span id="prefs-heading">Messages from the gym</span>} description="Choose how and what we send you. You can change this any time." />
+      <SectionHeader title={<span id="prefs-heading">{t('member.profile.prefsTitle')}</span>} description={t('member.profile.prefsHint')} />
       <Card className="rounded-[28px] border-white/5">
         {preferences?.paused_until && (
-          <Notice tone="info" icon={<PauseCircle />} className="mb-4" title="Messages paused">
-            The gym has paused automated messages until <span className="tabular">{formatDate(preferences.paused_until)}</span>.
+          <Notice tone="info" icon={<PauseCircle />} className="mb-4" title={t('member.profile.paused')}>
+            <T k="member.profile.pausedUntil" values={{ date: <span className="tabular">{formatDate(preferences.paused_until)}</span> }} />
           </Notice>
         )}
         <fieldset>
-          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Channels</legend>
+          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{t('member.profile.channels')}</legend>
           <div className="divide-y divide-line">
-            <Switch label="WhatsApp" description="Sent to your registered mobile number." checked={draft.whatsapp_enabled} onChange={toggle('whatsapp_enabled')} />
+            <Switch label="WhatsApp" description={t('member.profile.whatsappHint')} checked={draft.whatsapp_enabled} onChange={toggle('whatsapp_enabled')} />
             <Switch
-              label="Email"
-              description={member.email ? `Sent to ${member.email}.` : 'Add an email address above to use this.'}
+              label={t('member.shared.channel.email')}
+              description={member.email ? t('member.profile.emailSentTo', { email: member.email }) : t('member.profile.emailAddFirst')}
               checked={draft.email_enabled}
               disabled={!member.email}
               onChange={toggle('email_enabled')}
@@ -322,25 +330,25 @@ function PreferencesCard({ member, preferences }: { member: Member; preferences:
           </div>
         </fieldset>
         <fieldset className="mt-5">
-          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Service messages</legend>
+          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{t('member.profile.serviceMessages')}</legend>
           <div className="divide-y divide-line">
-            <Switch label="Fee and expiry reminders" description="A few days before your fee is due or your plan ends." checked={draft.payment_reminders} onChange={toggle('payment_reminders')} />
-            <Switch label="Receipts and membership updates" description="Receipts, invoices, renewals and important gym notices." checked={draft.service_updates} onChange={toggle('service_updates')} />
+            <Switch label={t('member.profile.feeReminders')} description={t('member.profile.feeRemindersHint')} checked={draft.payment_reminders} onChange={toggle('payment_reminders')} />
+            <Switch label={t('member.profile.receiptsUpdates')} description={t('member.profile.receiptsUpdatesHint')} checked={draft.service_updates} onChange={toggle('service_updates')} />
           </div>
         </fieldset>
         <fieldset className="mt-5">
-          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Optional</legend>
+          <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{t('member.profile.optional')}</legend>
           <Switch
-            label="Rejoining offers"
-            description="Occasional messages about coming back after your plan ends. Turn off to opt out of marketing."
+            label={t('member.profile.rejoinOffers')}
+            description={t('member.profile.rejoinOffersHint')}
             checked={draft.rejoining_marketing}
             onChange={toggle('rejoining_marketing')}
           />
         </fieldset>
-        {noChannel && <Notice tone="warn" className="mt-4">With both channels off you won’t receive reminders or receipts. You can still see everything in the app.</Notice>}
-        {save.isError && <Notice tone="danger" className="mt-4" title="Not saved">{userMessageForError(save.error)}</Notice>}
-        <Button className="mt-5" fullWidth loading={save.isPending} loadingText="Saving…" disabled={!dirty} onClick={() => save.mutate(draft)}>
-          Save preferences
+        {noChannel && <Notice tone="warn" className="mt-4">{t('member.profile.noChannel')}</Notice>}
+        {save.isError && <Notice tone="danger" className="mt-4" title={t('member.health.notSaved')}>{userMessageForError(save.error)}</Notice>}
+        <Button className="mt-5" fullWidth loading={save.isPending} loadingText={t('common.saving')} disabled={!dirty} onClick={() => save.mutate(draft)}>
+          {t('member.profile.savePrefs')}
         </Button>
       </Card>
     </section>
@@ -351,23 +359,27 @@ function PreferencesCard({ member, preferences }: { member: Member; preferences:
 /* Privacy requests                                                    */
 /* ------------------------------------------------------------------ */
 
-const privacyTypes: Array<{ value: PrivacyRequestType; label: string; description: string }> = [
-  { value: 'correction', label: 'Correct my details', description: 'Something about you is wrong or out of date.' },
-  { value: 'access', label: 'Get a copy of my data', description: 'A summary of the personal data the gym holds.' },
-  { value: 'consent_withdrawal', label: 'Withdraw consent', description: 'Stop optional uses such as marketing or your health declaration.' },
-  { value: 'deletion', label: 'Delete my data', description: 'Where the law allows. Some invoices must be kept for tax records.' },
-  { value: 'grievance', label: 'Raise a concern', description: 'Tell us about a privacy problem.' },
-];
+const privacyTypes = [
+  { value: 'correction', label: 'member.profile.privacyType.correction', description: 'member.profile.privacyType.correctionHint' },
+  { value: 'access', label: 'member.profile.privacyType.access', description: 'member.profile.privacyType.accessHint' },
+  { value: 'consent_withdrawal', label: 'member.profile.privacyType.withdraw', description: 'member.profile.privacyType.withdrawHint' },
+  { value: 'deletion', label: 'member.profile.privacyType.deletion', description: 'member.profile.privacyType.deletionHint' },
+  { value: 'grievance', label: 'member.profile.privacyType.grievance', description: 'member.profile.privacyType.grievanceHint' },
+] as const satisfies ReadonlyArray<{ value: PrivacyRequestType; label: TKey; description: TKey }>;
 
-const privacyTypeLabel = (t: PrivacyRequestType) => privacyTypes.find((p) => p.value === t)?.label ?? 'Other request';
+const privacyTypeLabel = (type: PrivacyRequestType) => {
+  const key = privacyTypes.find((p) => p.value === type)?.label;
+  return key ? translate(key) : translate('member.profile.privacyType.otherRequest');
+};
 
 const privacySchema = z.object({
   type: z.enum(['access', 'correction', 'deletion', 'consent_withdrawal', 'grievance', 'other']),
-  details: z.string().trim().min(10, 'Please add a little more detail (at least 10 characters)').max(2000, 'Keep it under 2000 characters'),
+  details: z.string().trim().min(10, { error: () => translate('member.profile.detailsTooShort') }).max(2000, { error: () => translate('member.profile.detailsTooLong') }),
 });
 type PrivacyValues = z.infer<typeof privacySchema>;
 
 function PrivacyRequestSheet({ open, onOpenChange, initialType = 'correction' }: { open: boolean; onOpenChange: (o: boolean) => void; initialType?: PrivacyRequestType }) {
+  const t = useT();
   const qc = useQueryClient();
   const once = useSingleFlight();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<PrivacyValues>({
@@ -382,7 +394,7 @@ function PrivacyRequestSheet({ open, onOpenChange, initialType = 'correction' }:
     mutationFn: (v: PrivacyValues) => api.memberPortal.submitPrivacyRequest(v.type, v.details.trim()),
     meta: { silentError: true },
     onSuccess: () => {
-      toast.success('Request sent', { description: 'The gym will respond within 30 days.' });
+      toast.success(t('member.profile.requestSent'), { description: t('member.profile.requestSentHint') });
       void qc.invalidateQueries({ queryKey: memberKeys.privacy });
       onOpenChange(false);
     },
@@ -393,58 +405,59 @@ function PrivacyRequestSheet({ open, onOpenChange, initialType = 'correction' }:
       open={open}
       onOpenChange={onOpenChange}
       side="bottom"
-      title="Privacy request"
-      description="Your request goes to the gym owner, who will reply within 30 days."
+      title={t('member.profile.privacyRequest')}
+      description={t('member.profile.privacyRequestHint')}
       dismissible={!submit.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={submit.isPending}>Cancel</Button>
-          <Button type="submit" form="privacy-form" loading={submit.isPending} loadingText="Sending…">Send request</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={submit.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="privacy-form" loading={submit.isPending} loadingText={t('member.requests.sending')}>{t('member.requests.send')}</Button>
         </>
       }
     >
       <form id="privacy-form" noValidate onSubmit={handleSubmit((v) => once(() => submit.mutateAsync(v)))} className="space-y-4 pb-2">
         <RadioGroup
           name="privacy-type"
-          label="What would you like to do?"
+          label={t('member.profile.whatDo')}
           required
           value={type}
           onChange={(v) => setValue('type', v as PrivacyRequestType)}
-          options={privacyTypes}
+          options={privacyTypes.map((p) => ({ value: p.value, label: t(p.label), description: t(p.description) }))}
         />
         <Textarea
-          label="Details"
+          label={t('member.profile.details')}
           required
           rows={4}
-          placeholder={type === 'correction' ? 'e.g. My date of birth should be 12 March 1994.' : 'Tell us what you need.'}
+          placeholder={type === 'correction' ? t('member.profile.detailsPlaceholderCorrection') : t('member.profile.detailsPlaceholder')}
           {...register('details')}
           error={errors.details?.message}
-          hint="Please don’t include health details here."
+          hint={t('member.support.noHealth')}
         />
-        {type === 'deletion' && <Notice tone="warn">Deleting your data closes your account. Invoices and payment records are kept for the period required by law.</Notice>}
-        {submit.isError && <Notice tone="danger" title="Request not sent">{userMessageForError(submit.error)}</Notice>}
+        {type === 'deletion' && <Notice tone="warn">{t('member.profile.deletionWarn')}</Notice>}
+        {submit.isError && <Notice tone="danger" title={t('member.requests.notSent')}>{userMessageForError(submit.error)}</Notice>}
       </form>
     </Sheet>
   );
 }
 
 function PrivacySection() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const requests = useQuery({ queryKey: memberKeys.privacy, queryFn: () => api.memberPortal.privacyRequests() });
   return (
     <section aria-labelledby="privacy-heading">
       <SectionHeader
-        title={<span id="privacy-heading">Privacy &amp; data</span>}
-        description="Correct, access, or delete your data, or withdraw consent."
-        action={<Button size="sm" variant="secondary" className="rounded-full" onClick={() => setOpen(true)}>New request</Button>}
+        title={<span id="privacy-heading">{t('member.profile.privacyTitle')}</span>}
+        description={t('member.profile.privacyHint')}
+        action={<Button size="sm" variant="secondary" className="rounded-full" onClick={() => setOpen(true)}>{t('member.profile.newRequest')}</Button>}
       />
       <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
         {requests.isPending ? (
-          <div className="space-y-3 p-4" role="status" aria-label="Loading privacy requests">{[0, 1].map((i) => <Skeleton key={i} className="h-12" />)}</div>
+          <div className="space-y-3 p-4" role="status" aria-label={t('member.profile.loadingPrivacy')}>{[0, 1].map((i) => <Skeleton key={i} className="h-12" />)}</div>
         ) : requests.isError ? (
           <ErrorState compact error={requests.error} onRetry={() => void requests.refetch()} retrying={requests.isRefetching} />
         ) : requests.data.length === 0 ? (
-          <EmptyState compact icon={<ShieldCheck />} title="No privacy requests" description="Requests you make will be tracked here." />
+          <EmptyState compact icon={<ShieldCheck />} title={t('member.profile.noPrivacy')} description={t('member.profile.noPrivacyHint')} />
         ) : (
           <ul className="divide-y divide-line">
             {requests.data.map((r) => (
@@ -453,8 +466,8 @@ function PrivacySection() {
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold">{privacyTypeLabel(r.request_type)}</p>
                   <p className="text-xs text-muted">
-                    Sent <span className="tabular">{formatDate(r.submitted_at)}</span>
-                    {r.resolved_at ? <> · closed <span className="tabular">{formatDate(r.resolved_at)}</span></> : <> · reply by <span className="tabular">{formatDate(r.due_by)}</span></>}
+                    <T k="member.profile.sentOn" values={{ date: <span className="tabular">{formatDate(r.submitted_at)}</span> }} />
+                    {r.resolved_at ? <> · <T k="member.profile.closedOn" values={{ date: <span className="tabular">{formatDate(r.resolved_at)}</span> }} /></> : <> · <T k="member.profile.replyBy" values={{ date: <span className="tabular">{formatDate(r.due_by)}</span> }} /></>}
                   </p>
                   {r.resolution_note && <p className="mt-1 text-sm text-muted">{r.resolution_note}</p>}
                 </div>
@@ -472,9 +485,10 @@ function PrivacySection() {
 /* ------------------------------------------------------------------ */
 
 function MoreLinks() {
+  const t = useT();
   const links = [
-    { to: '/member/health', label: 'Health declaration', hint: 'Private and optional', icon: HeartPulse },
-    { to: '/member/notifications', label: 'Message history', hint: 'Reminders and receipts sent to you', icon: BadgeCheck },
+    { to: '/member/health', label: t('member.health.title'), hint: t('member.profile.healthHint'), icon: HeartPulse },
+    { to: '/member/notifications', label: t('member.profile.messageHistory'), hint: t('member.profile.messageHistoryHint'), icon: BadgeCheck },
   ];
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-[28px] border border-white/5 bg-surface">
@@ -495,20 +509,21 @@ function MoreLinks() {
 }
 
 function SignOut() {
+  const t = useT();
   const { signOut } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="outline" size="lg" fullWidth leftIcon={<LogOut aria-hidden className="size-5" />} onClick={() => setOpen(true)}>
-        Sign out
+        {t('shell.signOut')}
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title="Sign out?"
-        description="You’ll need your login ID and password to sign in again."
-        confirmLabel="Sign out"
+        title={t('member.profile.signOutTitle')}
+        description={t('member.profile.signOutHint')}
+        confirmLabel={t('shell.signOut')}
         requireReason={false}
         onConfirm={async () => {
           await signOut();

@@ -9,6 +9,7 @@ import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
 import { userMessageForError } from '@/lib/api/errors';
+import { useT } from '@/lib/i18n';
 import {
   Avatar,
   Button,
@@ -25,7 +26,7 @@ import {
   type SortState,
 } from '@/components/ui';
 import type { MemberFilters, MemberListItem, MemberStatus } from '@/types/domain';
-import { MEMBERSHIP_STATE_OPTIONS, MEMBER_STATUS_OPTIONS, downloadText } from './members/shared';
+import { MEMBERSHIP_STATE_KEY, MEMBERSHIP_STATE_OPTIONS, MEMBER_STATUS_KEY, MEMBER_STATUS_OPTIONS, downloadText } from './members/shared';
 
 const PAGE_SIZE = 25;
 type ServerSort = NonNullable<MemberFilters['sort']>;
@@ -42,9 +43,9 @@ const COLUMN_BY_SORT: Record<ServerSort, SortState> = {
 const FILTER_KEYS = ['status', 'plan', 'membership', 'has_outstanding', 'joined_from', 'joined_to', 'expiry_from', 'expiry_to'] as const;
 
 const BALANCE_OPTIONS = [
-  { value: '1', label: 'With a balance due' },
-  { value: '0', label: 'No balance due' },
-];
+  { value: '1', labelKey: 'adminMembers.list.withBalance' },
+  { value: '0', labelKey: 'adminMembers.list.noBalance' },
+] as const;
 
 /** Reads `?has_outstanding=1|0` (dashboard tiles); `?dues=1` is accepted as an older alias. */
 function parseHasOutstanding(params: URLSearchParams): boolean | undefined {
@@ -65,6 +66,7 @@ function isSort(value: string | null): value is ServerSort {
 }
 
 export default function AdminMembers() {
+  const t = useT();
   const { user } = useAuth();
   const canExport = Boolean(user?.permissions.export_reports);
   const [params, setParams] = useSearchParams();
@@ -141,15 +143,15 @@ export default function AdminMembers() {
       }),
     onSuccess: (file) => {
       downloadText(file.content, file.filename);
-      toast.success('Member register exported', { description: 'The export has been recorded in the audit log.' });
+      toast.success(t('adminMembers.list.exported'), { description: t('adminMembers.list.exportedDescription') });
     },
-    onError: (error) => toast.error('Couldn’t export the member register', { description: userMessageForError(error) }),
+    onError: (error) => toast.error(t('adminMembers.list.exportFailed'), { description: userMessageForError(error) }),
   });
 
   const columns: DataTableColumn<MemberListItem>[] = [
     {
       id: 'name',
-      header: 'Member',
+      header: t('adminMembers.list.columns.member'),
       sortable: true,
       cell: (r) => (
         <div className="flex items-center gap-3">
@@ -163,13 +165,13 @@ export default function AdminMembers() {
         </div>
       ),
     },
-    { id: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (r) => <span className="tabular whitespace-nowrap">{displayPhone(r.phone)}</span> },
-    { id: 'plan', header: 'Plan', hideBelow: 'md', cell: (r) => r.plan_name ?? <span className="text-muted">No plan</span> },
-    { id: 'status', header: 'Status', cell: (r) => <StatusChip status={r.status} kind="member" /> },
-    { id: 'joined', header: 'Joined', sortable: true, hideBelow: 'xl', cell: (r) => <span className="tabular whitespace-nowrap">{formatDate(r.joined_on)}</span> },
+    { id: 'mobile', header: t('adminMembers.list.columns.mobile'), hideBelow: 'lg', cell: (r) => <span className="tabular whitespace-nowrap">{displayPhone(r.phone)}</span> },
+    { id: 'plan', header: t('adminMembers.list.columns.plan'), hideBelow: 'md', cell: (r) => r.plan_name ?? <span className="text-muted">{t('adminMembers.common.noPlan')}</span> },
+    { id: 'status', header: t('adminMembers.list.columns.status'), cell: (r) => <StatusChip status={r.status} kind="member" /> },
+    { id: 'joined', header: t('adminMembers.list.columns.joined'), sortable: true, hideBelow: 'xl', cell: (r) => <span className="tabular whitespace-nowrap">{formatDate(r.joined_on)}</span> },
     {
       id: 'expiry',
-      header: 'Expiry',
+      header: t('adminMembers.list.columns.expiry'),
       sortable: true,
       hideBelow: 'md',
       cell: (r) =>
@@ -186,7 +188,7 @@ export default function AdminMembers() {
     },
     {
       id: 'outstanding',
-      header: 'Outstanding',
+      header: t('adminMembers.list.columns.outstanding'),
       sortable: true,
       numeric: true,
       cell: (r) => <span className={r.outstanding_minor > 0 ? 'font-semibold text-danger-fg' : 'text-muted'}>{formatINR(r.outstanding_minor)}</span>,
@@ -200,54 +202,57 @@ export default function AdminMembers() {
     update({ sort: key && key !== 'newest' ? key : null });
   }
 
-  const planOptions = (plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : `${p.name} (inactive)` }));
+  const statusOptions = MEMBER_STATUS_OPTIONS.map((o) => ({ value: o.value, label: t(MEMBER_STATUS_KEY[o.value]) }));
+  const membershipOptions = MEMBERSHIP_STATE_OPTIONS.map((o) => ({ value: o.value, label: t(MEMBERSHIP_STATE_KEY[o.value]) }));
+  const balanceOptions = BALANCE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }));
+  const planOptions = (plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : t('adminMembers.list.inactivePlan', { name: p.name }) }));
 
   return (
     <div>
       <PageHeader
-        title="Members"
-        description="Search, filter and manage the member register."
+        title={t('adminMembers.list.title')}
+        description={t('adminMembers.list.description')}
         actions={
           <>
             {canExport && (
-              <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={exportCsv.isPending} loadingText="Exporting…" onClick={() => exportCsv.mutate()}>
-                Export CSV
+              <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={exportCsv.isPending} loadingText={t('adminMembers.list.exporting')} onClick={() => exportCsv.mutate()}>
+                {t('adminMembers.list.exportCsv')}
               </Button>
             )}
             <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>
-              <UserPlus aria-hidden className="size-4" /> Register member
+              <UserPlus aria-hidden className="size-4" /> {t('adminMembers.common.registerMember')}
             </Link>
           </>
         }
       />
 
       <FilterBar
-        search={{ value: search, onChange: setSearch, placeholder: 'Name, mobile or member ID', label: 'Search members' }}
+        search={{ value: search, onChange: setSearch, placeholder: t('adminMembers.list.searchPlaceholder'), label: t('adminMembers.list.searchLabel') }}
         activeCount={activeCount}
         onClear={clearAll}
       >
-        <Select aria-label="Member status" value={filters.status === 'all' ? '' : filters.status} onChange={(e) => update({ status: e.target.value || null })} placeholder="All statuses" options={MEMBER_STATUS_OPTIONS} className="sm:w-44" />
-        <Select aria-label="Membership" value={filters.membership_state ?? ''} onChange={(e) => update({ membership: e.target.value || null })} placeholder="Any membership" options={[...MEMBERSHIP_STATE_OPTIONS]} className="sm:w-56" />
-        <Select aria-label="Balance" value={hasOutstanding === undefined ? '' : hasOutstanding ? '1' : '0'} onChange={(e) => update({ has_outstanding: e.target.value || null, dues: null })} placeholder="Any balance" options={BALANCE_OPTIONS} className="sm:w-48" />
-        <Select aria-label="Plan" value={filters.plan_id ?? ''} onChange={(e) => update({ plan: e.target.value || null })} placeholder={plans.isPending ? 'Loading plans…' : 'All plans'} options={planOptions} className="sm:w-48" />
+        <Select aria-label={t('adminMembers.list.statusLabel')} value={filters.status === 'all' ? '' : filters.status} onChange={(e) => update({ status: e.target.value || null })} placeholder={t('adminMembers.list.allStatuses')} options={statusOptions} className="sm:w-44" />
+        <Select aria-label={t('adminMembers.list.membershipLabel')} value={filters.membership_state ?? ''} onChange={(e) => update({ membership: e.target.value || null })} placeholder={t('adminMembers.list.anyMembership')} options={membershipOptions} className="sm:w-56" />
+        <Select aria-label={t('adminMembers.list.balanceLabel')} value={hasOutstanding === undefined ? '' : hasOutstanding ? '1' : '0'} onChange={(e) => update({ has_outstanding: e.target.value || null, dues: null })} placeholder={t('adminMembers.list.anyBalance')} options={balanceOptions} className="sm:w-48" />
+        <Select aria-label={t('adminMembers.list.planLabel')} value={filters.plan_id ?? ''} onChange={(e) => update({ plan: e.target.value || null })} placeholder={plans.isPending ? t('adminMembers.list.loadingPlans') : t('adminMembers.list.allPlans')} options={planOptions} className="sm:w-48" />
         <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:items-end">
-          <legend className="mb-1 text-xs font-medium text-muted">Joined between</legend>
-          <DateInput aria-label="Joined from" value={filters.joined_from ?? ''} onChange={(e) => update({ joined_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
-          <DateInput aria-label="Joined to" value={filters.joined_to ?? ''} min={filters.joined_from} onChange={(e) => update({ joined_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <legend className="mb-1 text-xs font-medium text-muted">{t('adminMembers.list.joinedBetween')}</legend>
+          <DateInput aria-label={t('adminMembers.list.joinedFrom')} value={filters.joined_from ?? ''} onChange={(e) => update({ joined_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <DateInput aria-label={t('adminMembers.list.joinedTo')} value={filters.joined_to ?? ''} min={filters.joined_from} onChange={(e) => update({ joined_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
         </fieldset>
         <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:items-end">
-          <legend className="mb-1 text-xs font-medium text-muted">Expiring between</legend>
-          <DateInput aria-label="Expiry from" value={filters.expiry_from ?? ''} onChange={(e) => update({ expiry_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
-          <DateInput aria-label="Expiry to" value={filters.expiry_to ?? ''} min={filters.expiry_from} onChange={(e) => update({ expiry_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <legend className="mb-1 text-xs font-medium text-muted">{t('adminMembers.list.expiringBetween')}</legend>
+          <DateInput aria-label={t('adminMembers.list.expiryFrom')} value={filters.expiry_from ?? ''} onChange={(e) => update({ expiry_from: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
+          <DateInput aria-label={t('adminMembers.list.expiryTo')} value={filters.expiry_to ?? ''} min={filters.expiry_from} onChange={(e) => update({ expiry_to: e.target.value || null })} className="sm:w-40" containerClassName="min-w-0" />
         </fieldset>
       </FilterBar>
 
       <p className="sr-only" aria-live="polite">
-        {members.data ? `${members.data.total} members found` : ''}
+        {members.data ? t('adminMembers.list.found', { count: members.data.total }) : ''}
       </p>
 
       <DataTable
-        caption="Member register"
+        caption={t('adminMembers.list.caption')}
         columns={columns}
         rows={members.data?.rows}
         getRowId={(r) => r.id}
@@ -258,13 +263,13 @@ export default function AdminMembers() {
         onSortChange={onSortChange}
         pagination={{ page, pageSize: PAGE_SIZE, total: members.data?.total ?? 0, onPageChange: (p) => update({ page: p > 1 ? String(p) : null }, false) }}
         rowHref={(r) => `/admin/members/${r.id}`}
-        emptyTitle={activeCount > 0 ? 'No members match these filters' : 'No members registered yet'}
-        emptyDescription={activeCount > 0 ? 'Try a different search or clear the filters.' : 'Register the first member to start the register.'}
+        emptyTitle={activeCount > 0 ? t('adminMembers.list.emptyFilteredTitle') : t('adminMembers.list.emptyTitle')}
+        emptyDescription={activeCount > 0 ? t('adminMembers.list.emptyFilteredDescription') : t('adminMembers.list.emptyDescription')}
         emptyAction={
           activeCount > 0 ? (
-            <Button variant="secondary" onClick={clearAll}>Clear filters</Button>
+            <Button variant="secondary" onClick={clearAll}>{t('common.clearFilters')}</Button>
           ) : (
-            <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>Register member</Link>
+            <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>{t('adminMembers.common.registerMember')}</Link>
           )
         }
         renderMobileRow={(r) => (
@@ -272,7 +277,7 @@ export default function AdminMembers() {
             to={`/admin/members/${r.id}`}
             leading={<Avatar name={r.full_name} size="sm" />}
             title={r.full_name}
-            subtitle={<span className="tabular"><span className="whitespace-nowrap">{r.member_code}</span> · {r.plan_name ?? 'No plan'}{r.membership_end_date ? ` · ends ${formatDate(r.membership_end_date)}` : ''}</span>}
+            subtitle={<span className="tabular"><span className="whitespace-nowrap">{r.member_code}</span> · {r.plan_name ?? t('adminMembers.common.noPlan')}{r.membership_end_date ? ` · ${t('adminMembers.common.endsOn', { date: formatDate(r.membership_end_date) })}` : ''}</span>}
             trailing={
               <span className="flex flex-col items-end gap-1">
                 <StatusChip status={r.status} kind="member" />

@@ -5,6 +5,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { normaliseCouponCode } from '@/lib/coupons';
 import { formatINR } from '@/lib/money';
+import { T, useT } from '@/lib/i18n';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { Button, Input } from '@/components/ui';
 import type { CouponPurchaseKind, CouponQuote } from '@/types/coupons';
@@ -31,7 +32,8 @@ export interface CouponFieldProps {
 }
 
 /** Debounced coupon input that shows the server quote (discount and new total) or why it does not apply. */
-export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, defaultCode = '', disabled, label = 'Coupon code', className }: CouponFieldProps) {
+export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, defaultCode = '', disabled, label, className }: CouponFieldProps) {
+  const t = useT();
   const [code, setCode] = useState(defaultCode);
   const normalised = normaliseCouponCode(code);
   const debounced = useDebouncedValue(normalised, 400);
@@ -64,16 +66,16 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
   if (!normalised) {
     status = null;
   } else if (!planId) {
-    status = <span className="text-muted">Choose a plan to check this coupon.</span>;
+    status = <span className="text-muted">{t('shared.coupon.choosePlan')}</span>;
   } else if (normalised.length < 3) {
-    status = <span className="text-muted">Coupon codes have at least 3 characters.</span>;
+    status = <span className="text-muted">{t('shared.coupon.minLength')}</span>;
   } else if (!settled || quote.isFetching) {
-    status = <span className="text-muted">Checking coupon…</span>;
+    status = <span className="text-muted">{t('shared.coupon.checking')}</span>;
   } else if (quote.isError) {
     status = (
       <span className="text-danger-fg">
         {userMessageForError(quote.error)}{' '}
-        <Button variant="link" size="sm" onClick={() => quote.refetch()}>Retry</Button>
+        <Button variant="link" size="sm" onClick={() => quote.refetch()}>{t('shared.coupon.retry')}</Button>
       </span>
     );
   } else if (quote.data?.valid) {
@@ -81,10 +83,10 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
       <span className="flex items-start gap-1.5 text-positive-fg">
         <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
         <span>
-          <span className="font-medium">{quote.data.code}</span> applied: <span className="tabular">−{formatINR(quote.data.discount_minor)}</span>.
-          {' '}New amount <span className="tabular font-semibold">{formatINR(quote.data.total_minor ?? quote.data.amount_minor)}</span>
-          {quote.data.tax_minor ? ' incl. tax' : ''}
-          <span className="text-muted"> (was {formatINR(quote.data.base_minor)})</span>
+          <T k="shared.coupon.applied" values={{ code: <span className="font-medium">{quote.data.code}</span>, discount: <span className="tabular">−{formatINR(quote.data.discount_minor)}</span> }} />
+          {' '}<T k="shared.coupon.newAmount" values={{ amount: <span className="tabular font-semibold">{formatINR(quote.data.total_minor ?? quote.data.amount_minor)}</span> }} />
+          {quote.data.tax_minor ? t('shared.coupon.inclTax') : ''}
+          <span className="text-muted">{t('shared.coupon.was', { amount: formatINR(quote.data.base_minor) })}</span>
         </span>
       </span>
     );
@@ -92,7 +94,7 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
     status = (
       <span className="flex items-start gap-1.5 text-danger-fg">
         <XCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
-        <span>{quote.data.reason ?? 'This coupon cannot be applied.'}</span>
+        <span>{quote.data.reason ?? t('shared.coupon.cannotApply')}</span>
       </span>
     );
   }
@@ -101,11 +103,11 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
     <div className={className}>
       <div className="flex items-end gap-2">
         <Input
-          label={label}
+          label={label ?? t('shared.coupon.label')}
           optional
           value={code}
           onChange={(event) => setCode(event.target.value.toUpperCase())}
-          placeholder="e.g. WELCOME10"
+          placeholder={t('shared.coupon.placeholder')}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
@@ -116,8 +118,8 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
           containerClassName="flex-1"
         />
         {code && (
-          <Button variant="ghost" onClick={() => setCode('')} disabled={disabled} aria-label="Remove coupon">
-            Clear
+          <Button variant="ghost" onClick={() => setCode('')} disabled={disabled} aria-label={t('shared.coupon.remove')}>
+            {t('shared.coupon.clear')}
           </Button>
         )}
       </div>

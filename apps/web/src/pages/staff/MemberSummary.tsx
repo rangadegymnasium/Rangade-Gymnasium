@@ -30,22 +30,27 @@ import {
   notify,
 } from '@/components/ui';
 import type { MemberNote, MemberNoteCategory, StaffMemberSummary } from '@/types/domain';
+import { translate, useT, type TKey } from '@/lib/i18n';
 import { staffKeys } from './shared';
 import { FollowUpDialog } from './FollowUpDialog';
+import { MemberGoalsPanel } from '@/components/goals/MemberGoalsPanel';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
 
-const NOTE_CATEGORY_LABEL: Record<MemberNoteCategory, string> = {
-  general: 'General',
-  front_desk: 'Front desk',
-  follow_up: 'Follow-up',
-  locker: 'Locker',
-  other: 'Other',
-};
+const NOTE_CATEGORY_KEY = {
+  general: 'staff.notes.categories.general',
+  front_desk: 'staff.notes.categories.frontDesk',
+  follow_up: 'staff.notes.categories.followUp',
+  locker: 'staff.notes.categories.locker',
+  other: 'staff.notes.categories.misc',
+} as const satisfies Record<MemberNoteCategory, TKey>;
+const NOTE_CATEGORIES = Object.keys(NOTE_CATEGORY_KEY) as MemberNoteCategory[];
+const noteCategoryLabel = (category: MemberNoteCategory) => translate(NOTE_CATEGORY_KEY[category]);
 
 /** Statuses that allow normal gym entry. Anything else follows the manual exception policy (SOP 9.2). */
 const ACCESS_OK = new Set(['active', 'expiring_soon']);
 
 export default function StaffMemberSummary() {
+  const t = useT();
   const { id = '' } = useParams();
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const query = useQuery({
@@ -55,13 +60,13 @@ export default function StaffMemberSummary() {
     retry: (count, error) => !(isApiError(error) && ['FORBIDDEN', 'NOT_FOUND'].includes(error.code)) && count < 2,
   });
 
-  const header = <PageHeader title="Member summary" backTo="/staff/members" backLabel="Members" />;
+  const header = <PageHeader title={t('staff.summary.title')} backTo="/staff/members" backLabel={t('staff.summary.back')} />;
 
   if (query.isPending) {
     return (
       <div>
         {header}
-        <LoadingState variant="detail" label="Loading member" />
+        <LoadingState variant="detail" label={t('staff.summary.loading')} />
       </div>
     );
   }
@@ -71,9 +76,9 @@ export default function StaffMemberSummary() {
       <div>
         {header}
         {code === 'FORBIDDEN' ? (
-          <PermissionDenied description="This member isn’t available to your account. Ask the gym owner if you need access." backTo="/staff/members" backLabel="Back to search" />
+          <PermissionDenied description={t('staff.summary.denied')} backTo="/staff/members" backLabel={t('staff.summary.backToSearch')} />
         ) : code === 'NOT_FOUND' ? (
-          <EmptyState icon={<UserX />} title="Member not found" description="The record may have been merged or removed. Search again." />
+          <EmptyState icon={<UserX />} title={t('staff.summary.notFoundTitle')} description={t('staff.summary.notFoundBody')} />
         ) : (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} retrying={query.isRefetching} />
         )}
@@ -91,36 +96,40 @@ export default function StaffMemberSummary() {
       <AccessCard member={m} />
 
       <Button size="lg" fullWidth onClick={() => setFollowUpOpen(true)} leftIcon={<CalendarPlus aria-hidden className="size-5" />}>
-        Start a follow-up
+        {t('staff.summary.startFollowUp')}
       </Button>
 
       <Card className="rounded-3xl">
-        <SectionHeader title="Contact" as="h2" />
+        <SectionHeader title={t('staff.summary.contact')} as="h2" />
         <DescriptionList
           columns={1}
           items={[
             {
-              label: 'Mobile',
+              label: t('staff.summary.mobile'),
               value: (
                 <a href={`tel:${m.phone}`} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg font-semibold text-info-fg tabular">
                   <Phone aria-hidden className="size-4" /> {m.phone}
                 </a>
               ),
             },
-            { label: 'Emergency contact', value: <span className="tabular">{`${m.emergency_contact_name} · ${m.emergency_contact_phone}`}</span> },
-            { label: 'Member since', value: <span className="tabular">{formatDate(m.joined_on)}</span> },
-            { label: 'Open follow-ups', value: <span className="tabular">{m.open_tasks}</span> },
+            { label: t('staff.summary.emergency'), value: <span className="tabular">{`${m.emergency_contact_name} · ${m.emergency_contact_phone}`}</span> },
+            { label: t('staff.summary.memberSince'), value: <span className="tabular">{formatDate(m.joined_on)}</span> },
+            { label: t('staff.summary.openFollowUps'), value: <span className="tabular">{m.open_tasks}</span> },
           ]}
         />
       </Card>
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0 space-y-6">
       <NotesSection member={m} />
+      <section aria-labelledby="goals-title" className="space-y-3">
+        <SectionHeader title={<span id="goals-title">{t('staff.summary.goals')}</span>} description={t('staff.summary.goalsBody')} />
+        <MemberGoalsPanel memberId={m.id} />
+      </section>
       </div>
       </div>
 
-      <p className="text-xs text-muted">Payments, balances and health details are not shown to staff. Ask the gym owner if a member has a question about fees or health.</p>
+      <p className="text-xs text-muted">{t('staff.summary.hiddenNote')}</p>
 
       <FollowUpDialog
         open={followUpOpen}
@@ -134,12 +143,13 @@ export default function StaffMemberSummary() {
 }
 
 function AccessCard({ member: m }: { member: StaffMemberSummary }) {
+  const t = useT();
   const ms = m.current_membership;
   const status = ms?.status ?? null;
   const days = ms ? daysUntil(ms.end_date) : null;
   const ok = status !== null && ACCESS_OK.has(status);
   return (
-    <section aria-label="Membership validity" className="rounded-3xl border border-line bg-surface p-5">
+    <section aria-label={t('staff.summary.validity')} className="rounded-3xl border border-line bg-surface p-5">
       <div className="flex items-center gap-3">
         <Avatar name={m.full_name} src={m.photo_url} size="lg" />
         <div className="min-w-0 flex-1">
@@ -155,14 +165,14 @@ function AccessCard({ member: m }: { member: StaffMemberSummary }) {
           size={104}
           thickness={10}
           tone={daysRemainingTone(days)}
-          label="Days remaining in membership"
-          valueText={days === null ? 'No membership' : `${days} days remaining`}
+          label={t('staff.summary.daysRemainingLabel')}
+          valueText={days === null ? t('staff.summary.noMembership') : t('staff.summary.daysRemaining', { count: days })}
         >
           <span className="font-display text-2xl font-bold leading-none tabular">{days === null ? '—' : Math.max(days, 0)}</span>
-          <span className="text-[11px] text-muted">days left</span>
+          <span className="text-[11px] text-muted">{t('staff.summary.daysLeft')}</span>
         </ProgressRing>
         <div className="min-w-0 flex-1 space-y-2">
-          <StatusChip status={status ?? 'none'} kind="membership" label={status ? undefined : 'No membership'} tone={status ? undefined : 'danger'} size="md" />
+          <StatusChip status={status ?? 'none'} kind="membership" label={status ? undefined : t('staff.summary.noMembership')} tone={status ? undefined : 'danger'} size="md" />
           {ms ? (
             <>
               <p className="text-sm font-semibold">{ms.plan_name}</p>
@@ -171,12 +181,12 @@ function AccessCard({ member: m }: { member: StaffMemberSummary }) {
               </p>
               {ms.freeze_start && ms.freeze_end && (
                 <Chip tone="info">
-                  Frozen {formatDate(ms.freeze_start, 'dd MMM')} – {formatDate(ms.freeze_end, 'dd MMM')}
+                  {t('staff.summary.frozen', { from: formatDate(ms.freeze_start, 'dd MMM'), to: formatDate(ms.freeze_end, 'dd MMM') })}
                 </Chip>
               )}
             </>
           ) : (
-            <p className="text-sm text-muted">No current membership on record.</p>
+            <p className="text-sm text-muted">{t('staff.summary.noCurrent')}</p>
           )}
         </div>
       </div>
@@ -187,9 +197,9 @@ function AccessCard({ member: m }: { member: StaffMemberSummary }) {
       >
         {ok ? <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0" /> : <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0" />}
         <p>
-          <span className="font-semibold">{ok ? 'Membership valid for entry.' : 'Membership not valid for entry.'}</span>{' '}
+          <span className="font-semibold">{ok ? t('staff.summary.validTitle') : t('staff.summary.invalidTitle')}</span>{' '}
           <span className="text-fg/80">
-            {ok ? 'Normal access applies.' : 'Follow the gym’s manual exception policy and inform the gym owner.'}
+            {ok ? t('staff.summary.validBody') : t('staff.summary.invalidBody')}
           </span>
         </p>
       </div>
@@ -199,11 +209,16 @@ function AccessCard({ member: m }: { member: StaffMemberSummary }) {
 
 const noteSchema = z.object({
   category: z.enum(['general', 'front_desk', 'follow_up', 'locker', 'other']),
-  body: z.string().trim().min(2, 'Write at least 2 characters.').max(1000, 'Keep the note under 1000 characters.'),
+  body: z
+    .string()
+    .trim()
+    .min(2, { error: () => translate('staff.notes.tooShort') })
+    .max(1000, { error: () => translate('staff.notes.tooLong') }),
 });
 type NoteValues = z.infer<typeof noteSchema>;
 
 function NotesSection({ member }: { member: StaffMemberSummary }) {
+  const t = useT();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [archiving, setArchiving] = useState<MemberNote | null>(null);
@@ -218,43 +233,43 @@ function NotesSection({ member }: { member: StaffMemberSummary }) {
   const add = useMutation({
     mutationFn: (v: NoteValues) => api.members.addNote(member.id, v.body.trim(), v.category),
     onSuccess: () => {
-      notify.success('Note added');
+      notify.success(t('staff.notes.added'));
       reset({ category: 'front_desk', body: '' });
       void qc.invalidateQueries({ queryKey: staffKeys.member(member.id) });
     },
-    onError: (e) => notify.error('Note not saved', userMessageForError(e)),
+    onError: (e) => notify.error(t('staff.notes.notSaved'), userMessageForError(e)),
   });
 
   const archive = useMutation({
     mutationFn: ({ noteId, reason }: { noteId: string; reason: string }) => api.members.archiveNote(noteId, reason || undefined),
     onSuccess: () => {
-      notify.success('Note archived');
+      notify.success(t('staff.notes.archived'));
       void qc.invalidateQueries({ queryKey: staffKeys.member(member.id) });
     },
-    onError: (e) => notify.error('Note not archived', userMessageForError(e)),
+    onError: (e) => notify.error(t('staff.notes.notArchived'), userMessageForError(e)),
   });
 
   return (
     <section aria-labelledby="notes-title" className="space-y-3">
-      <SectionHeader title={<span id="notes-title">Operational notes</span>} description="Front-desk notes only." />
+      <SectionHeader title={<span id="notes-title">{t('staff.notes.title')}</span>} description={t('staff.notes.description')} />
 
       {member.notes.length === 0 ? (
-        <EmptyState compact icon={<StickyNote />} title="No notes yet" description="Add a short note other staff should know, like a locker number." />
+        <EmptyState compact icon={<StickyNote />} title={t('staff.notes.emptyTitle')} description={t('staff.notes.emptyBody')} />
       ) : (
         <Card padding="none" className="overflow-hidden rounded-3xl">
           <ul className="divide-y divide-line">
             {member.notes.map((n) => (
               <li key={n.id} className="px-4 py-3">
                 <div className="flex items-center justify-between gap-2">
-                  <Chip tone="info">{NOTE_CATEGORY_LABEL[n.category] ?? n.category}</Chip>
+                  <Chip tone="info">{NOTE_CATEGORIES.includes(n.category) ? noteCategoryLabel(n.category) : n.category}</Chip>
                   <span className="text-xs text-muted">{timeAgo(n.created_at)}</span>
                 </div>
                 <p className="mt-2 whitespace-pre-line break-words text-sm">{n.body}</p>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted">{n.created_by_name ?? 'Staff'}</span>
+                  <span className="text-xs text-muted">{n.created_by_name ?? t('staff.notes.staff')}</span>
                   {n.created_by === user?.id && (
                     <Button size="sm" variant="ghost" onClick={() => setArchiving(n)} leftIcon={<Archive aria-hidden className="size-4" />}>
-                      Archive
+                      {t('staff.notes.archive')}
                     </Button>
                   )}
                 </div>
@@ -267,24 +282,24 @@ function NotesSection({ member }: { member: StaffMemberSummary }) {
       <Card className="rounded-3xl">
         <form noValidate className="space-y-3" onSubmit={handleSubmit((v) => once(() => add.mutateAsync(v)))}>
           <h3 className="flex items-center gap-2 font-display text-base font-semibold">
-            <NotebookPen aria-hidden className="size-4" /> Add a note
+            <NotebookPen aria-hidden className="size-4" /> {t('staff.notes.add')}
           </h3>
           <Select
-            label="Type"
-            options={(Object.keys(NOTE_CATEGORY_LABEL) as MemberNoteCategory[]).map((k) => ({ value: k, label: NOTE_CATEGORY_LABEL[k] }))}
+            label={t('staff.notes.type')}
+            options={NOTE_CATEGORIES.map((k) => ({ value: k, label: noteCategoryLabel(k) }))}
             {...register('category')}
           />
           <Textarea
-            label="Note"
+            label={t('staff.notes.note')}
             required
             rows={3}
             maxLength={1000}
             {...register('body')}
             error={errors.body?.message}
-            hint="Operational information only. Never write health conditions or payment details here."
+            hint={t('staff.notes.hint')}
           />
-          <Button type="submit" fullWidth variant="secondary" loading={add.isPending} loadingText="Saving…">
-            Save note
+          <Button type="submit" fullWidth variant="secondary" loading={add.isPending} loadingText={t('common.saving')}>
+            {t('staff.notes.save')}
           </Button>
         </form>
       </Card>
@@ -292,9 +307,9 @@ function NotesSection({ member }: { member: StaffMemberSummary }) {
       <ConfirmDialog
         open={archiving !== null}
         onOpenChange={(o) => !o && setArchiving(null)}
-        title="Archive this note?"
-        description="It will be hidden from the member summary. The gym owner can still see it in the history."
-        confirmLabel="Archive note"
+        title={t('staff.notes.archiveTitle')}
+        description={t('staff.notes.archiveBody')}
+        confirmLabel={t('staff.notes.archiveConfirm')}
         requireReason={false}
         onConfirm={async () => {
           if (!archiving) return;

@@ -107,6 +107,7 @@ export const WHATSAPP_CATEGORY_LABEL: Record<NotificationCategory, string> = {
   invoice_ready: 'Invoice ready',
   renewal_confirmed: 'Renewal confirmed',
   renewal_request: 'Renewal request',
+  goal_reminder: 'Goal reminder',
 };
 
 function isNativeShell(): boolean {

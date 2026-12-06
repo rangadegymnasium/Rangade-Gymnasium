@@ -5,6 +5,7 @@ import { Ban, History, RotateCcw } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/dates';
+import { T, useT } from '@/lib/i18n';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import {
@@ -27,13 +28,13 @@ import {
 } from '@/components/ui';
 import type { NotificationCategory, NotificationChannel, NotificationFilters, NotificationStatus } from '@/types/domain';
 import {
-  FAILURE_KIND_LABEL,
   OUTBOX_STATUSES,
   TEMPLATE_KEYS,
   canCancel,
   canRetry,
   categoryLabel,
   failureKind,
+  failureKindLabel,
   outboxStatusLabel,
   retryBlockedReason,
   type OutboxRow,
@@ -42,18 +43,13 @@ import {
 const PAGE_SIZE = 25;
 const FILTER_KEYS = ['q', 'channel', 'status', 'failure', 'category', 'member_id', 'from', 'to'] as const;
 type FailureFilter = NonNullable<NotificationFilters['failure_kind']>;
-const FAILURE_OPTIONS: Array<{ value: FailureFilter; label: string }> = [
-  { value: 'all', label: 'Any failure type' },
-  { value: 'transient', label: 'Temporary failure' },
-  { value: 'permanent', label: 'Permanent failure' },
-  { value: 'ambiguous', label: 'Outcome unclear' },
-  { value: 'suppressed', label: 'Skipped' },
-];
+const FAILURE_OPTIONS: FailureFilter[] = ['all', 'transient', 'permanent', 'ambiguous', 'suppressed'];
 
 export const outboxQueryKey = ['outbox'] as const;
 
 export function OutboxPanel() {
   const qc = useQueryClient();
+  const t = useT();
   const online = useOnlineStatus();
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
@@ -115,17 +111,17 @@ export function OutboxPanel() {
     mutationFn: (id: string) => api.notifications.retry(id),
     meta: { silentError: true },
     onSuccess: () => {
-      toast.success('Message queued for another attempt', { description: 'It will be sent on the next dispatch run.' });
+      toast.success(t('adminComms.outbox.retried'), { description: t('adminComms.outbox.retriedDescription') });
       void refresh();
     },
-    onError: (error) => toast.error('Couldn’t retry this message', { description: userMessageForError(error) }),
+    onError: (error) => toast.error(t('adminComms.outbox.retryFailed'), { description: userMessageForError(error) }),
   });
 
   const cancel = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.notifications.cancel(id, reason),
     meta: { silentError: true },
     onSuccess: () => {
-      toast.success('Message cancelled');
+      toast.success(t('adminComms.outbox.cancelled'));
       void refresh();
     },
   });
@@ -136,7 +132,7 @@ export function OutboxPanel() {
   const columns: DataTableColumn<OutboxRow>[] = [
     {
       id: 'member',
-      header: 'Member',
+      header: t('adminComms.shared.member'),
       cell: (r) => (
         <div className="min-w-0">
           <div className="font-medium text-fg">{r.member_name ?? '—'}</div>
@@ -144,34 +140,34 @@ export function OutboxPanel() {
         </div>
       ),
     },
-    { id: 'category', header: 'Message', cell: (r) => <span>{categoryLabel(r.category)}</span> },
-    { id: 'channel', header: 'Channel', hideBelow: 'md', cell: (r) => <Chip tone="info">{r.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}</Chip> },
-    { id: 'scheduled', header: 'Scheduled', hideBelow: 'lg', cell: (r) => <span className="tabular">{formatDateTime(r.scheduled_at)}</span> },
+    { id: 'category', header: t('adminComms.shared.message'), cell: (r) => <span>{categoryLabel(r.category)}</span> },
+    { id: 'channel', header: t('adminComms.shared.channel'), hideBelow: 'md', cell: (r) => <Chip tone="info">{r.channel === 'whatsapp' ? t('adminComms.shared.whatsapp') : t('adminComms.shared.email')}</Chip> },
+    { id: 'scheduled', header: t('adminComms.shared.scheduled'), hideBelow: 'lg', cell: (r) => <span className="tabular">{formatDateTime(r.scheduled_at)}</span> },
     {
       id: 'status',
-      header: 'Status',
+      header: t('adminComms.shared.status'),
       cell: (r) => (
         <div>
           <StatusChip status={r.status} kind="reminder" label={outboxStatusLabel(r.status)} />
-          {r.status === 'failed' && <div className="mt-1 text-xs text-muted">{FAILURE_KIND_LABEL[failureKind(r)]}{r.last_error_code ? <span className="tabular"> · {r.last_error_code}</span> : null}</div>}
+          {r.status === 'failed' && <div className="mt-1 text-xs text-muted">{failureKindLabel(failureKind(r))}{r.last_error_code ? <span className="tabular"> · {r.last_error_code}</span> : null}</div>}
         </div>
       ),
     },
-    { id: 'attempts', header: 'Attempts', numeric: true, hideBelow: 'md', cell: (r) => <span className="tabular">{r.attempts}/{r.max_attempts}</span> },
+    { id: 'attempts', header: t('adminComms.outbox.attempts'), numeric: true, hideBelow: 'md', cell: (r) => <span className="tabular">{r.attempts}/{r.max_attempts}</span> },
     {
       id: 'actions',
-      header: <span className="sr-only">Actions</span>,
+      header: <span className="sr-only">{t('common.actions')}</span>,
       align: 'right',
       cell: (r) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(r)} leftIcon={<History aria-hidden className="size-4" />}>Details</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(r)} leftIcon={<History aria-hidden className="size-4" />}>{t('adminComms.shared.details')}</Button>
           {canRetry(r) && (
             <Button size="sm" variant="secondary" disabled={!online || (retry.isPending && retry.variables === r.id)} loading={retry.isPending && retry.variables === r.id} onClick={() => retry.mutate(r.id)} leftIcon={<RotateCcw aria-hidden className="size-4" />}>
-              Retry
+              {t('adminComms.shared.retry')}
             </Button>
           )}
           {canCancel(r) && (
-            <Button size="sm" variant="ghost" disabled={!online} onClick={() => setCancelling(r)} leftIcon={<Ban aria-hidden className="size-4" />}>Cancel</Button>
+            <Button size="sm" variant="ghost" disabled={!online} onClick={() => setCancelling(r)} leftIcon={<Ban aria-hidden className="size-4" />}>{t('common.cancel')}</Button>
           )}
         </div>
       ),
@@ -181,38 +177,38 @@ export function OutboxPanel() {
   return (
     <div>
       <FilterBar
-        search={{ value: search, onChange: (v) => setParam('q', v), placeholder: 'Member name, mobile or ID', label: 'Search messages by member' }}
+        search={{ value: search, onChange: (v) => setParam('q', v), placeholder: t('adminComms.outbox.searchPlaceholder'), label: t('adminComms.outbox.searchLabel') }}
         activeCount={activeCount}
         onClear={clearFilters}
       >
-        <Select aria-label="Channel" className="sm:w-36" value={channel} onChange={(e) => setParam('channel', e.target.value)}
-          options={[{ value: 'all', label: 'All channels' }, { value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }]} />
-        <Select aria-label="Status" className="sm:w-40" value={status} onChange={(e) => setParam('status', e.target.value)}
-          options={[{ value: 'all', label: 'All statuses' }, ...OUTBOX_STATUSES]} />
-        <Select aria-label="Failure type" className="sm:w-44" value={failure} onChange={(e) => setParam('failure', e.target.value)}
-          options={FAILURE_OPTIONS} />
-        <Select aria-label="Message category" className="sm:w-56" value={category} onChange={(e) => setParam('category', e.target.value)}
-          options={[{ value: 'all', label: 'All categories' }, ...TEMPLATE_KEYS.map((k) => ({ value: k.category, label: k.label }))]} />
-        <DateInput aria-label="Scheduled from" className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
-        <DateInput aria-label="Scheduled to" className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
+        <Select aria-label={t('adminComms.shared.channel')} className="sm:w-36" value={channel} onChange={(e) => setParam('channel', e.target.value)}
+          options={[{ value: 'all', label: t('adminComms.outbox.allChannels') }, { value: 'whatsapp', label: t('adminComms.shared.whatsapp') }, { value: 'email', label: t('adminComms.shared.email') }]} />
+        <Select aria-label={t('adminComms.shared.status')} className="sm:w-40" value={status} onChange={(e) => setParam('status', e.target.value)}
+          options={[{ value: 'all', label: t('adminComms.outbox.allStatuses') }, ...OUTBOX_STATUSES.map((value) => ({ value, label: outboxStatusLabel(value) }))]} />
+        <Select aria-label={t('adminComms.outbox.failureType')} className="sm:w-44" value={failure} onChange={(e) => setParam('failure', e.target.value)}
+          options={FAILURE_OPTIONS.map((value) => ({ value, label: value === 'all' ? t('adminComms.failure.any') : failureKindLabel(value) }))} />
+        <Select aria-label={t('adminComms.outbox.category')} className="sm:w-56" value={category} onChange={(e) => setParam('category', e.target.value)}
+          options={[{ value: 'all', label: t('adminComms.outbox.allCategories') }, ...TEMPLATE_KEYS.map((k) => ({ value: k.category, label: categoryLabel(k.category) }))]} />
+        <DateInput aria-label={t('adminComms.outbox.from')} className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
+        <DateInput aria-label={t('adminComms.outbox.to')} className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
       </FilterBar>
 
       {memberId && (
-        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('member_id', '')}>Show all members</Button>}>
-          Showing messages for {memberLabel ? <>{memberLabel.member_name} <span className="tabular">({memberLabel.member_code})</span></> : 'one member'} only.
+        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('member_id', '')}>{t('adminComms.outbox.showAllMembers')}</Button>}>
+          <T k="adminComms.outbox.showingFor" values={{ member: memberLabel ? <>{memberLabel.member_name} <span className="tabular">({memberLabel.member_code})</span></> : t('adminComms.outbox.oneMember') }} />
         </Notice>
       )}
 
       <DataTable
-        caption="Message outbox"
+        caption={t('adminComms.outbox.caption')}
         columns={columns}
         rows={rows}
         getRowId={(r) => r.id}
         loading={q.isPending}
         error={q.isError ? q.error : undefined}
         onRetry={() => void q.refetch()}
-        emptyTitle={activeCount ? 'No messages match these filters' : 'No messages yet'}
-        emptyDescription={activeCount ? 'Try clearing the filters.' : 'Run the scheduler to queue reminders that are due today.'}
+        emptyTitle={activeCount ? t('adminComms.outbox.emptyFiltered') : t('adminComms.outbox.empty')}
+        emptyDescription={activeCount ? t('adminComms.outbox.emptyFilteredHint') : t('adminComms.outbox.emptyHint')}
         pagination={{ page, pageSize: PAGE_SIZE, total: q.data?.total ?? 0, onPageChange: (p) => setParam('page', String(p)) }}
         onRowClick={(r) => setSelected(r)}
         dense
@@ -224,27 +220,27 @@ export function OutboxPanel() {
         open={Boolean(cancelling)}
         onOpenChange={(open) => { if (!open) setCancelling(null); }}
         destructive
-        title="Cancel this message?"
-        description="The message will not be sent. The cancellation and your reason are kept in the audit log."
-        confirmLabel="Cancel message"
-        cancelLabel="Keep message"
-        reasonLabel="Reason for cancelling"
+        title={t('adminComms.outbox.cancelTitle')}
+        description={t('adminComms.outbox.cancelDescription')}
+        confirmLabel={t('adminComms.outbox.cancelConfirm')}
+        cancelLabel={t('adminComms.outbox.keep')}
+        reasonLabel={t('adminComms.outbox.cancelReason')}
         loading={cancel.isPending}
         onConfirm={async (reason) => {
           if (!cancelling) return;
           try {
             await cancel.mutateAsync({ id: cancelling.id, reason });
           } catch (error) {
-            toast.error('Couldn’t cancel this message', { description: userMessageForError(error) });
+            toast.error(t('adminComms.outbox.cancelFailed'), { description: userMessageForError(error) });
             throw error;
           }
         }}
       >
         {cancelling && (
           <DescriptionList columns={1} items={[
-            { label: 'Member', value: `${cancelling.member_name ?? '—'} (${cancelling.member_code ?? ''})` },
-            { label: 'Message', value: categoryLabel(cancelling.category) },
-            { label: 'Scheduled', value: <span className="tabular">{formatDateTime(cancelling.scheduled_at)}</span> },
+            { label: t('adminComms.shared.member'), value: `${cancelling.member_name ?? '—'} (${cancelling.member_code ?? ''})` },
+            { label: t('adminComms.shared.message'), value: categoryLabel(cancelling.category) },
+            { label: t('adminComms.shared.scheduled'), value: <span className="tabular">{formatDateTime(cancelling.scheduled_at)}</span> },
           ]} />
         )}
       </ConfirmDialog>
@@ -259,48 +255,49 @@ function AttemptsSheet({ item, onClose }: { item: OutboxRow | null; onClose: () 
     enabled: Boolean(item),
   });
   const blocked = item ? retryBlockedReason(item) : null;
+  const t = useT();
   return (
-    <Sheet open={Boolean(item)} onOpenChange={(open) => { if (!open) onClose(); }} title="Message details" description={item ? `${item.member_name ?? ''} · ${categoryLabel(item.category)}` : undefined}>
+    <Sheet open={Boolean(item)} onOpenChange={(open) => { if (!open) onClose(); }} title={t('adminComms.outbox.detailsTitle')} description={item ? `${item.member_name ?? ''} · ${categoryLabel(item.category)}` : undefined}>
       {item && (
         <div className="space-y-5 px-5 pb-6">
           <DescriptionList columns={2} items={[
-            { label: 'Status', value: <StatusChip status={item.status} kind="reminder" label={outboxStatusLabel(item.status)} /> },
-            { label: 'Channel', value: item.channel === 'whatsapp' ? 'WhatsApp' : 'Email' },
-            { label: 'Scheduled', value: <span className="tabular">{formatDateTime(item.scheduled_at)}</span> },
-            { label: 'Sent', value: <span className="tabular">{formatDateTime(item.sent_at)}</span> },
-            { label: 'Delivered', value: <span className="tabular">{formatDateTime(item.delivered_at)}</span> },
-            { label: 'Attempts', value: <span className="tabular">{item.attempts} of {item.max_attempts}</span> },
-            ...(item.status === 'failed' ? [{ label: 'Failure type', value: FAILURE_KIND_LABEL[failureKind(item)] }] : []),
-            ...(item.next_attempt_at ? [{ label: 'Next attempt', value: <span className="tabular">{formatDateTime(item.next_attempt_at)}</span> }] : []),
-            { label: 'Template', value: item.template_key },
-            { label: 'Billing cycle', value: <span className="tabular">{item.cycle_key}</span> },
+            { label: t('adminComms.shared.status'), value: <StatusChip status={item.status} kind="reminder" label={outboxStatusLabel(item.status)} /> },
+            { label: t('adminComms.shared.channel'), value: item.channel === 'whatsapp' ? t('adminComms.shared.whatsapp') : t('adminComms.shared.email') },
+            { label: t('adminComms.shared.scheduled'), value: <span className="tabular">{formatDateTime(item.scheduled_at)}</span> },
+            { label: t('adminComms.outbox.sent'), value: <span className="tabular">{formatDateTime(item.sent_at)}</span> },
+            { label: t('adminComms.outbox.delivered'), value: <span className="tabular">{formatDateTime(item.delivered_at)}</span> },
+            { label: t('adminComms.outbox.attempts'), value: <span className="tabular">{t('adminComms.outbox.attemptsOf', { attempts: item.attempts, max: item.max_attempts })}</span> },
+            ...(item.status === 'failed' ? [{ label: t('adminComms.outbox.failureType'), value: failureKindLabel(failureKind(item)) }] : []),
+            ...(item.next_attempt_at ? [{ label: t('adminComms.outbox.nextAttempt'), value: <span className="tabular">{formatDateTime(item.next_attempt_at)}</span> }] : []),
+            { label: t('adminComms.outbox.template'), value: item.template_key },
+            { label: t('adminComms.outbox.billingCycle'), value: <span className="tabular">{item.cycle_key}</span> },
           ]} />
-          {item.status === 'cancelled' && item.cancel_reason && <Notice tone="info" title="Cancelled">{item.cancel_reason}</Notice>}
-          {item.last_error && <Notice tone="danger" title="Last error">{item.last_error_code ? <span className="tabular">{item.last_error_code}: </span> : null}{item.last_error}</Notice>}
-          {blocked && <Notice tone="warn" title="Retry not available">{blocked}</Notice>}
+          {item.status === 'cancelled' && item.cancel_reason && <Notice tone="info" title={t('adminComms.outbox.cancelledTitle')}>{item.cancel_reason}</Notice>}
+          {item.last_error && <Notice tone="danger" title={t('adminComms.outbox.lastError')}>{item.last_error_code ? <span className="tabular">{item.last_error_code}: </span> : null}{item.last_error}</Notice>}
+          {blocked && <Notice tone="warn" title={t('adminComms.outbox.retryUnavailable')}>{blocked}</Notice>}
           <section>
-            <h3 className="mb-2 font-display text-base font-semibold text-fg">Delivery attempts</h3>
-            {q.isPending ? <LoadingState label="Loading attempts" /> : q.isError ? (
+            <h3 className="mb-2 font-display text-base font-semibold text-fg">{t('adminComms.outbox.deliveryAttempts')}</h3>
+            {q.isPending ? <LoadingState label={t('adminComms.outbox.loadingAttempts')} /> : q.isError ? (
               <ErrorState compact error={q.error} onRetry={() => void q.refetch()} retrying={q.isRefetching} />
             ) : q.data.length === 0 ? (
-              <EmptyState compact title="No attempts yet" description="The message has not been sent to a provider." />
+              <EmptyState compact title={t('adminComms.outbox.noAttempts')} description={t('adminComms.outbox.noAttemptsHint')} />
             ) : (
               <ol className="space-y-2">
                 {q.data.map((a) => (
                   <li key={a.id} className="rounded-xl border border-line p-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-fg">Attempt {a.attempt_number}</span>
+                      <span className="font-semibold text-fg">{t('adminComms.outbox.attemptN', { n: a.attempt_number })}</span>
                       <span className="tabular text-xs text-muted">{formatDateTime(a.attempted_at)}</span>
                     </div>
                     <div className="mt-1 text-muted">{a.provider} · {a.result}</div>
-                    {a.provider_message_id && <div className="tabular mt-1 break-all text-xs text-muted">Provider ID: {a.provider_message_id}</div>}
+                    {a.provider_message_id && <div className="tabular mt-1 break-all text-xs text-muted">{t('adminComms.outbox.providerId', { id: a.provider_message_id })}</div>}
                     {(a.error_code || a.error_message) && <div className="mt-1 text-xs text-danger-fg">{[a.error_code, a.error_message].filter(Boolean).join(' — ')}</div>}
                   </li>
                 ))}
               </ol>
             )}
           </section>
-          <p className="text-xs text-muted">Message content is not stored here. Health information is never included in reminders.</p>
+          <p className="text-xs text-muted">{t('adminComms.outbox.contentNote')}</p>
         </div>
       )}
     </Sheet>

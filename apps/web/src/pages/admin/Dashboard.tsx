@@ -26,6 +26,7 @@ import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatINR } from '@/lib/money';
 import { formatDate, gymToday, monthBounds, relativeDaysLabel, startOfMonthString } from '@/lib/dates';
+import { hasKey, translateIn, useLanguage, useT } from '@/lib/i18n';
 import {
   Card,
   EmptyState,
@@ -40,33 +41,25 @@ import {
   buttonStyles,
 } from '@/components/ui';
 import type { DashboardData, MemberListItem, Paged, PaymentReviewItem, PrivacyRequest } from '@/types/domain';
-import { PRIVACY_TYPE_LABEL } from './members/shared';
+import { PRIVACY_TYPE_KEY } from './members/shared';
 import { UpiPendingTile } from './upi/UpiPendingTile';
 import { WhatsappQueueMetric } from '@/components/whatsapp/queue-summary';
 
 type Period = '3' | '6';
 
-const PERIOD_OPTIONS: Array<{ value: Period; label: string }> = [
-  { value: '3', label: 'Last 3 months' },
-  { value: '6', label: 'Last 6 months' },
+const PERIOD_OPTIONS: Array<{ value: Period; labelKey: 'adminMembers.dashboard.collection.last3' | 'adminMembers.dashboard.collection.last6' }> = [
+  { value: '3', labelKey: 'adminMembers.dashboard.collection.last3' },
+  { value: '6', labelKey: 'adminMembers.dashboard.collection.last6' },
 ];
 
-const CATEGORY_LABEL: Record<string, string> = {
-  welcome: 'Welcome',
-  membership_due_4d: 'Due in 4 days',
-  membership_due_3d: 'Due in 3 days',
-  membership_due_date: 'Due today',
-  membership_overdue: 'Overdue',
-  membership_expired: 'Expired',
-  membership_rejoin_7d: 'Rejoin (7 days)',
-  membership_rejoin_final: 'Rejoin (final)',
-  payment_receipt: 'Payment receipt',
-  invoice_ready: 'Invoice ready',
-  renewal_confirmed: 'Renewal confirmed',
-  renewal_request: 'Renewal request',
-};
+/** Reminder category label (keys follow the API values); unknown categories show the raw value. */
+function categoryLabel(language: ReturnType<typeof useLanguage>, category: string): string {
+  const key = `adminMembers.dashboard.category.${category}`;
+  return hasKey(key) ? translateIn(language, key) : category;
+}
 
 export default function AdminDashboard() {
+  const t = useT();
   const { user } = useAuth();
   const canExport = Boolean(user?.permissions.export_reports);
   const today = gymToday();
@@ -81,43 +74,43 @@ export default function AdminDashboard() {
   const reviewQueue = useQuery({ queryKey: ['payment-review'], queryFn: () => api.payments.reviewQueue() });
   const privacyQueue = useQuery({ queryKey: ['privacy-requests', { status: 'pending' }], queryFn: () => api.privacy.list({ status: 'pending' }) });
 
-  const t = dashboard.data?.totals;
+  const totals = dashboard.data?.totals;
   const loading = dashboard.isPending;
 
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        description={`Today’s gym position · ${formatDate(today, 'EEEE, dd MMM yyyy')}`}
+        title={t('adminMembers.dashboard.title')}
+        description={t('adminMembers.dashboard.description', { date: formatDate(today, 'EEEE, dd MMM yyyy') })}
         actions={
           <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>
-            <UserPlus aria-hidden className="size-4" /> Register member
+            <UserPlus aria-hidden className="size-4" /> {t('adminMembers.common.registerMember')}
           </Link>
         }
       />
 
       {dashboard.isError ? (
-        <ErrorState title="Couldn’t load the dashboard" error={dashboard.error} onRetry={() => void dashboard.refetch()} retrying={dashboard.isRefetching} />
+        <ErrorState title={t('adminMembers.dashboard.loadFailed')} error={dashboard.error} onRetry={() => void dashboard.refetch()} retrying={dashboard.isRefetching} />
       ) : (
         <>
-          <section aria-label="Summary">
+          <section aria-label={t('adminMembers.dashboard.summary')}>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <MetricCard label="Active members" value={t?.active_members ?? 0} icon={<Users />} tone="positive" hint={t ? `${t.total_members} total on register` : undefined} to="/admin/members?status=active" linkLabel="View members" loading={loading} />
-              <MetricCard label="Expiring soon" value={t?.expiring_memberships ?? 0} icon={<Hourglass />} tone="warn" to="/admin/members?membership=expiring&sort=expiry" linkLabel="View list" loading={loading} />
-              <MetricCard label="Expired" value={t?.expired_memberships ?? 0} icon={<TimerOff />} tone="danger" to="/admin/members?membership=expired&sort=expiry" linkLabel="View list" loading={loading} />
-              <MetricCard label="Fees due" value={formatINR(t?.fees_due_minor ?? 0)} icon={<IndianRupee />} tone="warn" hint="On current memberships" to="/admin/members?has_outstanding=1&membership=active&sort=outstanding" linkLabel="View dues" loading={loading} />
-              <MetricCard label="Collected this month" value={formatINR(t?.collected_this_month_minor ?? 0)} icon={<Wallet />} tone="positive" to={`/admin/payments?from=${thisMonth.from}&to=${thisMonth.to}`} linkLabel="View payments" loading={loading} />
-              <MetricCard label="Outstanding" value={formatINR(t?.outstanding_minor ?? 0)} icon={<AlertTriangle />} tone="danger" hint="Unpaid invoice balances" to="/admin/members?has_outstanding=1&sort=outstanding" linkLabel="View balances" loading={loading} />
-              <MetricCard label="Staff present today" value={t ? `${t.staff_present_today}/${t.staff_total}` : '0/0'} icon={<UserCheck />} tone="info" to={`/admin/attendance?date=${today}`} linkLabel="View attendance" loading={loading} />
-              <MetricCard label="New registrations" value={t?.new_registrations_this_month ?? 0} icon={<UserPlus />} tone="accent" hint="This month" to={`/admin/members?joined_from=${monthStart}&sort=newest`} linkLabel="View members" loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.activeMembers')} value={totals?.active_members ?? 0} icon={<Users />} tone="positive" hint={totals ? t('adminMembers.dashboard.metrics.totalOnRegister', { count: totals.total_members }) : undefined} to="/admin/members?status=active" linkLabel={t('adminMembers.dashboard.metrics.viewMembers')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.expiringSoon')} value={totals?.expiring_memberships ?? 0} icon={<Hourglass />} tone="warn" to="/admin/members?membership=expiring&sort=expiry" linkLabel={t('adminMembers.dashboard.metrics.viewList')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.expired')} value={totals?.expired_memberships ?? 0} icon={<TimerOff />} tone="danger" to="/admin/members?membership=expired&sort=expiry" linkLabel={t('adminMembers.dashboard.metrics.viewList')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.feesDue')} value={formatINR(totals?.fees_due_minor ?? 0)} icon={<IndianRupee />} tone="warn" hint={t('adminMembers.dashboard.metrics.onCurrentMemberships')} to="/admin/members?has_outstanding=1&membership=active&sort=outstanding" linkLabel={t('adminMembers.dashboard.metrics.viewDues')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.collectedThisMonth')} value={formatINR(totals?.collected_this_month_minor ?? 0)} icon={<Wallet />} tone="positive" to={`/admin/payments?from=${thisMonth.from}&to=${thisMonth.to}`} linkLabel={t('adminMembers.dashboard.metrics.viewPayments')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.outstanding')} value={formatINR(totals?.outstanding_minor ?? 0)} icon={<AlertTriangle />} tone="danger" hint={t('adminMembers.dashboard.metrics.unpaidBalances')} to="/admin/members?has_outstanding=1&sort=outstanding" linkLabel={t('adminMembers.dashboard.metrics.viewBalances')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.staffPresentToday')} value={totals ? `${totals.staff_present_today}/${totals.staff_total}` : '0/0'} icon={<UserCheck />} tone="info" to={`/admin/attendance?date=${today}`} linkLabel={t('adminMembers.dashboard.metrics.viewAttendance')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.newRegistrations')} value={totals?.new_registrations_this_month ?? 0} icon={<UserPlus />} tone="accent" hint={t('adminMembers.dashboard.metrics.thisMonth')} to={`/admin/members?joined_from=${monthStart}&sort=newest`} linkLabel={t('adminMembers.dashboard.metrics.viewMembers')} loading={loading} />
             </div>
           </section>
 
-          <section aria-label="Needs review" className="mt-3">
+          <section aria-label={t('adminMembers.dashboard.needsReview')} className="mt-3">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-              <MetricCard label="Payments under review" value={t?.payments_under_review ?? reviewQueue.data?.length ?? 0} icon={<ShieldAlert />} tone={(t?.payments_under_review ?? 0) > 0 ? 'danger' : 'default'} hint="Disputed or reversed payments" to="/admin/payments?review=under_review" linkLabel="Review payments" loading={loading} />
-              <MetricCard label="Open privacy requests" value={t?.open_privacy_requests ?? privacyQueue.data?.length ?? 0} icon={<ShieldCheck />} tone={(t?.open_privacy_requests ?? 0) > 0 ? 'warn' : 'default'} hint="Respond within 30 days" to="/admin/privacy-requests?status=pending" linkLabel="View requests" loading={loading} />
-              <MetricCard label="Failed reminders" value={t?.failed_notifications ?? dashboard.data?.failed_notifications.length ?? 0} icon={<MailWarning />} tone={(t?.failed_notifications ?? 0) > 0 ? 'danger' : 'default'} hint="Could not be delivered" to="/admin/notifications?status=failed" linkLabel="Open message log" loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.paymentsUnderReview')} value={totals?.payments_under_review ?? reviewQueue.data?.length ?? 0} icon={<ShieldAlert />} tone={(totals?.payments_under_review ?? 0) > 0 ? 'danger' : 'default'} hint={t('adminMembers.dashboard.metrics.disputedOrReversed')} to="/admin/payments?review=under_review" linkLabel={t('adminMembers.dashboard.metrics.reviewPayments')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.openPrivacyRequests')} value={totals?.open_privacy_requests ?? privacyQueue.data?.length ?? 0} icon={<ShieldCheck />} tone={(totals?.open_privacy_requests ?? 0) > 0 ? 'warn' : 'default'} hint={t('adminMembers.dashboard.metrics.respondWithin30')} to="/admin/privacy-requests?status=pending" linkLabel={t('adminMembers.dashboard.metrics.viewRequests')} loading={loading} />
+              <MetricCard label={t('adminMembers.dashboard.metrics.failedReminders')} value={totals?.failed_notifications ?? dashboard.data?.failed_notifications.length ?? 0} icon={<MailWarning />} tone={(totals?.failed_notifications ?? 0) > 0 ? 'danger' : 'default'} hint={t('adminMembers.dashboard.metrics.couldNotDeliver')} to="/admin/notifications?status=failed" linkLabel={t('adminMembers.dashboard.metrics.openMessageLog')} loading={loading} />
               <UpiPendingTile />
               <WhatsappQueueMetric to="/admin/whatsapp" />
             </div>
@@ -131,14 +124,14 @@ export default function AdminDashboard() {
       )}
 
       <section aria-labelledby="quick-actions" className="mt-6">
-        <h2 id="quick-actions" className="mb-3 font-display text-lg font-semibold">Quick actions</h2>
+        <h2 id="quick-actions" className="mb-3 font-display text-lg font-semibold">{t('adminMembers.dashboard.quickActions.title')}</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <QuickAction to="/admin/members/new" icon={<UserPlus />} label="Register member" tone="accent" />
-          <QuickAction to="/admin/payments?action=record" icon={<Receipt />} label="Record payment" tone="positive" />
-          <QuickAction to="/admin/memberships?action=new" icon={<FileText />} label="Create invoice" tone="info" />
-          <QuickAction to="/admin/staff?action=new" icon={<Users />} label="Add staff" />
-          <QuickAction to="/admin/attendance" icon={<CalendarCheck />} label="View attendance" />
-          {canExport && <QuickAction to="/admin/reports" icon={<Download />} label="Export report" />}
+          <QuickAction to="/admin/members/new" icon={<UserPlus />} label={t('adminMembers.common.registerMember')} tone="accent" />
+          <QuickAction to="/admin/payments?action=record" icon={<Receipt />} label={t('adminMembers.dashboard.quickActions.recordPayment')} tone="positive" />
+          <QuickAction to="/admin/memberships?action=new" icon={<FileText />} label={t('adminMembers.dashboard.quickActions.createInvoice')} tone="info" />
+          <QuickAction to="/admin/staff?action=new" icon={<Users />} label={t('adminMembers.dashboard.quickActions.addStaff')} />
+          <QuickAction to="/admin/attendance" icon={<CalendarCheck />} label={t('adminMembers.dashboard.quickActions.viewAttendance')} />
+          {canExport && <QuickAction to="/admin/reports" icon={<Download />} label={t('adminMembers.dashboard.quickActions.exportReport')} />}
         </div>
       </section>
     </div>
@@ -159,28 +152,30 @@ interface PriorityQueueProps {
 }
 
 function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, className }: PriorityQueueProps) {
+  const t = useT();
+  const language = useLanguage();
   const [tab, setTab] = useState('expiring');
   const expiringRows = expiring.data?.rows ?? [];
   const today = gymToday();
 
   const items = [
-    { value: 'expiring', label: 'Expiring soon', count: expiring.data?.total },
-    { value: 'overdue', label: 'Overdue fees', count: data?.overdue_members.length },
-    { value: 'review', label: 'Payments under review', count: data?.totals.payments_under_review ?? reviewQueue.data?.length },
-    { value: 'failed', label: 'Failed reminders', count: data?.totals.failed_notifications ?? data?.failed_notifications.length },
-    { value: 'privacy', label: 'Privacy requests', count: data?.totals.open_privacy_requests ?? privacyQueue.data?.length },
-    { value: 'followups', label: 'Renewal follow-ups', count: data?.pending_follow_ups.length },
-    { value: 'attendance', label: 'Attendance exceptions', count: data?.attendance_exceptions.length },
+    { value: 'expiring', label: t('adminMembers.dashboard.queue.tabs.expiring'), count: expiring.data?.total },
+    { value: 'overdue', label: t('adminMembers.dashboard.queue.tabs.overdue'), count: data?.overdue_members.length },
+    { value: 'review', label: t('adminMembers.dashboard.queue.tabs.review'), count: data?.totals.payments_under_review ?? reviewQueue.data?.length },
+    { value: 'failed', label: t('adminMembers.dashboard.queue.tabs.failed'), count: data?.totals.failed_notifications ?? data?.failed_notifications.length },
+    { value: 'privacy', label: t('adminMembers.dashboard.queue.tabs.privacy'), count: data?.totals.open_privacy_requests ?? privacyQueue.data?.length },
+    { value: 'followups', label: t('adminMembers.dashboard.queue.tabs.followups'), count: data?.pending_follow_ups.length },
+    { value: 'attendance', label: t('adminMembers.dashboard.queue.tabs.attendance'), count: data?.attendance_exceptions.length },
   ];
 
   const seeAll: Record<string, { to: string; label: string }> = {
-    expiring: { to: '/admin/members?membership=expiring&sort=expiry', label: 'All expiring members' },
-    overdue: { to: '/admin/members?has_outstanding=1&sort=outstanding', label: 'All balances' },
-    review: { to: '/admin/payments?review=under_review', label: 'All payments' },
-    failed: { to: '/admin/notifications?status=failed', label: 'Reminder centre' },
-    privacy: { to: '/admin/privacy-requests?status=pending', label: 'All privacy requests' },
-    followups: { to: '/admin/memberships?tab=follow-ups', label: 'All follow-ups' },
-    attendance: { to: '/admin/attendance?view=exceptions', label: 'Attendance' },
+    expiring: { to: '/admin/members?membership=expiring&sort=expiry', label: t('adminMembers.dashboard.queue.seeAll.expiring') },
+    overdue: { to: '/admin/members?has_outstanding=1&sort=outstanding', label: t('adminMembers.dashboard.queue.seeAll.overdue') },
+    review: { to: '/admin/payments?review=under_review', label: t('adminMembers.dashboard.queue.seeAll.review') },
+    failed: { to: '/admin/notifications?status=failed', label: t('adminMembers.dashboard.queue.seeAll.failed') },
+    privacy: { to: '/admin/privacy-requests?status=pending', label: t('adminMembers.dashboard.queue.seeAll.privacy') },
+    followups: { to: '/admin/memberships?tab=follow-ups', label: t('adminMembers.dashboard.queue.seeAll.followups') },
+    attendance: { to: '/admin/attendance?view=exceptions', label: t('adminMembers.dashboard.queue.seeAll.attendance') },
   };
   const current = seeAll[tab] ?? seeAll.expiring!;
 
@@ -196,7 +191,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
     switch (tab) {
       case 'expiring':
         if (expiring.isError) return <ErrorState compact error={expiring.error} onRetry={() => void expiring.refetch()} />;
-        if (!expiringRows.length) return <EmptyState compact title="No memberships expiring soon" description="Members expiring within the reminder window will appear here." />;
+        if (!expiringRows.length) return <EmptyState compact title={t('adminMembers.dashboard.queue.empty.expiringTitle')} description={t('adminMembers.dashboard.queue.empty.expiringDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {expiringRows.map((m) => (
@@ -204,7 +199,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
                 <ListItem
                   to={`/admin/members/${m.id}`}
                   title={m.full_name}
-                  subtitle={<span className="tabular">{m.member_code} · {m.plan_name ?? 'No plan'} · ends {formatDate(m.membership_end_date)}</span>}
+                  subtitle={<span className="tabular">{m.member_code} · {m.plan_name ?? t('adminMembers.common.noPlan')} · {t('adminMembers.common.endsOn', { date: formatDate(m.membership_end_date) })}</span>}
                   trailing={<span className="text-xs font-semibold tabular text-warn-fg">{relativeDaysLabel(m.days_remaining)}</span>}
                 />
               </li>
@@ -212,7 +207,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'overdue':
-        if (!data.overdue_members.length) return <EmptyState compact title="No overdue fees" description="All invoices past their due date are settled." />;
+        if (!data.overdue_members.length) return <EmptyState compact title={t('adminMembers.dashboard.queue.empty.overdueTitle')} description={t('adminMembers.dashboard.queue.empty.overdueDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {data.overdue_members.map((m) => (
@@ -224,7 +219,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
                   trailing={
                     <span className="block text-right">
                       <span className="block font-semibold tabular">{formatINR(m.outstanding_minor)}</span>
-                      <span className="block text-xs tabular text-danger-fg">{m.days_overdue} days overdue</span>
+                      <span className="block text-xs tabular text-danger-fg">{t('adminMembers.dashboard.queue.daysOverdue', { count: m.days_overdue })}</span>
                     </span>
                   }
                 />
@@ -233,15 +228,15 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'failed':
-        if (!data.failed_notifications.length) return <EmptyState compact icon={<BellOff />} title="No failed reminders" description="Reminders that could not be delivered will appear here for retry." />;
+        if (!data.failed_notifications.length) return <EmptyState compact icon={<BellOff />} title={t('adminMembers.dashboard.queue.empty.failedTitle')} description={t('adminMembers.dashboard.queue.empty.failedDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {data.failed_notifications.map((n) => (
               <li key={n.id}>
                 <ListItem
                   to={n.member_id ? `/admin/members/${n.member_id}?tab=notifications` : '/admin/notifications'}
-                  title={n.member_name ?? n.member_code ?? 'Member'}
-                  subtitle={<span>{CATEGORY_LABEL[n.category] ?? n.category} · {n.channel === 'whatsapp' ? 'WhatsApp' : 'Email'} · {formatDate(n.scheduled_at)}</span>}
+                  title={n.member_name ?? n.member_code ?? t('adminMembers.common.member')}
+                  subtitle={<span>{categoryLabel(language, n.category)} · {n.channel === 'whatsapp' ? 'WhatsApp' : t('adminMembers.common.email')} · {formatDate(n.scheduled_at)}</span>}
                   trailing={<StatusChip status={n.status} kind="reminder" />}
                 />
               </li>
@@ -251,15 +246,15 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
       case 'review': {
         if (reviewQueue.isError) return <ErrorState compact error={reviewQueue.error} onRetry={() => void reviewQueue.refetch()} />;
         const reviewRows = reviewQueue.data ?? [];
-        if (!reviewRows.length) return <EmptyState compact icon={<ShieldCheck />} title="No payments under review" description="Disputed payments and reversals that left a balance will appear here." />;
+        if (!reviewRows.length) return <EmptyState compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.reviewTitle')} description={t('adminMembers.dashboard.queue.empty.reviewDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {reviewRows.slice(0, 8).map((p) => (
               <li key={p.id}>
                 <ListItem
                   to={p.member_id ? `/admin/members/${p.member_id}?tab=payments` : '/admin/payments?review=under_review'}
-                  title={p.member_name ?? p.member_code ?? 'Member'}
-                  subtitle={<span className="tabular">{p.receipt_no ?? ''} · {formatDate(p.received_at)} · balance {formatINR(p.invoice_balance_minor)}</span>}
+                  title={p.member_name ?? p.member_code ?? t('adminMembers.common.member')}
+                  subtitle={<span className="tabular">{p.receipt_no ?? ''} · {formatDate(p.received_at)} · {t('adminMembers.dashboard.queue.balance', { amount: formatINR(p.invoice_balance_minor) })}</span>}
                   trailing={
                     <span className="flex flex-col items-end gap-1">
                       <span className="font-semibold tabular">{formatINR(p.amount_minor)}</span>
@@ -275,18 +270,18 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
       case 'privacy': {
         if (privacyQueue.isError) return <ErrorState compact error={privacyQueue.error} onRetry={() => void privacyQueue.refetch()} />;
         const privacyRows = privacyQueue.data ?? [];
-        if (!privacyRows.length) return <EmptyState compact icon={<ShieldCheck />} title="No open privacy requests" description="Correction, deletion and consent requests from members will appear here." />;
+        if (!privacyRows.length) return <EmptyState compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.privacyTitle')} description={t('adminMembers.dashboard.queue.empty.privacyDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {privacyRows.slice(0, 8).map((r) => (
               <li key={r.id}>
                 <ListItem
                   to={r.member_id ? `/admin/privacy-requests?member=${r.member_id}` : '/admin/privacy-requests'}
-                  title={r.member_name ?? r.member_code ?? 'Member'}
-                  subtitle={<span className="tabular">{PRIVACY_TYPE_LABEL[r.request_type]} · respond by {formatDate(r.due_by)}</span>}
+                  title={r.member_name ?? r.member_code ?? t('adminMembers.common.member')}
+                  subtitle={<span className="tabular">{t(PRIVACY_TYPE_KEY[r.request_type])} · {t('adminMembers.dashboard.queue.respondBy', { date: formatDate(r.due_by) })}</span>}
                   trailing={
                     r.due_by < today
-                      ? <StatusChip status="overdue" kind="generic" label="Past due" tone="danger" />
+                      ? <StatusChip status="overdue" kind="generic" label={t('adminMembers.dashboard.queue.pastDue')} tone="danger" />
                       : <StatusChip status={r.status} kind="generic" />
                   }
                 />
@@ -296,7 +291,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
         );
       }
       case 'followups':
-        if (!data.pending_follow_ups.length) return <EmptyState compact icon={<ListTodo />} title="No pending follow-ups" />;
+        if (!data.pending_follow_ups.length) return <EmptyState compact icon={<ListTodo />} title={t('adminMembers.dashboard.queue.empty.followupsTitle')} />;
         return (
           <ul className="divide-y divide-line">
             {data.pending_follow_ups.map((task) => (
@@ -304,7 +299,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
                 <ListItem
                   to={`/admin/members/${task.member_id}`}
                   title={task.title}
-                  subtitle={<span className="tabular">{task.member_name ?? task.member_code ?? ''} · due {formatDate(task.due_date)}{task.assignee_name ? ` · ${task.assignee_name}` : ''}</span>}
+                  subtitle={<span className="tabular">{task.member_name ?? task.member_code ?? ''} · {t('adminMembers.dashboard.queue.dueOn', { date: formatDate(task.due_date) })}{task.assignee_name ? ` · ${task.assignee_name}` : ''}</span>}
                   trailing={<StatusChip status={task.status} kind="task" />}
                 />
               </li>
@@ -312,15 +307,15 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'attendance':
-        if (!data.attendance_exceptions.length) return <EmptyState compact icon={<ClipboardList />} title="No attendance exceptions" description="Missed check-outs and corrections will appear here." />;
+        if (!data.attendance_exceptions.length) return <EmptyState compact icon={<ClipboardList />} title={t('adminMembers.dashboard.queue.empty.attendanceTitle')} description={t('adminMembers.dashboard.queue.empty.attendanceDescription')} />;
         return (
           <ul className="divide-y divide-line">
             {data.attendance_exceptions.map((r) => (
               <li key={r.id}>
                 <ListItem
                   to={`/admin/attendance?date=${r.attendance_date}`}
-                  title={r.staff_name ?? r.staff_code ?? 'Staff'}
-                  subtitle={<span className="tabular">{formatDate(r.attendance_date)} · {r.check_in_at && !r.check_out_at ? 'Missing check-out' : 'Corrected entry'}</span>}
+                  title={r.staff_name ?? r.staff_code ?? t('adminMembers.common.staff')}
+                  subtitle={<span className="tabular">{formatDate(r.attendance_date)} · {r.check_in_at && !r.check_out_at ? t('adminMembers.dashboard.queue.missingCheckout') : t('adminMembers.dashboard.queue.correctedEntry')}</span>}
                   trailing={<StatusChip status={r.status} kind="attendance" />}
                 />
               </li>
@@ -336,14 +331,14 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
     <Card padding="none" as="section" className={className} aria-labelledby="priority-queue-title">
       <div className="flex items-end justify-between gap-3 px-4 pt-4 sm:px-5">
         <div>
-          <h2 id="priority-queue-title" className="font-display text-lg font-semibold">Priority queue</h2>
-          <p className="text-sm text-muted">Items that need attention today.</p>
+          <h2 id="priority-queue-title" className="font-display text-lg font-semibold">{t('adminMembers.dashboard.queue.title')}</h2>
+          <p className="text-sm text-muted">{t('adminMembers.dashboard.queue.description')}</p>
         </div>
         <Link to={current.to} className="focus-ring inline-flex min-h-11 shrink-0 items-center rounded text-sm font-semibold text-info-fg hover:underline">
           {current.label}
         </Link>
       </div>
-      <Tabs label="Priority queue categories" value={tab} onValueChange={setTab} items={items} className="mt-2" listClassName="px-3 sm:px-4" />
+      <Tabs label={t('adminMembers.dashboard.queue.tabsLabel')} value={tab} onValueChange={setTab} items={items} className="mt-2" listClassName="px-3 sm:px-4" />
       <div role="tabpanel" aria-label={items.find((i) => i.value === tab)?.label} className="min-h-[16rem]">
         {body()}
       </div>
@@ -354,6 +349,7 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
 /* ------------------------------------------------------------------ */
 
 function CollectionOverview({ data, loading, className }: { data: DashboardData | undefined; loading: boolean; className?: string }) {
+  const t = useT();
   const [period, setPeriod] = useState<Period>('6');
   const rows = useMemo(() => {
     const trend = data?.collection_trend ?? [];
@@ -372,10 +368,10 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
     <Card as="section" className={className} aria-labelledby="collection-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="collection-title" className="font-display text-lg font-semibold">Collection overview</h2>
-          <p className="text-sm text-muted">Fees collected and left unpaid by month.</p>
+          <h2 id="collection-title" className="font-display text-lg font-semibold">{t('adminMembers.dashboard.collection.title')}</h2>
+          <p className="text-sm text-muted">{t('adminMembers.dashboard.collection.description')}</p>
         </div>
-        <div role="radiogroup" aria-label="Period" className="flex gap-1 rounded-full bg-surface-sunken p-1">
+        <div role="radiogroup" aria-label={t('adminMembers.dashboard.collection.period')} className="flex gap-1 rounded-full bg-surface-sunken p-1">
           {PERIOD_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -385,7 +381,7 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
               onClick={() => setPeriod(option.value)}
               className={`focus-ring min-h-11 rounded-full px-3 text-xs font-semibold ${period === option.value ? 'bg-brand text-ink' : 'text-muted hover:text-fg'}`}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
@@ -394,11 +390,11 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
       {/* Links can't be <dl> children (axe definition-list), so the label/value pairs are plain blocks. */}
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Link to="/admin/reports?type=fee_collection" className="focus-ring rounded-2xl bg-mint/15 p-3 hover:bg-mint/25">
-          <span className="block text-xs font-medium text-muted">Collected</span>
+          <span className="block text-xs font-medium text-muted">{t('adminMembers.dashboard.collection.collected')}</span>
           <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalCollected)}</span>
         </Link>
         <Link to="/admin/reports?type=outstanding_fees" className="focus-ring rounded-2xl bg-danger/10 p-3 hover:bg-danger/15">
-          <span className="block text-xs font-medium text-muted">Unpaid of billed</span>
+          <span className="block text-xs font-medium text-muted">{t('adminMembers.dashboard.collection.unpaidOfBilled')}</span>
           <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalOutstanding)}</span>
         </Link>
       </div>
@@ -407,9 +403,9 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
         {loading ? (
           <Skeleton className="h-full" rounded="card" />
         ) : rows.length === 0 ? (
-          <EmptyState compact title="No collections yet" description="Payments recorded will appear here month by month." />
+          <EmptyState compact title={t('adminMembers.dashboard.collection.emptyTitle')} description={t('adminMembers.dashboard.collection.emptyDescription')} />
         ) : (
-          <figure className="h-full" aria-label={`Bar chart of collected and unpaid amounts for ${PERIOD_OPTIONS.find((p) => p.value === period)?.label.toLowerCase()}`}>
+          <figure className="h-full" aria-label={t('adminMembers.dashboard.collection.chartLabel', { period: t(PERIOD_OPTIONS.find((p) => p.value === period)?.labelKey ?? 'adminMembers.dashboard.collection.last6').toLowerCase() })}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={rows} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-line" strokeOpacity={0.6} />
@@ -417,14 +413,14 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
                 <YAxis tickLine={false} axisLine={false} fontSize={12} width={56} tickFormatter={(v: number) => formatINR(v * 100, { compact: true })} />
                 <Tooltip formatter={(value) => formatINR(Number(value) * 100)} cursor={{ fillOpacity: 0.08 }} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="collected" name="Collected" fill="#6FAF8F" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="outstanding" name="Unpaid" fill="#E4634C" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="collected" name={t('adminMembers.dashboard.collection.collected')} fill="#6FAF8F" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="outstanding" name={t('adminMembers.dashboard.collection.unpaid')} fill="#E4634C" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
             {/* Text alternative for screen readers */}
             <table className="sr-only">
-              <caption>Monthly collections</caption>
-              <thead><tr><th>Month</th><th>Collected</th><th>Unpaid</th></tr></thead>
+              <caption>{t('adminMembers.dashboard.collection.caption')}</caption>
+              <thead><tr><th>{t('adminMembers.dashboard.collection.month')}</th><th>{t('adminMembers.dashboard.collection.collected')}</th><th>{t('adminMembers.dashboard.collection.unpaid')}</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.label}><td>{r.label}</td><td>{formatINR(r.collected_minor)}</td><td>{formatINR(r.outstanding_minor)}</td></tr>

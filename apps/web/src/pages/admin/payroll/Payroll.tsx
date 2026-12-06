@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight, FileSpreadsheet, HandCoins, IndianRupee, Ref
 import { api } from '@/lib/api/client';
 import { gymToday, monthKey } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
-import { PAY_TYPE_LABEL, formatDays, payrollCsvRows, payrollMonthLabel, shiftMonth } from '@/lib/payroll';
+import { formatDays, payrollCsvRows, shiftMonth } from '@/lib/payroll';
+import { translate, useT } from '@/lib/i18n';
 import {
   Button,
   DataTable,
@@ -21,11 +22,12 @@ import type { PayrollMonthRow } from '@/types/payroll';
 import { TotalsStrip, downloadText, errorText, toCsv, usePermissions, useUrlFilters } from '../finance/shared';
 import { AdvancesDialog, SalaryDialog, type PayrollStaffRef } from './PayrollDialogs';
 import { PayslipSheet } from './PayslipSheet';
-import { PayslipStatusChip, invalidatePayroll } from './shared';
+import { PayslipStatusChip, invalidatePayroll, monthLabel, payTypeLabel } from './shared';
 
 type Action = { kind: 'salary'; staff: PayrollStaffRef } | { kind: 'advances' } | null;
 
 export default function AdminPayroll() {
+  const t = useT();
   const perms = usePermissions();
   const canManage = perms.isAdmin && perms.manage_staff;
   const today = gymToday();
@@ -42,15 +44,15 @@ export default function AdminPayroll() {
     onSuccess: (result) => {
       qc.setQueryData(['payroll', 'month', month], result.payroll);
       invalidatePayroll(qc);
-      const parts = [`${result.created} created`, `${result.recalculated} recalculated`];
-      notify.success('Payroll updated', result.skipped_no_salary.length
-        ? `${parts.join(', ')}. No salary set for ${result.skipped_no_salary.map((s) => s.staff_name).join(', ')}.`
-        : `${parts.join(', ')}.`);
+      const counts = { created: result.created, recalculated: result.recalculated };
+      notify.success(translate('adminFinance.payroll.updated'), result.skipped_no_salary.length
+        ? translate('adminFinance.payroll.runSummaryNoSalary', { ...counts, names: result.skipped_no_salary.map((s) => s.staff_name).join(', ') })
+        : translate('adminFinance.payroll.runSummary', counts));
     },
-    onError: (error) => notify.error('Couldn’t run payroll', errorText(error)),
+    onError: (error) => notify.error(translate('adminFinance.payroll.runFailed'), errorText(error)),
   });
 
-  if (!canManage) return <PermissionDenied description="Salaries and payroll are managed by the gym owner." backTo="/" />;
+  if (!canManage) return <PermissionDenied description={t('adminFinance.payroll.denied')} backTo="/" />;
 
   const data = payroll.data;
   const rows = data?.rows ?? [];
@@ -71,87 +73,87 @@ export default function AdminPayroll() {
 
   const payCell = (r: PayrollMonthRow) => {
     if (!r.salary && !r.payslip) {
-      return <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setAction({ kind: 'salary', staff: staffRef(r) }); }}>Set salary</Button>;
+      return <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setAction({ kind: 'salary', staff: staffRef(r) }); }}>{t('adminFinance.payroll.setSalary')}</Button>;
     }
     const s = r.payslip ? { pay_type: r.payslip.pay_type, amount_minor: r.payslip.salary_amount_minor } : r.salary!;
-    return <span className="tabular text-sm">{formatINR(s.amount_minor)}<span className="text-muted">{s.pay_type === 'per_day' ? '/day' : '/mo'}</span></span>;
+    return <span className="tabular text-sm">{formatINR(s.amount_minor)}<span className="text-muted">{t(s.pay_type === 'per_day' ? 'adminFinance.payroll.perDayShort' : 'adminFinance.payroll.perMonthShort')}</span></span>;
   };
 
   const columns: DataTableColumn<PayrollMonthRow>[] = [
     {
-      id: 'name', header: 'Staff', sortable: true, sortValue: (r) => r.staff_name, mobile: 'title',
+      id: 'name', header: t('adminFinance.payroll.staff'), sortable: true, sortValue: (r) => r.staff_name, mobile: 'title',
       cell: (r) => <div><div className="font-medium text-fg">{r.staff_name}</div><div className="text-xs text-muted tabular">{r.staff_code} · {r.designation}</div></div>,
     },
-    { id: 'salary', header: 'Salary', hideBelow: 'lg', cell: payCell, mobileLabel: 'Salary' },
+    { id: 'salary', header: t('adminFinance.payroll.salary'), hideBelow: 'lg', cell: payCell, mobileLabel: t('adminFinance.payroll.salary') },
     {
-      id: 'days', header: 'Present / payable', numeric: true, mobileLabel: 'Present / payable',
+      id: 'days', header: t('adminFinance.payroll.presentPayable'), numeric: true, mobileLabel: t('adminFinance.payroll.presentPayable'),
       cell: (r) => r.payslip
-        ? <span className="tabular">{formatDays(r.payslip.present_days)} / <span className="font-semibold">{formatDays(r.payslip.payable_days)}</span><span className="text-muted"> of {r.payslip.working_days}</span>{r.payslip.payable_days_override !== null ? <span className="text-info-fg"> *</span> : null}</span>
+        ? <span className="tabular">{formatDays(r.payslip.present_days)} / <span className="font-semibold">{formatDays(r.payslip.payable_days)}</span><span className="text-muted"> {t('adminFinance.payroll.ofWorking', { count: r.payslip.working_days })}</span>{r.payslip.payable_days_override !== null ? <span className="text-info-fg"> *</span> : null}</span>
         : <span className="text-muted">—</span>,
     },
-    { id: 'late', header: 'Late', numeric: true, hideBelow: 'xl', cell: (r) => (r.payslip ? r.payslip.late_count : '—') },
-    { id: 'gross', header: 'Gross', numeric: true, hideBelow: 'md', sortable: true, sortValue: (r) => r.payslip?.gross_minor ?? -1, cell: (r) => (r.payslip ? formatINR(r.payslip.gross_minor) : '—') },
+    { id: 'late', header: t('adminFinance.payroll.late'), numeric: true, hideBelow: 'xl', cell: (r) => (r.payslip ? r.payslip.late_count : '—') },
+    { id: 'gross', header: t('adminFinance.payroll.gross'), numeric: true, hideBelow: 'md', sortable: true, sortValue: (r) => r.payslip?.gross_minor ?? -1, cell: (r) => (r.payslip ? formatINR(r.payslip.gross_minor) : '—') },
     {
-      id: 'adj', header: 'Additions / deductions', numeric: true, hideBelow: 'lg',
+      id: 'adj', header: t('adminFinance.payroll.additionsDeductions'), numeric: true, hideBelow: 'lg',
       cell: (r) => r.payslip
         ? <span className="tabular"><span className="text-positive-fg">+{formatINR(r.payslip.additions_minor)}</span> / <span className="text-danger-fg">−{formatINR(r.payslip.deductions_minor)}</span></span>
         : '—',
     },
-    { id: 'net', header: 'Net', numeric: true, sortable: true, sortValue: (r) => r.payslip?.net_minor ?? -1, cell: (r) => (r.payslip ? <span className="font-semibold">{formatINR(r.payslip.net_minor)}</span> : '—') },
+    { id: 'net', header: t('adminFinance.payroll.net'), numeric: true, sortable: true, sortValue: (r) => r.payslip?.net_minor ?? -1, cell: (r) => (r.payslip ? <span className="font-semibold">{formatINR(r.payslip.net_minor)}</span> : '—') },
     {
-      id: 'status', header: 'Status',
-      cell: (r) => r.payslip ? <PayslipStatusChip status={r.payslip.status} /> : r.salary ? <span className="text-xs text-muted">Not generated</span> : <span className="text-xs text-warn-fg">No salary</span>,
+      id: 'status', header: t('adminFinance.labels.status'),
+      cell: (r) => r.payslip ? <PayslipStatusChip status={r.payslip.status} /> : r.salary ? <span className="text-xs text-muted">{t('adminFinance.payroll.notGenerated')}</span> : <span className="text-xs text-warn-fg">{t('adminFinance.payroll.noSalary')}</span>,
     },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Payroll"
-        description="Monthly salary from attendance: generate drafts, add bonuses or deductions, finalise and record payment"
+        title={t('adminFinance.payroll.title')}
+        description={t('adminFinance.payroll.description')}
         actions={
           <>
-            <Button variant="secondary" leftIcon={<HandCoins aria-hidden className="size-4" />} onClick={() => setAction({ kind: 'advances' })}>Advances</Button>
-            <Button variant="secondary" leftIcon={<FileSpreadsheet aria-hidden className="size-4" />} onClick={exportCsv} disabled={!data?.rows.length || !perms.export_reports}>CSV</Button>
+            <Button variant="secondary" leftIcon={<HandCoins aria-hidden className="size-4" />} onClick={() => setAction({ kind: 'advances' })}>{t('adminFinance.payroll.advances')}</Button>
+            <Button variant="secondary" leftIcon={<FileSpreadsheet aria-hidden className="size-4" />} onClick={exportCsv} disabled={!data?.rows.length || !perms.export_reports}>{t('adminFinance.payroll.csv')}</Button>
           </>
         }
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <IconButton label="Previous month" icon={<ChevronLeft aria-hidden className="size-5" />} onClick={() => set({ month: shiftMonth(month, -1), payslip: '' })} />
-        <DateInput type="month" aria-label="Payroll month" value={month} max={thisMonth} onChange={(e) => e.target.value && set({ month: e.target.value, payslip: '' })} className="w-44" />
-        <IconButton label="Next month" icon={<ChevronRight aria-hidden className="size-5" />} disabled={month >= thisMonth} onClick={() => set({ month: shiftMonth(month, 1), payslip: '' })} />
-        <span className="font-display text-lg font-semibold">{payrollMonthLabel(month)}</span>
+        <IconButton label={t('adminFinance.payroll.previousMonth')} icon={<ChevronLeft aria-hidden className="size-5" />} onClick={() => set({ month: shiftMonth(month, -1), payslip: '' })} />
+        <DateInput type="month" aria-label={t('adminFinance.payroll.monthField')} value={month} max={thisMonth} onChange={(e) => e.target.value && set({ month: e.target.value, payslip: '' })} className="w-44" />
+        <IconButton label={t('adminFinance.payroll.nextMonth')} icon={<ChevronRight aria-hidden className="size-5" />} disabled={month >= thisMonth} onClick={() => set({ month: shiftMonth(month, 1), payslip: '' })} />
+        <span className="font-display text-lg font-semibold">{monthLabel(month)}</span>
         <div className="ml-auto">
           <Button leftIcon={<RefreshCw aria-hidden className="size-4" />} loading={generate.isPending} disabled={futureMonth || !data} onClick={() => generate.mutate()}>
-            {data && data.totals.payslips > 0 ? 'Recalculate drafts' : 'Generate payroll'}
+            {t(data && data.totals.payslips > 0 ? 'adminFinance.payroll.recalculateDrafts' : 'adminFinance.payroll.generatePayroll')}
           </Button>
         </div>
       </div>
 
       {data && !data.month_complete && (
-        <Notice tone="warn" title="This month is still running">Days after today count as unpaid until the month ends. Recalculate the drafts after month end.</Notice>
+        <Notice tone="warn" title={t('adminFinance.payroll.runningTitle')}>{t('adminFinance.payroll.runningBody')}</Notice>
       )}
       {data && notGenerated > 0 && (
-        <Notice tone="info" title={`${notGenerated} staff member(s) without a payslip`} action={<Button size="sm" variant="secondary" onClick={() => generate.mutate()} loading={generate.isPending}>Generate</Button>}>
-          Generating creates a draft from attendance for everyone who has a salary set.
+        <Notice tone="info" title={t('adminFinance.payroll.withoutPayslip', { count: notGenerated })} action={<Button size="sm" variant="secondary" onClick={() => generate.mutate()} loading={generate.isPending}>{t('adminFinance.payroll.generate')}</Button>}>
+          {t('adminFinance.payroll.generateBody')}
         </Notice>
       )}
 
       {data && (
         <TotalsStrip items={[
-          { label: 'Working days', value: <>{data.working_days}</> },
-          { label: 'Gross', value: formatINR(data.totals.gross_minor) },
-          { label: 'Net payable', value: formatINR(data.totals.net_minor) },
-          { label: 'Paid', value: <>{formatINR(data.totals.paid_minor)}</>, tone: data.totals.paid > 0 && data.totals.paid === data.totals.payslips ? 'positive' : 'default' },
+          { label: t('adminFinance.payroll.workingDays'), value: <>{data.working_days}</> },
+          { label: t('adminFinance.payroll.gross'), value: formatINR(data.totals.gross_minor) },
+          { label: t('adminFinance.payroll.netPayable'), value: formatINR(data.totals.net_minor) },
+          { label: t('adminFinance.labels.paid'), value: <>{formatINR(data.totals.paid_minor)}</>, tone: data.totals.paid > 0 && data.totals.paid === data.totals.payslips ? 'positive' : 'default' },
         ]} />
       )}
       {data && data.totals.payslips > 0 && (
-        <p className="text-sm text-muted tabular">{drafts} draft · {data.totals.finalised} finalised · {data.totals.paid} paid</p>
+        <p className="text-sm text-muted tabular">{t('adminFinance.payroll.counts', { draft: drafts, finalised: data.totals.finalised, paid: data.totals.paid })}</p>
       )}
 
       <DataTable
-        caption={`Payroll for ${payrollMonthLabel(month)}`}
+        caption={t('adminFinance.payroll.caption', { month: monthLabel(month) })}
         columns={columns}
         rows={data ? rows : undefined}
         getRowId={(r) => r.staff_id}
@@ -160,26 +162,25 @@ export default function AdminPayroll() {
         onRetry={() => void payroll.refetch()}
         onRowClick={openRow}
         defaultSort={{ id: 'name', direction: 'asc' }}
-        emptyTitle="No staff for this month"
-        emptyDescription="Staff who had joined by the end of the month appear here."
+        emptyTitle={t('adminFinance.payroll.emptyTitle')}
+        emptyDescription={t('adminFinance.payroll.emptyHint')}
         rowActions={(r) => [
-          { label: 'Salary setup', icon: <IndianRupee aria-hidden className="size-4" />, onSelect: () => setAction({ kind: 'salary', staff: staffRef(r) }) },
-          ...(r.payslip ? [{ label: 'Open payslip', onSelect: () => set({ payslip: r.payslip!.id }) }] : []),
+          { label: t('adminFinance.payroll.salarySetup'), icon: <IndianRupee aria-hidden className="size-4" />, onSelect: () => setAction({ kind: 'salary', staff: staffRef(r) }) },
+          ...(r.payslip ? [{ label: t('adminFinance.payroll.openPayslip'), onSelect: () => set({ payslip: r.payslip!.id }) }] : []),
         ]}
         renderMobileRow={(r) => (
           <ListItem
             onClick={() => openRow(r)}
             title={r.staff_name}
             subtitle={r.payslip
-              ? <span className="tabular">{formatDays(r.payslip.payable_days)} of {r.payslip.working_days} days · net {formatINR(r.payslip.net_minor)}</span>
-              : r.salary ? <span>{PAY_TYPE_LABEL[r.salary.pay_type]} {formatINR(r.salary.amount_minor)} · not generated</span> : 'No salary set — tap to set'}
+              ? <span className="tabular">{t('adminFinance.payroll.mobilePayslip', { payable: formatDays(r.payslip.payable_days), working: r.payslip.working_days, amount: formatINR(r.payslip.net_minor) })}</span>
+              : r.salary ? <span>{t('adminFinance.payroll.mobileNotGenerated', { payType: payTypeLabel(r.salary.pay_type), amount: formatINR(r.salary.amount_minor) })}</span> : t('adminFinance.payroll.mobileNoSalary')}
             trailing={r.payslip ? <PayslipStatusChip status={r.payslip.status} /> : undefined}
           />
         )}
       />
       <p className="text-xs text-muted">
-        Monthly pay = salary × payable days ÷ working days (weekly off excluded), rounded to the rupee. Payable days = full days + ½ per half day + paid leave
-        (up to the staff member’s allowance) + admin-marked days off. * = days adjusted by the admin. Change the weekly off and half-day hours in Settings → Attendance.
+        {t('adminFinance.payroll.formula')}
       </p>
 
       {values.payslip && (

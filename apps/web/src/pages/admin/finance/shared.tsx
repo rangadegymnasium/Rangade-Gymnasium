@@ -14,31 +14,34 @@ import { formatINR } from '@/lib/money';
 import { useAuth } from '@/app/auth-context';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn, controlStyles, FieldError, Label, Spinner, StatusChip, notify } from '@/components/ui';
+import { translate, useT } from '@/lib/i18n';
 import type { MemberListItem, PaymentMode, PlanType, RolePermissions } from '@/types/domain';
 
 // ---------------------------------------------------------------------------
-// Labels (kept as lookup tables so they can be extracted for Marathi/Hindi later)
+// Labels: lookup tables whose getters read the current language each time they are used.
 // ---------------------------------------------------------------------------
 
+const PAYMENT_MODES: PaymentMode[] = ['cash', 'upi', 'card', 'bank_transfer', 'other'];
+
 export const PAYMENT_MODE_LABEL: Record<PaymentMode, string> = {
-  cash: 'Cash',
-  upi: 'UPI',
-  card: 'Card',
-  bank_transfer: 'Bank transfer',
-  other: 'Other',
+  get cash() { return translate('adminFinance.paymentMode.cash'); },
+  get upi() { return translate('adminFinance.paymentMode.upi'); },
+  get card() { return translate('adminFinance.paymentMode.card'); },
+  get bank_transfer() { return translate('adminFinance.paymentMode.bank_transfer'); },
+  get other() { return translate('adminFinance.paymentMode.otherMode'); },
 };
 
-export const PAYMENT_MODE_OPTIONS = (Object.keys(PAYMENT_MODE_LABEL) as PaymentMode[]).map((value) => ({
+export const PAYMENT_MODE_OPTIONS: Array<{ value: PaymentMode; readonly label: string }> = PAYMENT_MODES.map((value) => ({
   value,
-  label: PAYMENT_MODE_LABEL[value],
+  get label() { return PAYMENT_MODE_LABEL[value]; },
 }));
 
 export const PLAN_TYPE_LABEL: Record<PlanType, string> = {
-  monthly: 'Monthly',
-  quarterly: 'Quarterly',
-  half_yearly: 'Half-yearly',
-  yearly: 'Yearly',
-  custom: 'Custom',
+  get monthly() { return translate('adminFinance.planType.monthly'); },
+  get quarterly() { return translate('adminFinance.planType.quarterly'); },
+  get half_yearly() { return translate('adminFinance.planType.half_yearly'); },
+  get yearly() { return translate('adminFinance.planType.yearly'); },
+  get custom() { return translate('adminFinance.planType.custom'); },
 };
 
 export const PLAN_TYPE_MONTHS: Record<Exclude<PlanType, 'custom'>, number> = {
@@ -215,10 +218,10 @@ export function usePdfDelivery() {
     try {
       const result = await load();
       const outcome = await deliverPdf(result, action, title);
-      if (outcome === 'shared') notify.success('Shared');
-      else if (outcome === 'downloaded') notify.success(action === 'share' ? 'Sharing isn’t available here, so the PDF was downloaded' : 'PDF downloaded');
+      if (outcome === 'shared') notify.success(translate('adminFinance.pdf.shared'));
+      else if (outcome === 'downloaded') notify.success(translate(action === 'share' ? 'adminFinance.pdf.downloadedNoShare' : 'adminFinance.pdf.downloaded'));
     } catch (error) {
-      notify.error('Couldn’t create the PDF', errorText(error));
+      notify.error(translate('adminFinance.pdf.failed'), errorText(error));
     } finally {
       setPendingKey(null);
     }
@@ -258,7 +261,9 @@ export interface MemberPickerProps {
   autoFocus?: boolean;
 }
 
-export function MemberPicker({ label = 'Member', value, onChange, error, required, disabled, autoFocus }: MemberPickerProps) {
+export function MemberPicker({ label: labelProp, value, onChange, error, required, disabled, autoFocus }: MemberPickerProps) {
+  const t = useT();
+  const label = labelProp ?? t('adminFinance.labels.member');
   const id = useId();
   const listId = `${id}-list`;
   const errorId = `${id}-error`;
@@ -292,7 +297,7 @@ export function MemberPicker({ label = 'Member', value, onChange, error, require
                 className="focus-ring inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-info-fg hover:underline lg:min-h-8"
                 onClick={() => { onChange(null); setText(''); setOpen(true); }}
               >
-                <X aria-hidden className="size-4" /> Change
+                <X aria-hidden className="size-4" /> {t('adminFinance.memberPicker.change')}
               </button>
             )}
           </div>
@@ -321,7 +326,7 @@ export function MemberPicker({ label = 'Member', value, onChange, error, require
           autoComplete="off"
           autoFocus={autoFocus}
           disabled={disabled}
-          placeholder="Search name, mobile or member ID"
+          placeholder={t('adminFinance.memberPicker.placeholder')}
           className={cn(controlStyles, 'pl-9')}
           value={text}
           onChange={(e) => { setText(e.target.value); setOpen(true); setActive(0); }}
@@ -339,15 +344,15 @@ export function MemberPicker({ label = 'Member', value, onChange, error, require
         <ul
           id={listId}
           role="listbox"
-          aria-label="Matching members"
+          aria-label={t('adminFinance.memberPicker.listLabel')}
           className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-line bg-surface py-1 shadow-card"
         >
           {query.isFetching && rows.length === 0 && (
-            <li className="flex items-center gap-2 px-3 py-2 text-sm text-muted"><Spinner label="Searching" /> Searching…</li>
+            <li className="flex items-center gap-2 px-3 py-2 text-sm text-muted"><Spinner label={t('adminFinance.memberPicker.searching')} /> {t('adminFinance.memberPicker.searchingDots')}</li>
           )}
           {query.isError && <li className="px-3 py-2 text-sm text-danger-fg">{errorText(query.error)}</li>}
           {!query.isFetching && !query.isError && rows.length === 0 && (
-            <li className="px-3 py-2 text-sm text-muted">No members match “{debounced}”.</li>
+            <li className="px-3 py-2 text-sm text-muted">{t('adminFinance.memberPicker.noMatch', { query: debounced })}</li>
           )}
           {rows.map((m, i) => (
             <li
@@ -368,7 +373,7 @@ export function MemberPicker({ label = 'Member', value, onChange, error, require
           ))}
         </ul>
       )}
-      {!open && debounced.length < 2 && !error && <p className="mt-1 text-xs text-muted">Type at least 2 characters.</p>}
+      {!open && debounced.length < 2 && !error && <p className="mt-1 text-xs text-muted">{t('adminFinance.memberPicker.minChars')}</p>}
       <FieldError id={errorId} message={error} />
     </div>
   );

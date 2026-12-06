@@ -1,4 +1,5 @@
 import type { GymUpdateInput } from '@/lib/api/types';
+import { getLanguage, translateIn } from '@/lib/i18n';
 import type { Gym, GymSettings, PaymentMode } from '@/types/domain';
 import type { ReminderPolicy } from '../comms/template-utils';
 
@@ -10,13 +11,11 @@ export const gymQueryKey = ['gym'] as const;
  */
 export type AllSettings = GymSettings & { reminder_policy?: ReminderPolicy };
 
-export const ALL_PAYMENT_MODES: Array<{ value: PaymentMode; label: string }> = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'upi', label: 'UPI' },
-  { value: 'card', label: 'Card' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'other', label: 'Other' },
-];
+export const ALL_PAYMENT_MODES: PaymentMode[] = ['cash', 'upi', 'card', 'bank_transfer', 'other'];
+
+export function paymentModeLabel(mode: PaymentMode): string {
+  return translateIn(getLanguage(), `adminComms.paymentModes.${mode === 'other' ? 'misc' : mode}`);
+}
 
 export function readSettings(gym: Gym): AllSettings {
   return gym.settings as AllSettings;

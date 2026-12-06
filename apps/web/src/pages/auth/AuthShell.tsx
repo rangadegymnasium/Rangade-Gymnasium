@@ -4,6 +4,8 @@ import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Button, Dialog, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
+import { LanguageMenu } from '@/components/language-picker';
+import { T, translateIn, useLanguage, useT } from '@/lib/i18n';
 
 /**
  * Dark, centred auth canvas (Turbin mood): gym mark, headline, content card and privacy/terms links.
@@ -11,6 +13,7 @@ import { BrandLogo } from '@/components/brand-logo';
  */
 export function AuthShell({ title, subtitle, children, footer }: { title: React.ReactNode; subtitle?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
   useDocumentTheme('dark');
+  const t = useT();
   const { gymName } = useAuth();
   return (
     <div className="theme-dark relative flex min-h-dvh flex-col overflow-hidden bg-canvas text-fg">
@@ -21,10 +24,11 @@ export function AuthShell({ title, subtitle, children, footer }: { title: React.
       <main className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.5rem))]">
         <div className="mb-8 flex items-center gap-3">
           <BrandLogo eager className="size-16 drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]" />
-          <div className="leading-tight">
+          <div className="min-w-0 flex-1 leading-tight">
             <p className="font-display text-lg font-bold tracking-tight">{gymName}</p>
-            <p className="text-xs text-muted">Members, staff and owner</p>
+            <p className="text-xs text-muted">{t('auth.shell.audience')}</p>
           </div>
+          <LanguageMenu className="shrink-0 self-start" />
         </div>
 
         <h1 className="font-display text-[2rem] font-bold leading-[1.1] tracking-tight">{title}</h1>
@@ -45,67 +49,63 @@ export function AuthShell({ title, subtitle, children, footer }: { title: React.
 type LegalDoc = 'privacy' | 'terms' | null;
 
 export function LegalLinks({ className }: { className?: string }) {
+  const t = useT();
   const [open, setOpen] = useState<LegalDoc>(null);
+  const linkClass = 'focus-ring inline-flex min-h-11 items-center rounded px-1 font-semibold text-fg underline-offset-4 hover:underline';
   return (
     <>
       <p className={cn('text-center text-xs text-muted', className)}>
-        By signing in you agree to the{' '}
-        <button type="button" onClick={() => setOpen('terms')} className="focus-ring inline-flex min-h-11 items-center rounded px-1 font-semibold text-fg underline-offset-4 hover:underline">
-          Terms of use
-        </button>{' '}
-        and acknowledge the{' '}
-        <button type="button" onClick={() => setOpen('privacy')} className="focus-ring inline-flex min-h-11 items-center rounded px-1 font-semibold text-fg underline-offset-4 hover:underline">
-          Privacy notice
-        </button>
-        .
+        <T
+          k="auth.shell.legal"
+          values={{
+            terms: <button type="button" onClick={() => setOpen('terms')} className={linkClass}>{t('auth.shell.terms')}</button>,
+            privacy: <button type="button" onClick={() => setOpen('privacy')} className={linkClass}>{t('auth.shell.privacy')}</button>,
+          }}
+        />
       </p>
       <Dialog
         open={open !== null}
         onOpenChange={(next) => !next && setOpen(null)}
-        title={open === 'terms' ? 'Terms of use' : 'Privacy notice'}
-        footer={<Button onClick={() => setOpen(null)}>Close</Button>}
+        title={open === 'terms' ? t('auth.shell.terms') : t('auth.shell.privacy')}
+        footer={<Button onClick={() => setOpen(null)}>{t('common.close')}</Button>}
       >
-        {open === 'terms' ? <TermsText /> : <PrivacyText />}
+        {open === 'terms' ? <TermsText /> : <PrivacyText localized />}
       </Dialog>
     </>
   );
 }
 
-export function PrivacyText() {
+const PRIVACY_SECTIONS = [
+  ['auth.privacy.collectTitle', 'auth.privacy.collect'],
+  ['auth.privacy.whyTitle', 'auth.privacy.why'],
+  ['auth.privacy.whoTitle', 'auth.privacy.who'],
+  ['auth.privacy.providersTitle', 'auth.privacy.providers'],
+  ['auth.privacy.choicesTitle', 'auth.privacy.choices'],
+] as const;
+
+/** Privacy notice text. English unless `localized` (the public landing page stays English for SEO). */
+export function PrivacyText({ localized = false }: { localized?: boolean }) {
+  const language = useLanguage();
+  const lang = localized ? language : 'en';
   return (
     <div className="space-y-3 pb-2 text-sm leading-relaxed text-muted">
-      <p>
-        <strong className="text-fg">What we collect.</strong> Your name, mobile number, optional email and address, emergency contact, membership,
-        payment and invoice records, communication preferences and, only if you choose to share it, a health and safety declaration.
-      </p>
-      <p>
-        <strong className="text-fg">Why.</strong> To run your membership, issue invoices and receipts, send service and fee reminders you have agreed to,
-        and keep you safe while training.
-      </p>
-      <p>
-        <strong className="text-fg">Who can see it.</strong> The gym owner and authorised staff, only as their role requires. Health details are
-        restricted to specifically authorised people and never appear in messages, invoices or attendance screens.
-      </p>
-      <p>
-        <strong className="text-fg">Service providers.</strong> We use hosting, email and WhatsApp providers to deliver the service. They process data
-        only on our instructions.
-      </p>
-      <p>
-        <strong className="text-fg">Your choices.</strong> You can correct your details, ask for a copy, withdraw consent for optional messages, or ask
-        for deletion where the law allows. Some financial records must be kept for legal reasons. Use Profile → Privacy &amp; data in the app, or
-        speak to the gym.
-      </p>
+      {PRIVACY_SECTIONS.map(([title, body]) => (
+        <p key={title}>
+          <strong className="text-fg">{translateIn(lang, title)}</strong> {translateIn(lang, body)}
+        </p>
+      ))}
     </div>
   );
 }
 
 function TermsText() {
+  const t = useT();
   return (
     <div className="space-y-3 pb-2 text-sm leading-relaxed text-muted">
-      <p>This app lets members view their membership and payment records, and lets the gym team run daily operations.</p>
-      <p>Keep your sign-in details private. You are responsible for activity on your account. Tell the gym straight away if you think someone else has access.</p>
-      <p>Membership fees, renewals, freezes and refunds follow the gym’s membership policy. Records in the app are maintained by the gym; contact the gym if something looks wrong.</p>
-      <p>Accounts may be suspended if they are misused. Fitness and health information in the app is not medical advice.</p>
+      <p>{t('auth.terms.app')}</p>
+      <p>{t('auth.terms.private')}</p>
+      <p>{t('auth.terms.fees')}</p>
+      <p>{t('auth.terms.misuse')}</p>
     </div>
   );
 }

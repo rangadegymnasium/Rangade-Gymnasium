@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { LANDING_TITLE, staticHeadTags } from './src/lib/seo';
 
 // One app version for web, Android and iOS: the root package.json "version" (see scripts/sync-native-version.mjs).
 const rootPackage = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8')) as { version: string };
@@ -25,6 +26,16 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    {
+      // Landing SEO in the static HTML: crawlers and link previews read it before any JavaScript runs
+      // (same data the landing page sets at runtime; src/lib/seo.ts).
+      name: 'rangade-static-seo',
+      transformIndexHtml(html) {
+        return html
+          .replace('%RG_TITLE%', LANDING_TITLE.replace(/&/g, '&amp;'))
+          .replace(/^\s*<!-- rg:seo[^\n]*-->$/m, staticHeadTags());
+      },
+    },
     {
       // /version.json — read by app/update-gate.tsx to force an update when a newer build/release is live.
       name: 'rangade-version-json',

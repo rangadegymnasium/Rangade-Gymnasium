@@ -12,6 +12,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useHaptics } from '@/hooks/useHaptics';
 import { Button, Card, Skeleton, StatusChip, cn, notify } from '@/components/ui';
 import type { AttendanceRecord, AttendanceToday, StaffProfile, TaskStatus, TaskType } from '@/types/domain';
+import { intlLocale, translate, useT } from '@/lib/i18n';
 
 /* ------------------------------------------------------------------ */
 /* Query keys                                                          */
@@ -27,15 +28,13 @@ export const staffKeys = {
 };
 
 /* ------------------------------------------------------------------ */
-/* Copy (kept as whole sentences for later Marathi/Hindi extraction)   */
+/* Copy                                                                */
 /* ------------------------------------------------------------------ */
 
-export const TASK_TYPE_LABEL: Record<TaskType, string> = {
-  renewal_follow_up: 'Renewal follow-up',
-  support_request: 'Support request',
-  payment_follow_up: 'Front-desk follow-up',
-  general: 'General',
-};
+/** Task category label in the current language. */
+export function taskTypeLabel(type: TaskType): string {
+  return translate(`staff.taskType.${type}`);
+}
 
 export const OPEN_TASK_STATUSES: TaskStatus[] = ['open', 'in_progress', 'escalated'];
 
@@ -68,12 +67,12 @@ export function minutesBetween(fromIso: string, toMs: number): number {
 }
 
 export function firstName(name: string | null | undefined): string {
-  return (name ?? '').trim().split(/\s+/)[0] || 'there';
+  return (name ?? '').trim().split(/\s+/)[0] || translate('staff.there');
 }
 
 /** Long weekday/date line in IST, e.g. "Thursday, 3 December". */
 export function todayLine(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(now);
 }
 
 /** History window shared by Home + Attendance so both read one cached query: this month or the last 30 days, whichever is longer. */
@@ -202,7 +201,7 @@ export function useAttendanceAction(today: TodayAttendance | undefined) {
           setState({ kind: 'saved', action, at: result.at });
           refreshAll();
         } else {
-          setState({ kind: 'not_saved', action, message: 'The connection dropped before the server received it. Nothing was recorded — you can try again.' });
+          setState({ kind: 'not_saved', action, message: translate('staff.hero.droppedNotSaved') });
         }
       } catch {
         setState({ kind: 'unknown', action });
@@ -217,7 +216,7 @@ export function useAttendanceAction(today: TodayAttendance | undefined) {
       haptics.notify('success');
       const at = action === 'check_in' ? record.check_in_at : record.check_out_at;
       setState({ kind: 'saved', action, at });
-      notify.success(action === 'check_in' ? 'Check-in saved' : 'Check-out saved', at ? `Recorded by the server at ${formatTime(at)}` : undefined);
+      notify.success(translate(action === 'check_in' ? 'staff.hero.checkInSaved' : 'staff.hero.checkOutSaved'), at ? translate('staff.hero.recordedAt', { time: formatTime(at) }) : undefined);
       void qc.invalidateQueries({ queryKey: staffKeys.today });
       refreshAll();
     },
@@ -277,11 +276,8 @@ export function useAttendanceAction(today: TodayAttendance | undefined) {
 /* Attendance hero card (Home + Attendance)                            */
 /* ------------------------------------------------------------------ */
 
-function actionLabel(action: AttendanceAction) {
-  return action === 'check_in' ? 'check-in' : 'check-out';
-}
-
 export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: SaveState; onRecheck: () => void; onDismiss: () => void; busy: boolean }) {
+  const t = useT();
   if (state.kind === 'idle') return null;
   const base = 'mt-4 flex items-start gap-3 rounded-2xl p-3 text-sm';
   if (state.kind === 'saved') {
@@ -289,11 +285,11 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
       <div role="status" aria-live="polite" className={cn(base, 'bg-ink/10 text-ink')}>
         <CheckCircle2 aria-hidden className="mt-0.5 size-5 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">{state.action === 'check_in' ? 'Check-in saved' : 'Check-out saved'}</p>
-          {state.at && <p className="tabular">Server time {formatTime(state.at)}</p>}
+          <p className="font-semibold">{t(state.action === 'check_in' ? 'staff.hero.checkInSaved' : 'staff.hero.checkOutSaved')}</p>
+          {state.at && <p className="tabular">{t('staff.hero.serverTime', { time: formatTime(state.at) })}</p>}
         </div>
         <button type="button" onClick={onDismiss} className="focus-ring -my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-semibold underline">
-          OK
+          {t('staff.hero.ok')}
         </button>
       </div>
     );
@@ -303,7 +299,7 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
       <div role="status" aria-live="polite" className={cn(base, 'bg-ink/10 text-ink')}>
         <RefreshCw aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin" />
         <p>
-          <span className="font-semibold">Checking with the server…</span> The connection dropped. We are confirming whether your {actionLabel(state.action)} was saved.
+          <span className="font-semibold">{t('staff.hero.verifyingTitle')}</span> {t(state.action === 'check_in' ? 'staff.hero.verifyingCheckIn' : 'staff.hero.verifyingCheckOut')}
         </p>
       </div>
     );
@@ -313,12 +309,10 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
       <div role="alert" className={cn(base, 'bg-ink text-fg')}>
         <HelpCircle aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">Not confirmed yet</p>
-          <p className="text-muted">
-            We could not reach the server to confirm your {actionLabel(state.action)}. To avoid a duplicate entry, the button is locked until we can check. Reconnect, then tap “Check status”.
-          </p>
+          <p className="font-semibold">{t('staff.hero.unknownTitle')}</p>
+          <p className="text-muted">{t(state.action === 'check_in' ? 'staff.hero.unknownCheckIn' : 'staff.hero.unknownCheckOut')}</p>
           <Button size="sm" variant="secondary" className="mt-2" onClick={onRecheck} loading={busy} leftIcon={<RefreshCw aria-hidden className="size-4" />}>
-            Check status
+            {t('staff.hero.checkStatus')}
           </Button>
         </div>
       </div>
@@ -328,11 +322,11 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
     <div role="alert" className={cn(base, 'bg-ink text-fg')}>
       <XCircle aria-hidden className="mt-0.5 size-5 shrink-0 text-danger-fg" />
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{state.action === 'check_in' ? 'Check-in not saved' : 'Check-out not saved'}</p>
+        <p className="font-semibold">{t(state.action === 'check_in' ? 'staff.hero.checkInNotSaved' : 'staff.hero.checkOutNotSaved')}</p>
         <p className="text-muted">{state.message}</p>
       </div>
       <button type="button" onClick={onDismiss} className="focus-ring -my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-semibold text-muted underline">
-        Dismiss
+        {t('staff.hero.dismiss')}
       </button>
     </div>
   );
@@ -344,6 +338,7 @@ export function SaveStateNotice({ state, onRecheck, onDismiss, busy }: { state: 
 export function AttendanceHeroCard({ className }: { className?: string }) {
   const query = useTodayAttendance();
   const today = query.data;
+  const t = useT();
   const action = useAttendanceAction(today);
   const now = useNow(30_000);
 
@@ -353,56 +348,56 @@ export function AttendanceHeroCard({ className }: { className?: string }) {
   if (query.isError) {
     return (
       <Card className={cn('rounded-3xl', className)}>
-        <p className="font-display text-lg font-semibold">Attendance could not be loaded</p>
+        <p className="font-display text-lg font-semibold">{t('staff.hero.loadFailed')}</p>
         <p className="mt-1 text-sm text-muted">{userMessageForError(query.error)}</p>
         <Button className="mt-3" variant="secondary" onClick={() => void query.refetch()} loading={query.isRefetching} leftIcon={<RefreshCw aria-hidden className="size-4" />}>
-          Retry
+          {t('common.retry')}
         </Button>
       </Card>
     );
   }
 
-  const t = today!;
-  const active = t.active;
+  const day = today!;
+  const active = day.active;
   const liveMinutes = active?.check_in_at ? minutesBetween(active.check_in_at, now) : null;
-  const dayDone = !active && !t.canCheckIn && t.shifts.length > 0 && !t.blockedStatus;
-  const nextShiftNo = t.shifts.length + 1;
+  const dayDone = !active && !day.canCheckIn && day.shifts.length > 0 && !day.blockedStatus;
+  const nextShiftNo = day.shifts.length + 1;
 
   let chip: { status: string; label?: string };
   let headline: string;
   let sub: string;
-  if (t.blockedStatus) {
-    chip = { status: t.blockedStatus };
-    headline = 'No check-in needed today';
-    sub = 'Today is marked by the admin. Contact the gym owner if this is wrong.';
+  if (day.blockedStatus) {
+    chip = { status: day.blockedStatus };
+    headline = t('staff.hero.blockedHeadline');
+    sub = t('staff.hero.blockedSub');
   } else if (active) {
-    chip = { status: 'checked_in', label: t.splitShifts ? `Checked in · shift ${t.shifts.indexOf(active) + 1}` : undefined };
+    chip = { status: 'checked_in', label: day.splitShifts ? t('staff.hero.checkedInShift', { n: day.shifts.indexOf(active) + 1 }) : undefined };
     headline = formatMinutes(liveMinutes);
-    sub = `On shift since ${formatTime(active.check_in_at)}`;
+    sub = t('staff.hero.onShiftSince', { time: formatTime(active.check_in_at) });
   } else if (dayDone) {
-    chip = { status: 'checked_out', label: 'Shift complete' };
-    headline = formatMinutes(t.recordedMinutes);
-    sub = t.splitShifts ? 'Both shifts are recorded for today.' : 'Today’s shift is recorded.';
-  } else if (t.shifts.length > 0) {
-    chip = { status: 'checked_out', label: 'Between shifts' };
-    headline = formatMinutes(t.recordedMinutes);
-    sub = 'Your first shift is recorded. Check in again when your next shift starts.';
+    chip = { status: 'checked_out', label: t('staff.hero.shiftComplete') };
+    headline = formatMinutes(day.recordedMinutes);
+    sub = t(day.splitShifts ? 'staff.hero.bothRecorded' : 'staff.hero.shiftRecorded');
+  } else if (day.shifts.length > 0) {
+    chip = { status: 'checked_out', label: t('staff.hero.betweenShifts') };
+    headline = formatMinutes(day.recordedMinutes);
+    sub = t('staff.hero.firstRecorded');
   } else {
     chip = { status: 'not_checked_in' };
-    headline = 'Not checked in';
-    sub = 'Check in when your shift starts. The time is taken from the gym server.';
+    headline = t('staff.hero.notCheckedIn');
+    sub = t('staff.hero.notCheckedInSub');
   }
 
-  const primary: AttendanceAction | null = active ? 'check_out' : t.canCheckIn ? 'check_in' : null;
+  const primary: AttendanceAction | null = active ? 'check_out' : day.canCheckIn ? 'check_in' : null;
   const disabled = !action.online || action.locked || action.busy;
-  const primaryLabel = primary === 'check_out' ? 'Check out' : t.shifts.length > 0 ? `Check in · shift ${nextShiftNo}` : 'Check in';
+  const primaryLabel = primary === 'check_out' ? t('staff.hero.checkOut') : day.shifts.length > 0 ? t('staff.hero.checkInShift', { n: nextShiftNo }) : t('staff.hero.checkIn');
 
   return (
     <section aria-labelledby="attendance-hero-title" className={cn('rounded-3xl bg-brand p-5 text-ink shadow-none', className)}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 id="attendance-hero-title" className="text-sm font-semibold text-ink/70">
-            Today’s attendance
+            {t('staff.hero.title')}
           </h2>
           <span className="mt-1 inline-flex rounded-full bg-ink/90 px-1 py-0.5">
             <StatusChip status={chip.status} kind="attendance" label={chip.label} />
@@ -418,13 +413,13 @@ export function AttendanceHeroCard({ className }: { className?: string }) {
       </p>
       <p className="mt-2 text-sm text-ink/75">{sub}</p>
 
-      {t.shifts.length > 0 && (
+      {day.shifts.length > 0 && (
         <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
-          {t.shifts.map((s, i) => (
+          {day.shifts.map((s, i) => (
             <div key={s.id} className="col-span-2 flex items-center justify-between rounded-2xl bg-ink/10 px-3 py-2">
-              <dt className="font-semibold">{t.splitShifts || t.shifts.length > 1 ? `Shift ${i + 1}` : 'Shift'}</dt>
+              <dt className="font-semibold">{day.splitShifts || day.shifts.length > 1 ? t('staff.hero.shiftN', { n: i + 1 }) : t('staff.hero.shift')}</dt>
               <dd className="tabular">
-                {formatTime(s.check_in_at)} → {s.check_out_at ? formatTime(s.check_out_at) : 'now'}
+                {formatTime(s.check_in_at)} → {s.check_out_at ? formatTime(s.check_out_at) : t('staff.hero.now')}
               </dd>
             </div>
           ))}
@@ -439,7 +434,7 @@ export function AttendanceHeroCard({ className }: { className?: string }) {
           onClick={() => action.run(primary)}
           disabled={disabled}
           loading={action.busy}
-          loadingText={primary === 'check_in' ? 'Checking in…' : 'Checking out…'}
+          loadingText={primary === 'check_in' ? t('staff.hero.checkingIn') : t('staff.hero.checkingOut')}
           leftIcon={primary === 'check_in' ? <LogIn aria-hidden className="size-5" /> : <LogOut aria-hidden className="size-5" />}
         >
           {primaryLabel}
@@ -448,12 +443,12 @@ export function AttendanceHeroCard({ className }: { className?: string }) {
 
       {!action.online && (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm font-semibold">
-          <WifiOff aria-hidden className="size-4" /> You’re offline. Attendance can’t be recorded until you reconnect.
+          <WifiOff aria-hidden className="size-4" /> {t('staff.hero.offline')}
         </p>
       )}
       {action.online && primary && !action.locked && action.state.kind === 'idle' && (
         <p className="mt-3 flex items-center gap-2 text-xs text-ink/70">
-          <CloudOff aria-hidden className="size-3.5" /> Saved online only — nothing is stored on this phone.
+          <CloudOff aria-hidden className="size-3.5" /> {t('staff.hero.onlineOnly')}
         </p>
       )}
 

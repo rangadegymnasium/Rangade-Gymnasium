@@ -32,8 +32,17 @@ import { CONSENT_WORDING_VERSION, DEFAULT_HEALTH_FLAG_REASON, PRIVACY_NOTICE_VER
 import { ShareInvoiceWhatsappButton } from '@/components/whatsapp/share-invoice-whatsapp';
 import { CredentialsHandover, LoginPasswordDialog, loginIdForPhone } from './ops/LoginCredentials';
 import { normaliseMobile } from '@/lib/login-id';
+import { T, useT, type TKey } from '@/lib/i18n';
 
-const STEPS = ['Duplicate check', 'Details', 'Privacy & consent', 'Health declaration', 'Plan', 'Payment', 'Invoice'] as const;
+const STEPS = [
+  'adminMembers.registration.steps.duplicate',
+  'adminMembers.registration.steps.details',
+  'adminMembers.registration.steps.privacy',
+  'adminMembers.registration.steps.health',
+  'adminMembers.registration.steps.plan',
+  'adminMembers.registration.steps.payment',
+  'adminMembers.registration.steps.invoice',
+] as const satisfies readonly TKey[];
 
 interface WizardState {
   review: DuplicateReview | null;
@@ -60,6 +69,7 @@ const INITIAL: WizardState = {
 };
 
 export default function AdminMemberRegistration() {
+  const t = useT();
   const qc = useQueryClient();
   const { user, gymName } = useAuth();
   const [step, setStep] = useState(0);
@@ -109,7 +119,7 @@ export default function AdminMemberRegistration() {
         }
         patch({ review: { phone: national, matches: [], override: null } });
       } catch (error) {
-        toast.error('Couldn’t check the mobile number', { description: userMessageForError(error) });
+        toast.error(t('adminMembers.registration.recheckFailed'), { description: userMessageForError(error) });
         return;
       }
     }
@@ -151,7 +161,7 @@ export default function AdminMemberRegistration() {
     onSuccess: ({ member }, consent) => {
       invalidate();
       patch({ member, consent });
-      toast.success('Member created', { description: `Member ID ${member.member_code}` });
+      toast.success(t('adminMembers.registration.memberCreated'), { description: t('adminMembers.registration.memberIdValue', { code: member.member_code }) });
       setStep(3);
     },
     onError: (error) => {
@@ -178,7 +188,7 @@ export default function AdminMemberRegistration() {
     },
     onSuccess: (escalated) => {
       patch({ health: 'submitted', escalated });
-      toast.success('Health declaration saved', escalated ? { description: 'Flagged for owner review' } : undefined);
+      toast.success(t('adminMembers.registration.healthSaved'), escalated ? { description: t('adminMembers.registration.flaggedForReview') } : undefined);
       setStep(4);
     },
   });
@@ -197,7 +207,7 @@ export default function AdminMemberRegistration() {
     onSuccess: ({ membership, invoice }) => {
       invalidate();
       patch({ membership, invoice });
-      toast.success('Membership assigned', invoice ? { description: `Invoice ${invoice.invoice_no} issued` } : undefined);
+      toast.success(t('adminMembers.registration.membershipAssigned'), invoice ? { description: t('adminMembers.registration.invoiceIssued', { number: invoice.invoice_no }) } : undefined);
       setStep(5);
     },
   });
@@ -219,7 +229,7 @@ export default function AdminMemberRegistration() {
       invalidate();
       void qc.invalidateQueries({ queryKey: ['payments'] });
       patch({ payment, invoice: invoice ?? state.invoice });
-      toast.success('Payment recorded', payment.receipt_no ? { description: `Receipt ${payment.receipt_no}` } : undefined);
+      toast.success(t('adminMembers.registration.paymentRecorded'), payment.receipt_no ? { description: t('adminMembers.registration.receiptNo', { number: payment.receipt_no }) } : undefined);
       setStep(6);
     },
   });
@@ -230,25 +240,25 @@ export default function AdminMemberRegistration() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Register member"
-        description="Follow each step with the member present."
+        title={t('adminMembers.registration.title')}
+        description={t('adminMembers.registration.description')}
         backTo="/admin/members"
-        backLabel="Members"
+        backLabel={t('adminMembers.common.members')}
         meta={state.member ? <span className="text-sm font-semibold tabular">{state.member.full_name} · {state.member.member_code}</span> : undefined}
       />
 
       <Stepper current={step} />
 
       <h2 ref={headingRef} tabIndex={-1} className="sr-only">
-        {`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}
+        {t('adminMembers.registration.stepHeading', { step: step + 1, total: STEPS.length, name: t(STEPS[step]!) })}
       </h2>
 
       <div className="mt-5">
         {step === 0 && (
           <>
             {phoneRecheckNotice && (
-              <Notice tone="warn" className="mb-4" title="Please review possible duplicates">
-                The mobile number entered matches an existing member. Review the matches below before continuing.
+              <Notice tone="warn" className="mb-4" title={t('adminMembers.registration.duplicatesTitle')}>
+                {t('adminMembers.registration.duplicatesBody')}
               </Notice>
             )}
             <DuplicateCheckStep
@@ -283,7 +293,7 @@ export default function AdminMemberRegistration() {
             saving={createMember.isPending}
             error={
               createMember.isError && !(isApiError(createMember.error) && createMember.error.code === 'DUPLICATE_MEMBER') ? (
-                <Notice tone="danger" title="The member could not be created">{userMessageForError(createMember.error)}</Notice>
+                <Notice tone="danger" title={t('adminMembers.registration.createFailed')}>{userMessageForError(createMember.error)}</Notice>
               ) : null
             }
           />
@@ -299,24 +309,24 @@ export default function AdminMemberRegistration() {
               setStep(4);
             }}
             saving={saveHealth.isPending}
-            error={saveHealth.isError ? <Notice tone="danger" title="The declaration was not saved">{userMessageForError(saveHealth.error)}</Notice> : null}
+            error={saveHealth.isError ? <Notice tone="danger" title={t('adminMembers.registration.healthFailed')}>{userMessageForError(saveHealth.error)}</Notice> : null}
           />
         )}
 
         {step === 4 && state.member && (
           <Card as="section" aria-labelledby="plan-title">
-            <h2 id="plan-title" className="font-display text-lg font-semibold">Membership plan</h2>
-            <p className="mt-1 text-sm text-muted">Confirm the plan, dates and amount with the member.</p>
+            <h2 id="plan-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.planTitle')}</h2>
+            <p className="mt-1 text-sm text-muted">{t('adminMembers.registration.planDescription')}</p>
             <div className="mt-4">
               {plans.isPending ? (
-                <LoadingState variant="list" label="Loading plans" />
+                <LoadingState variant="list" label={t('adminMembers.registration.loadingPlans')} />
               ) : plans.isError ? (
                 <ErrorState compact error={plans.error} onRetry={() => void plans.refetch()} />
               ) : !plans.data?.some((p) => p.is_active) ? (
                 <EmptyState
-                  title="No active membership plans"
-                  description="Create a plan in Settings first. The member has been saved as an enquiry and you can assign a plan later from their record."
-                  action={<Link to={`/admin/members/${state.member.id}`} className={buttonStyles({ variant: 'secondary' })}>Open member record</Link>}
+                  title={t('adminMembers.registration.noPlansTitle')}
+                  description={t('adminMembers.registration.noPlansDescription')}
+                  action={<Link to={`/admin/members/${state.member.id}`} className={buttonStyles({ variant: 'secondary' })}>{t('adminMembers.registration.openRecord')}</Link>}
                 />
               ) : (
                 <>
@@ -327,11 +337,11 @@ export default function AdminMemberRegistration() {
                     memberId={state.member.id}
                     defaultStart={state.details?.joined_on && state.details.joined_on >= gymToday() ? state.details.joined_on : gymToday()}
                     onSubmit={(v) => createMembership.mutate(v)}
-                    submitLabel="Assign plan and issue invoice"
+                    submitLabel={t('adminMembers.registration.assignAndInvoice')}
                     saving={createMembership.isPending}
                   />
                   {createMembership.isError && (
-                    <Notice tone="danger" className="mt-4" title="The membership was not created">{userMessageForError(createMembership.error)}</Notice>
+                    <Notice tone="danger" className="mt-4" title={t('adminMembers.registration.membershipFailed')}>{userMessageForError(createMembership.error)}</Notice>
                   )}
                 </>
               )}
@@ -360,7 +370,7 @@ export default function AdminMemberRegistration() {
 
       {memberCreated && step >= 3 && step < 6 && (
         <p className="mt-6 text-center text-xs text-muted">
-          The member record is saved. If you stop here, you can finish the remaining steps from <Link className="underline" to={`/admin/members/${state.member!.id}`}>their record</Link>.
+          <T k="adminMembers.registration.savedHint" values={{ link: <Link className="underline" to={`/admin/members/${state.member!.id}`}>{t('adminMembers.registration.theirRecord')}</Link> }} />
         </p>
       )}
 
@@ -371,17 +381,19 @@ export default function AdminMemberRegistration() {
 /* ------------------------------------------------------------------ */
 
 function Stepper({ current }: { current: number }) {
+  const t = useT();
   return (
-    <nav aria-label="Registration progress">
+    <nav aria-label={t('adminMembers.registration.progress')}>
       {/* Phones: one compact line instead of seven step bubbles wrapping over three rows. */}
       <p className="text-sm font-semibold text-fg sm:hidden" aria-current="step">
-        <span className="tabular text-muted">Step {current + 1} of {STEPS.length} · </span>{STEPS[current]}
+        <span className="tabular text-muted">{t('adminMembers.registration.stepOf', { step: current + 1, total: STEPS.length })}</span>{t(STEPS[current]!)}
       </p>
       <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken sm:hidden">
         <div className="h-full rounded-full bg-brand" style={{ width: `${((current + 1) / STEPS.length) * 100}%` }} />
       </div>
       <ol className="hidden flex-wrap gap-2 pb-1 sm:flex">
-        {STEPS.map((label, i) => {
+        {STEPS.map((stepKey, i) => {
+          const label = t(stepKey);
           const done = i < current;
           const active = i === current;
           return (
@@ -398,7 +410,7 @@ function Stepper({ current }: { current: number }) {
               </span>
               <span className={cn('text-sm', active ? 'font-semibold text-fg' : 'text-muted', !active && 'sr-only md:not-sr-only')}>
                 {label}
-                {done && <span className="sr-only"> (completed)</span>}
+                {done && <span className="sr-only">{t('adminMembers.registration.completed')}</span>}
               </span>
               {i < STEPS.length - 1 && <span aria-hidden className="h-px w-4 bg-line md:w-6" />}
             </li>
@@ -428,14 +440,15 @@ function PaymentStep({
   onPay: (values: PaymentSubmit) => void;
   onPending: () => void;
 }) {
+  const t = useT();
   const [choice, setChoice] = useState<'now' | 'pending'>(canRecord && hasInvoice && balanceMinor > 0 ? 'now' : 'pending');
   return (
     <Card as="section" aria-labelledby="pay-title">
-      <h2 id="pay-title" className="font-display text-lg font-semibold">Payment</h2>
+      <h2 id="pay-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.payment.title')}</h2>
       <p className="mt-1 text-sm text-muted">
-        Total payable <span className="font-semibold tabular text-fg">{formatINR(totalMinor)}</span>. Record what the member pays now, or mark it pending.
+        <T k="adminMembers.registration.payment.totalPayable" values={{ amount: <span className="font-semibold tabular text-fg">{formatINR(totalMinor)}</span> }} />
       </p>
-      <div role="radiogroup" aria-label="Payment" className="mt-4 grid gap-2 sm:grid-cols-2">
+      <div role="radiogroup" aria-label={t('adminMembers.registration.payment.title')} className="mt-4 grid gap-2 sm:grid-cols-2">
         {(['now', 'pending'] as const).map((value) => (
           <button
             key={value}
@@ -449,24 +462,24 @@ function PaymentStep({
               choice === value ? 'border-brand bg-brand/10' : 'border-line bg-surface',
             )}
           >
-            <span className="block font-semibold">{value === 'now' ? 'Record payment now' : 'Mark as pending'}</span>
-            <span className="block text-xs text-muted">{value === 'now' ? 'Cash, UPI, card or bank transfer' : 'Reminders follow the configured schedule'}</span>
+            <span className="block font-semibold">{value === 'now' ? t('adminMembers.registration.payment.now') : t('adminMembers.registration.payment.pending')}</span>
+            <span className="block text-xs text-muted">{value === 'now' ? t('adminMembers.registration.payment.nowHint') : t('adminMembers.registration.payment.pendingHint')}</span>
           </button>
         ))}
       </div>
-      {!canRecord && <Notice tone="info" className="mt-3">Your account cannot record payments. Mark the fee pending; an authorised admin can record it later.</Notice>}
+      {!canRecord && <Notice tone="info" className="mt-3">{t('adminMembers.registration.payment.cannotRecord')}</Notice>}
 
       {choice === 'now' ? (
         <div className="mt-5 space-y-4">
           <PaymentForm formId="reg-payment" balanceMinor={balanceMinor} onSubmit={onPay} />
-          {error && <Notice tone="danger" title="The payment was not recorded">{error}</Notice>}
+          {error && <Notice tone="danger" title={t('adminMembers.registration.payment.failed')}>{error}</Notice>}
           <div className="flex justify-end">
-            <Button type="submit" form="reg-payment" loading={saving} loadingText="Recording…">Record payment</Button>
+            <Button type="submit" form="reg-payment" loading={saving} loadingText={t('adminMembers.registration.payment.recording')}>{t('adminMembers.registration.payment.record')}</Button>
           </div>
         </div>
       ) : (
         <div className="mt-5 flex justify-end">
-          <Button onClick={onPending}>Continue with fee pending</Button>
+          <Button onClick={onPending}>{t('adminMembers.registration.payment.continuePending')}</Button>
         </div>
       )}
     </Card>
@@ -474,6 +487,7 @@ function PaymentStep({
 }
 
 function DoneStep({ state }: { state: WizardState }) {
+  const t = useT();
   const member = state.member!;
   const payment = state.payment && state.payment !== 'pending' ? state.payment : null;
   const invoice = state.invoice;
@@ -482,21 +496,21 @@ function DoneStep({ state }: { state: WizardState }) {
     meta: { silentError: true },
     mutationFn: async (share: boolean) => {
       const file = await api.invoices.pdf(invoice!.id);
-      if (share) return shareOrDownload(file.blob, file.filename, `Invoice ${invoice!.invoice_no}`);
+      if (share) return shareOrDownload(file.blob, file.filename, t('adminMembers.registration.done.invoiceTitle', { number: invoice!.invoice_no }));
       downloadBlob(file.blob, file.filename);
       return 'downloaded' as const;
     },
-    onError: (e) => toast.error('Couldn’t create the invoice PDF', { description: userMessageForError(e) }),
+    onError: (e) => toast.error(t('adminMembers.registration.done.invoicePdfFailed'), { description: userMessageForError(e) }),
   });
   const receiptPdf = useMutation({
     meta: { silentError: true },
     mutationFn: async (share: boolean) => {
       const file = await api.payments.receiptPdf(payment!.id);
-      if (share) return shareOrDownload(file.blob, file.filename, `Receipt ${payment!.receipt_no ?? ''}`);
+      if (share) return shareOrDownload(file.blob, file.filename, t('adminMembers.registration.done.receiptTitle', { number: payment!.receipt_no ?? '' }));
       downloadBlob(file.blob, file.filename);
       return 'downloaded' as const;
     },
-    onError: (e) => toast.error('Couldn’t create the receipt PDF', { description: userMessageForError(e) }),
+    onError: (e) => toast.error(t('adminMembers.registration.done.receiptPdfFailed'), { description: userMessageForError(e) }),
   });
 
   const qc = useQueryClient();
@@ -513,22 +527,22 @@ function DoneStep({ state }: { state: WizardState }) {
     <div className="space-y-5">
       <Card as="section" className="text-center" aria-labelledby="done-title">
         <CheckCircle2 aria-hidden className="mx-auto size-12 text-positive-fg" />
-        <h2 id="done-title" className="mt-2 font-display text-2xl font-bold">Registration complete</h2>
-        <p className="mt-1 text-sm text-muted">{member.full_name} is registered with member ID <span className="font-semibold tabular text-fg">{member.member_code}</span>.</p>
+        <h2 id="done-title" className="mt-2 font-display text-2xl font-bold">{t('adminMembers.registration.done.title')}</h2>
+        <p className="mt-1 text-sm text-muted"><T k="adminMembers.registration.done.registered" values={{ name: member.full_name, code: <span className="font-semibold tabular text-fg">{member.member_code}</span> }} /></p>
       </Card>
 
       <Card as="section">
         <DescriptionList
           columns={2}
           items={[
-            { label: 'Plan', value: state.membership ? `${state.membership.plan_name}` : 'Not assigned' },
-            { label: 'Period', value: state.membership ? <span className="tabular">{formatDate(state.membership.start_date)} – {formatDate(state.membership.end_date)}</span> : '—' },
-            { label: 'Invoice', value: invoice ? <span className="tabular">{invoice.invoice_no}</span> : 'Not issued' },
-            { label: 'Payment', value: payment ? <span className="tabular">{formatINR(payment.amount_minor)} · {payment.receipt_no ?? ''}</span> : <StatusChip status="pending" kind="payment" /> },
-            { label: 'Balance', value: <span className="tabular">{formatINR(invoice?.balance_minor ?? state.membership?.outstanding_minor ?? 0)}</span> },
+            { label: t('adminMembers.registration.done.plan'), value: state.membership ? `${state.membership.plan_name}` : t('adminMembers.registration.done.notAssigned') },
+            { label: t('adminMembers.registration.done.period'), value: state.membership ? <span className="tabular">{formatDate(state.membership.start_date)} – {formatDate(state.membership.end_date)}</span> : '—' },
+            { label: t('adminMembers.registration.done.invoice'), value: invoice ? <span className="tabular">{invoice.invoice_no}</span> : t('adminMembers.registration.done.notIssued') },
+            { label: t('adminMembers.registration.done.payment'), value: payment ? <span className="tabular">{formatINR(payment.amount_minor)} · {payment.receipt_no ?? ''}</span> : <StatusChip status="pending" kind="payment" /> },
+            { label: t('adminMembers.registration.done.balance'), value: <span className="tabular">{formatINR(invoice?.balance_minor ?? state.membership?.outstanding_minor ?? 0)}</span> },
             {
-              label: 'Health declaration',
-              value: state.health === 'submitted' ? (state.escalated ? 'Saved · flagged for owner review' : 'Saved') : 'To be completed by the member',
+              label: t('adminMembers.registration.done.health'),
+              value: state.health === 'submitted' ? (state.escalated ? t('adminMembers.registration.done.healthSavedFlagged') : t('adminMembers.registration.done.healthSaved')) : t('adminMembers.registration.done.healthDeferred'),
             },
           ]}
         />
@@ -536,15 +550,15 @@ function DoneStep({ state }: { state: WizardState }) {
 
       {(invoice || payment) && (
         <Card as="section" aria-labelledby="docs-title">
-          <h2 id="docs-title" className="font-display text-lg font-semibold">Share documents with the member</h2>
+          <h2 id="docs-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.done.shareTitle')}</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {invoice && (
               <>
                 <Button variant="secondary" leftIcon={<Download aria-hidden className="size-4" />} loading={invoicePdf.isPending && invoicePdf.variables === false} onClick={() => invoicePdf.mutate(false)}>
-                  Download invoice
+                  {t('adminMembers.registration.done.downloadInvoice')}
                 </Button>
                 <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={invoicePdf.isPending && invoicePdf.variables === true} onClick={() => invoicePdf.mutate(true)}>
-                  Share invoice
+                  {t('adminMembers.registration.done.shareInvoice')}
                 </Button>
                 <ShareInvoiceWhatsappButton invoiceId={invoice.id} invoiceNo={invoice.invoice_no} status={invoice.status} />
               </>
@@ -552,29 +566,29 @@ function DoneStep({ state }: { state: WizardState }) {
             {payment && (
               <>
                 <Button variant="secondary" leftIcon={<Receipt aria-hidden className="size-4" />} loading={receiptPdf.isPending && receiptPdf.variables === false} onClick={() => receiptPdf.mutate(false)}>
-                  Download receipt
+                  {t('adminMembers.registration.done.downloadReceipt')}
                 </Button>
                 <Button variant="secondary" leftIcon={<Share2 aria-hidden className="size-4" />} loading={receiptPdf.isPending && receiptPdf.variables === true} onClick={() => receiptPdf.mutate(true)}>
-                  Share receipt
+                  {t('adminMembers.registration.done.shareReceipt')}
                 </Button>
               </>
             )}
           </div>
-          <p className="mt-2 text-xs text-muted">A copy is also available in the member’s account.</p>
+          <p className="mt-2 text-xs text-muted">{t('adminMembers.registration.done.copyInAccount')}</p>
         </Card>
       )}
 
       {registrationPassword ? (
         <CredentialsHandover name={member.full_name} loginId={loginIdForPhone(member.phone)} password={registrationPassword} member passwordIsMobile={registrationUsesMobile} />
       ) : (
-        <Notice tone={hasLogin ? 'positive' : 'info'} icon={<KeyRound />} title={hasLogin ? 'Member app login created' : 'No member app login yet'}>
+        <Notice tone={hasLogin ? 'positive' : 'info'} icon={<KeyRound />} title={hasLogin ? t('adminMembers.registration.done.loginCreated') : t('adminMembers.registration.done.noLogin')}>
           {hasLogin
-            ? `The member signs in with their full name (${member.full_name}) and their password. If it is lost, reset it to their mobile number from the member’s record.`
-            : 'No login was created at registration. The member can simply sign in with their full name and mobile number, and the login is created automatically. You can also create one now or later from the member’s record.'}
+            ? t('adminMembers.registration.done.loginCreatedBody', { name: member.full_name })
+            : t('adminMembers.registration.done.noLoginBody')}
           {!hasLogin && (
             <div className="mt-3">
               <Button size="sm" variant="secondary" leftIcon={<KeyRound aria-hidden className="size-4" />} onClick={() => setLoginDialog(true)}>
-                Create member login
+                {t('adminMembers.registration.done.createLogin')}
               </Button>
             </div>
           )}
@@ -591,14 +605,14 @@ function DoneStep({ state }: { state: WizardState }) {
         onSaved={() => {
           setLoginCreatedNow(true);
           void qc.invalidateQueries({ queryKey: ['member', member.id] });
-          toast.success('Member login created', { description: `${member.full_name} signs in with their full name and the password you chose.` });
+          toast.success(t('adminMembers.detail.loginCreated'), { description: t('adminMembers.detail.loginCreatedDescription', { name: member.full_name }) });
         }}
       />
 
       <div className="flex flex-wrap justify-end gap-2">
-        <Link to="/admin/members/new" reloadDocument className={buttonStyles({ variant: 'secondary' })}>Register another</Link>
+        <Link to="/admin/members/new" reloadDocument className={buttonStyles({ variant: 'secondary' })}>{t('adminMembers.registration.done.registerAnother')}</Link>
         <Link to={`/admin/members/${member.id}`} className={buttonStyles({ variant: 'primary' })}>
-          <FileText aria-hidden className="size-4" /> Open member record
+          <FileText aria-hidden className="size-4" /> {t('adminMembers.registration.openRecord')}
         </Link>
       </div>
     </div>

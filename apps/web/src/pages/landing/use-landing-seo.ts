@@ -1,47 +1,8 @@
 import { useEffect } from 'react';
 import { GYM_FACTS } from '@/lib/gym-facts';
+import { LANDING_META as META, LANDING_TITLE, gymJsonLd } from '@/lib/seo';
 
-export const LANDING_TITLE = 'Rangade Gymnasium — Gym in Nalasopara East, Vasai-Virar';
-export const LANDING_DESCRIPTION =
-  'Rangade Gymnasium, Damodar Nagar, Nalasopara East (Vasai-Virar). Call +91 73855 41771 to join. Members get the Rangade app for membership, UPI payments, reminders and receipts.';
-
-/** JSON-LD with ONLY verified facts (no ratings, reviews, prices or timings). */
-export function gymJsonLd(): Record<string, unknown> {
-  return {
-    '@context': 'https://schema.org',
-    '@type': ['ExerciseGym', 'LocalBusiness'],
-    '@id': `${GYM_FACTS.siteUrl}/#gym`,
-    name: GYM_FACTS.name,
-    legalName: GYM_FACTS.legalName,
-    url: `${GYM_FACTS.siteUrl}/`,
-    telephone: GYM_FACTS.phoneE164,
-    email: GYM_FACTS.email,
-    image: `${GYM_FACTS.siteUrl}/pwa-512x512.png`,
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: `${GYM_FACTS.addressLine1}, ${GYM_FACTS.addressLine2}`,
-      addressLocality: `${GYM_FACTS.locality}, ${GYM_FACTS.city}`,
-      addressRegion: GYM_FACTS.state,
-      postalCode: GYM_FACTS.postalCode,
-      addressCountry: GYM_FACTS.country,
-    },
-  };
-}
-
-const META: Array<[attr: 'name' | 'property', key: string, value: string]> = [
-  ['name', 'description', LANDING_DESCRIPTION],
-  ['property', 'og:type', 'website'],
-  ['property', 'og:site_name', GYM_FACTS.name],
-  ['property', 'og:title', LANDING_TITLE],
-  ['property', 'og:description', LANDING_DESCRIPTION],
-  ['property', 'og:url', `${GYM_FACTS.siteUrl}/`],
-  ['property', 'og:image', `${GYM_FACTS.siteUrl}/pwa-512x512.png`],
-  ['property', 'og:locale', 'en_IN'],
-  ['name', 'twitter:card', 'summary'],
-  ['name', 'twitter:title', LANDING_TITLE],
-  ['name', 'twitter:description', LANDING_DESCRIPTION],
-  ['name', 'robots', 'index, follow'],
-];
+export { LANDING_DESCRIPTION, LANDING_TITLE, gymJsonLd } from '@/lib/seo';
 
 /** Sets title/meta/canonical/JSON-LD for the landing page and restores the previous values on unmount. */
 export function useLandingSeo() {

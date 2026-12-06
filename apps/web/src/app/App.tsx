@@ -34,6 +34,7 @@ const AdminInvoices = lazy(() => import('@/pages/admin/Invoices'));
 const AdminStaff = lazy(() => import('@/pages/admin/Staff'));
 const AdminAttendance = lazy(() => import('@/pages/admin/Attendance'));
 const AdminPayroll = lazy(() => import('@/pages/admin/payroll/Payroll'));
+const AdminTimetable = lazy(() => import('@/pages/admin/timetable/Timetable'));
 const AdminReports = lazy(() => import('@/pages/admin/Reports'));
 const AdminNotifications = lazy(() => import('@/pages/admin/Notifications'));
 const AdminSettings = lazy(() => import('@/pages/admin/Settings'));
@@ -56,6 +57,7 @@ const StaffMemberSummary = lazy(() => import('@/pages/staff/MemberSummary'));
 const StaffTasks = lazy(() => import('@/pages/staff/Tasks'));
 const StaffProfile = lazy(() => import('@/pages/staff/Profile'));
 const StaffPayslips = lazy(() => import('@/pages/staff/Payslips'));
+const StaffTimetable = lazy(() => import('@/pages/staff/Timetable'));
 
 const MemberHome = lazy(() => import('@/pages/member/Home'));
 const MemberMembership = lazy(() => import('@/pages/member/Membership'));
@@ -65,6 +67,9 @@ const MemberProfile = lazy(() => import('@/pages/member/Profile'));
 const MemberHealth = lazy(() => import('@/pages/member/Health'));
 const MemberNotifications = lazy(() => import('@/pages/member/Notifications'));
 const MemberSupport = lazy(() => import('@/pages/member/Support'));
+const MemberTimetable = lazy(() => import('@/pages/member/Timetable'));
+const MemberBody = lazy(() => import('@/pages/member/body/Body'));
+const MemberGoals = lazy(() => import('@/pages/member/goals/Goals'));
 
 // Service worker + update prompt: web/PWA production builds only, never in the Capacitor shell.
 // Optional: if its chunk cannot be downloaded (flaky mobile network) the app must keep working, so a failed
@@ -176,6 +181,7 @@ export default function App() {
             <Route path="staff" element={<AdminStaff />} />
             <Route path="attendance" element={<AdminAttendance />} />
             <Route path="payroll" element={<AdminPayroll />} />
+            <Route path="timetable" element={<AdminTimetable />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="notifications" element={<AdminNotifications />} />
             <Route path="reminders" element={<Navigate to="/admin/notifications" replace />} />
@@ -195,6 +201,7 @@ export default function App() {
             <Route path="tasks" element={<StaffTasks />} />
             <Route path="profile" element={<StaffProfile />} />
             <Route path="payslips" element={<StaffPayslips />} />
+            <Route path="timetable" element={<StaffTimetable />} />
             <Route path="whatsapp" element={<WhatsappQueue />} />
             <Route path="upi" element={<StaffUpiDesk />} />
             <Route path="*" element={<Navigate to="/staff" replace />} />
@@ -208,6 +215,9 @@ export default function App() {
             <Route path="health" element={<MemberHealth />} />
             <Route path="notifications" element={<MemberNotifications />} />
             <Route path="support" element={<MemberSupport />} />
+            <Route path="timetable" element={<MemberTimetable />} />
+            <Route path="body" element={<MemberBody />} />
+            <Route path="goals" element={<MemberGoals />} />
             <Route path="buy" element={<MemberBuyMembership />} />
             <Route path="upi/:id" element={<MemberUpiOrder />} />
             <Route path="*" element={<Navigate to="/member" replace />} />

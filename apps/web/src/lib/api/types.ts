@@ -2,6 +2,9 @@ import type { CouponsApi } from '@/lib/api/modules/coupons';
 import type { ImportsApi } from '@/lib/api/modules/imports';
 import type { UpiApi } from '@/types/upi';
 import type { PayrollApi } from '@/types/payroll';
+import type { TimetableApi } from '@/types/timetable';
+import type { BodyApi } from '@/types/body';
+import type { GoalsApi } from '@/types/goals';
 import type { PublicSiteApi } from '@/types/public-site';
 import type { InvoiceShareApi, WhatsappApi } from '@/types/whatsapp';
 import type {
@@ -201,6 +204,8 @@ export interface AppApi {
     updatePassword(password: string): Promise<void>;
     /** Members (and the admin) change their own password after confirming the current one. Staff passwords are set only by the admin. */
     changePassword(currentPassword: string, newPassword: string): Promise<void>;
+    /** Saves the signed-in user's app language to their own profile (profile_set_language, 11.12). */
+    setPreferredLanguage(language: 'en' | 'hi' | 'mr'): Promise<void>;
     refreshSession(): Promise<void>;
     onAuthStateChange(callback: () => void): () => void;
   };
@@ -381,4 +386,10 @@ export interface AppApi {
   imports: ImportsApi;
   /** Staff salary, advances and monthly payroll (admins with manage_staff); staff read their own finalised payslips. */
   payroll: PayrollApi;
+  /** Exercise timetable: members read (everyone + own personal plans); admins and trainers manage. */
+  timetable: TimetableApi;
+  /** BMI and body measurements (health-type data): own member, or admin/staff with health access (logged). */
+  body: BodyApi;
+  /** Fitness goals with reminders: a member manages their own; admin/staff read-only (weight goals need health access). */
+  goals: GoalsApi;
 }

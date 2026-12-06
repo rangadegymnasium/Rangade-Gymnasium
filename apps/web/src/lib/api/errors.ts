@@ -1,3 +1,5 @@
+import { translate } from '@/lib/i18n/store';
+
 export type ApiErrorCode =
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'
@@ -32,9 +34,9 @@ export function userMessageForError(error: unknown): string {
   if (isApiError(error)) return error.message;
   if (error instanceof Error) {
     if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
-      return 'Network unavailable. Check your connection and try again.';
+      return translate('common.error.network');
     }
     return error.message;
   }
-  return 'Something went wrong. Please try again.';
+  return translate('common.error.generic');
 }

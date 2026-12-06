@@ -7,6 +7,7 @@ import { canViewHealth } from '@/lib/permissions';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
+import { hasKey, translateIn, useLanguage, useT } from '@/lib/i18n';
 import {
   Button,
   Card,
@@ -30,43 +31,46 @@ import { HealthStep, type HealthStepValues } from './registration-health';
  * health-access permission; the backend logs every access (health.list). Health data never appears elsewhere.
  */
 export function HealthTab({ member }: { member: MemberDetail }) {
+  const t = useT();
   const { user } = useAuth();
   // `health_restricted` is the server's answer for this viewer; it wins over the client-side permission check.
   const allowed = canViewHealth(user?.role, user?.permissions) && !member.health_restricted;
   const [revealed, setRevealed] = useState(false);
 
   if (!allowed) {
-    return <PermissionDenied title="Health information is restricted" description="Only the owner and specifically authorised staff can view health declarations." />;
+    return <PermissionDenied title={t('adminMembers.health.restrictedTitle')} description={t('adminMembers.health.restrictedDescription')} />;
   }
 
   if (!revealed) {
     return (
       <Card className="flex flex-col items-center gap-3 py-10 text-center">
         <Lock aria-hidden className="size-8 text-muted" />
-        <p className="font-display text-base font-semibold">Health declaration</p>
-        <p className="max-w-md text-sm text-muted">Viewing this information is recorded in the access log with your name and the time. Open it only when needed for the member’s safety.</p>
-        <Button leftIcon={<Eye aria-hidden className="size-4" />} onClick={() => setRevealed(true)}>View health declaration</Button>
+        <p className="font-display text-base font-semibold">{t('adminMembers.health.title')}</p>
+        <p className="max-w-md text-sm text-muted">{t('adminMembers.health.logNotice')}</p>
+        <Button leftIcon={<Eye aria-hidden className="size-4" />} onClick={() => setRevealed(true)}>{t('adminMembers.health.view')}</Button>
       </Card>
     );
   }
   return <HealthContent member={member} />;
 }
 
-const FIELDS: Array<{ key: keyof HealthDeclaration; label: string }> = [
-  { key: 'injuries', label: 'Injuries' },
-  { key: 'physical_limitations', label: 'Physical limitations' },
-  { key: 'allergies', label: 'Allergies' },
-  { key: 'ongoing_conditions', label: 'Ongoing conditions' },
-  { key: 'medical_clearance_note', label: 'Medical clearance note' },
-];
+const FIELDS = [
+  { key: 'injuries', labelKey: 'adminMembers.health.fields.injuries' },
+  { key: 'physical_limitations', labelKey: 'adminMembers.health.fields.physical_limitations' },
+  { key: 'allergies', labelKey: 'adminMembers.health.fields.allergies' },
+  { key: 'ongoing_conditions', labelKey: 'adminMembers.health.fields.ongoing_conditions' },
+  { key: 'medical_clearance_note', labelKey: 'adminMembers.health.fields.medical_clearance_note' },
+] as const satisfies ReadonlyArray<{ key: keyof HealthDeclaration; labelKey: string }>;
 
-const ACCESS_KIND_LABEL: Record<string, string> = {
-  profile_view: 'viewed the declaration',
-  history_view: 'viewed version history',
-  export: 'exported',
-};
+/** Access-log action label (keys follow the API values); unknown kinds show the raw value. */
+function accessKindLabel(language: ReturnType<typeof useLanguage>, kind: string): string {
+  const key = `adminMembers.health.accessKind.${kind}`;
+  return hasKey(key) ? translateIn(language, key) : kind;
+}
 
 function HealthContent({ member }: { member: MemberDetail }) {
+  const t = useT();
+  const language = useLanguage();
   const qc = useQueryClient();
   const { user } = useAuth();
   const isOwner = user?.role === 'admin';
@@ -94,12 +98,12 @@ function HealthContent({ member }: { member: MemberDetail }) {
     onSuccess: (d) => {
       refreshHealth();
       setSelected(d.id);
-      toast.success(`Declaration version ${d.version} saved`);
+      toast.success(t('adminMembers.health.versionSaved', { version: d.version }));
       setEditing(false);
     },
   });
 
-  if (versions.isPending) return <LoadingState variant="detail" label="Loading health declaration" />;
+  if (versions.isPending) return <LoadingState variant="detail" label={t('adminMembers.health.loading')} />;
   if (versions.isError) {
     if ((versions.error as { code?: string }).code === 'FORBIDDEN') return <PermissionDenied />;
     return <ErrorState error={versions.error} onRetry={() => void versions.refetch()} />;
@@ -109,23 +113,23 @@ function HealthContent({ member }: { member: MemberDetail }) {
 
   return (
     <div className="space-y-4">
-      <Notice tone="info" icon={<Lock />}>Restricted information. Do not copy it to notes, messages or invoices. The gym does not give medical advice.</Notice>
+      <Notice tone="info" icon={<Lock />}>{t('adminMembers.health.restrictedNotice')}</Notice>
 
       {!current ? (
-        <EmptyState icon={<HeartPulse />} title="No health declaration yet" description="The member can complete it from the member app, or you can record it with them now." action={<Button onClick={() => setEditing(true)}>Record declaration</Button>} />
+        <EmptyState icon={<HeartPulse />} title={t('adminMembers.health.emptyTitle')} description={t('adminMembers.health.emptyDescription')} action={<Button onClick={() => setEditing(true)}>{t('adminMembers.health.record')}</Button>} />
       ) : (
         <Card as="section" aria-labelledby="hd-title">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 id="hd-title" className="font-display text-lg font-semibold">Declaration version {current.version}</h2>
-              <p className="text-sm tabular text-muted">Submitted {formatDateTime(current.submitted_at)} · acknowledgement {current.acknowledgement_version}</p>
+              <h2 id="hd-title" className="font-display text-lg font-semibold">{t('adminMembers.health.versionTitle', { version: current.version })}</h2>
+              <p className="text-sm tabular text-muted">{t('adminMembers.health.submitted', { date: formatDateTime(current.submitted_at), version: current.acknowledgement_version })}</p>
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              {current.is_current ? <Chip tone="positive">Current</Chip> : <Chip>Previous version</Chip>}
+              {current.is_current ? <Chip tone="positive">{t('adminMembers.health.current')}</Chip> : <Chip>{t('adminMembers.health.previous')}</Chip>}
               {list.length > 1 && (
-                <Select aria-label="Version" value={current.id} onChange={(e) => setSelected(e.target.value)} options={list.map((d) => ({ value: d.id, label: `Version ${d.version}${d.is_current ? ' (current)' : ''}` }))} className="w-48" />
+                <Select aria-label={t('adminMembers.health.versionLabel')} value={current.id} onChange={(e) => setSelected(e.target.value)} options={list.map((d) => ({ value: d.id, label: t(d.is_current ? 'adminMembers.health.versionOptionCurrent' : 'adminMembers.health.versionOption', { version: d.version }) }))} className="w-48" />
               )}
-              <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>Record new version</Button>
+              <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>{t('adminMembers.health.recordNew')}</Button>
             </div>
           </div>
           <ReviewStatus declaration={current} isOwner={isOwner} onFlag={() => setFlagOpen(true)} onMarkReviewed={() => setReviewOpen(true)} />
@@ -133,30 +137,30 @@ function HealthContent({ member }: { member: MemberDetail }) {
             className="mt-4"
             columns={2}
             items={[
-              ...FIELDS.map((f) => ({ label: f.label, value: (current[f.key] as string | null) || <span className="text-muted">Nothing declared</span> })),
-              { label: 'Emergency contact', value: <span className="tabular">{current.emergency_contact_name} · {displayPhone(current.emergency_contact_phone)}</span> },
+              ...FIELDS.map((f) => ({ label: t(f.labelKey), value: (current[f.key] as string | null) || <span className="text-muted">{t('adminMembers.health.nothingDeclared')}</span> })),
+              { label: t('adminMembers.health.emergencyContact'), value: <span className="tabular">{current.emergency_contact_name} · {displayPhone(current.emergency_contact_phone)}</span> },
             ]}
           />
         </Card>
       )}
 
       <Card as="section" aria-labelledby="hd-log">
-        <h2 id="hd-log" className="font-display text-base font-semibold">Access log</h2>
-        <p className="text-sm text-muted">Everyone who opened this member’s health information, newest first.</p>
+        <h2 id="hd-log" className="font-display text-base font-semibold">{t('adminMembers.health.accessLog')}</h2>
+        <p className="text-sm text-muted">{t('adminMembers.health.accessLogDescription')}</p>
         {log.isPending ? (
-          <LoadingState label="Loading access log" />
+          <LoadingState label={t('adminMembers.health.loadingLog')} />
         ) : log.isError ? (
           <ErrorState compact error={log.error} onRetry={() => void log.refetch()} />
         ) : log.data.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No recorded views yet.</p>
+          <p className="mt-2 text-sm text-muted">{t('adminMembers.health.noViews')}</p>
         ) : (
           <ul className="mt-2 divide-y divide-line text-sm">
             {log.data.slice(0, 20).map((entry) => (
               <li key={entry.id} className="flex justify-between gap-3 py-2">
                 <span>
-                  {entry.accessed_by_name ?? 'Unknown user'}
-                  {entry.actor_role && <span className="text-muted"> ({entry.actor_role === 'admin' ? 'Owner/admin' : entry.actor_role === 'staff' ? 'Staff' : 'Member'})</span>}
-                  <span className="text-muted"> · {ACCESS_KIND_LABEL[entry.access_kind] ?? entry.access_kind}</span>
+                  {entry.accessed_by_name ?? t('adminMembers.health.unknownUser')}
+                  {entry.actor_role && <span className="text-muted"> ({entry.actor_role === 'admin' ? t('adminMembers.health.roleAdmin') : entry.actor_role === 'staff' ? t('adminMembers.health.roleStaff') : t('adminMembers.health.roleMember')})</span>}
+                  <span className="text-muted"> · {accessKindLabel(language, entry.access_kind)}</span>
                 </span>
                 <span className="tabular text-muted">{formatDateTime(entry.accessed_at)}</span>
               </li>
@@ -168,19 +172,19 @@ function HealthContent({ member }: { member: MemberDetail }) {
       <ConfirmDialog
         open={flagOpen}
         onOpenChange={setFlagOpen}
-        title="Flag for owner review?"
-        description="The owner will see this declaration in the review list. The reason stays inside the restricted health record."
-        confirmLabel="Flag for review"
+        title={t('adminMembers.health.flagTitle')}
+        description={t('adminMembers.health.flagDescription')}
+        confirmLabel={t('adminMembers.health.flagConfirm')}
         requireReason
-        reasonLabel="What needs reviewing?"
-        reasonPlaceholder="For example, unclear answer about a recent injury"
+        reasonLabel={t('adminMembers.health.flagReason')}
+        reasonPlaceholder={t('adminMembers.health.flagPlaceholder')}
         onConfirm={async (reason) => {
           try {
             await api.health.flagForReview(current!.id, reason);
             refreshHealth();
-            toast.success('Flagged for owner review');
+            toast.success(t('adminMembers.health.flagged'));
           } catch (e) {
-            toast.error('Couldn’t flag the declaration', { description: userMessageForError(e) });
+            toast.error(t('adminMembers.health.flagFailed'), { description: userMessageForError(e) });
             throw e;
           }
         }}
@@ -189,26 +193,26 @@ function HealthContent({ member }: { member: MemberDetail }) {
       <ConfirmDialog
         open={reviewOpen}
         onOpenChange={setReviewOpen}
-        title="Mark as reviewed?"
-        description="Confirms the owner has reviewed this declaration. Do not record medical advice in the note."
-        confirmLabel="Mark reviewed"
+        title={t('adminMembers.health.reviewTitle')}
+        description={t('adminMembers.health.reviewDescription')}
+        confirmLabel={t('adminMembers.health.markReviewed')}
         requireReason
         minReasonLength={0}
-        reasonLabel="Review note (optional)"
-        reasonPlaceholder="For example, spoke with the member; cleared to start with the trainer"
+        reasonLabel={t('adminMembers.health.reviewNote')}
+        reasonPlaceholder={t('adminMembers.health.reviewPlaceholder')}
         onConfirm={async (note) => {
           try {
             await api.health.markReviewed(current!.id, note || undefined);
             refreshHealth();
-            toast.success('Declaration marked as reviewed');
+            toast.success(t('adminMembers.health.reviewed'));
           } catch (e) {
-            toast.error('Couldn’t mark it as reviewed', { description: userMessageForError(e) });
+            toast.error(t('adminMembers.health.reviewFailed'), { description: userMessageForError(e) });
             throw e;
           }
         }}
       />
 
-      <Dialog open={editing} onOpenChange={(o) => !submit.isPending && setEditing(o)} size="lg" title="Record health declaration" description="Saving creates a new version; earlier versions are kept." dismissible={!submit.isPending}>
+      <Dialog open={editing} onOpenChange={(o) => !submit.isPending && setEditing(o)} size="lg" title={t('adminMembers.health.recordTitle')} description={t('adminMembers.health.recordDescription')} dismissible={!submit.isPending}>
         <div className="pb-4">
           <HealthStep
             canEnter
@@ -235,6 +239,7 @@ function ReviewStatus({
   onFlag: () => void;
   onMarkReviewed: () => void;
 }) {
+  const t = useT();
   const pending = Boolean(d.requires_owner_review) && !d.reviewed_at;
   if (pending) {
     return (
@@ -242,28 +247,28 @@ function ReviewStatus({
         tone="warn"
         icon={<Flag />}
         className="mt-4"
-        title="Needs owner review"
-        action={isOwner && d.is_current ? <Button size="sm" variant="secondary" leftIcon={<CheckCircle2 aria-hidden className="size-4" />} onClick={onMarkReviewed}>Mark reviewed</Button> : undefined}
+        title={t('adminMembers.health.needsReview')}
+        action={isOwner && d.is_current ? <Button size="sm" variant="secondary" leftIcon={<CheckCircle2 aria-hidden className="size-4" />} onClick={onMarkReviewed}>{t('adminMembers.health.markReviewed')}</Button> : undefined}
       >
-        <span className="block">{d.flag_reason || 'Flagged automatically because something was disclosed.'}</span>
-        {d.flagged_at && <span className="block text-xs tabular text-muted">Flagged {formatDateTime(d.flagged_at)}</span>}
-        {!isOwner && <span className="block text-xs text-muted">Only the owner can mark it as reviewed.</span>}
+        <span className="block">{d.flag_reason || t('adminMembers.health.autoFlagged')}</span>
+        {d.flagged_at && <span className="block text-xs tabular text-muted">{t('adminMembers.health.flaggedOn', { date: formatDateTime(d.flagged_at) })}</span>}
+        {!isOwner && <span className="block text-xs text-muted">{t('adminMembers.health.ownerOnly')}</span>}
       </Notice>
     );
   }
   if (d.reviewed_at) {
     return (
-      <Notice tone="positive" icon={<CheckCircle2 />} className="mt-4" title="Reviewed by the owner">
-        <span className="block text-xs tabular text-muted">{d.reviewed_by_name ?? 'Owner'} · {formatDateTime(d.reviewed_at)}</span>
+      <Notice tone="positive" icon={<CheckCircle2 />} className="mt-4" title={t('adminMembers.health.reviewedByOwner')}>
+        <span className="block text-xs tabular text-muted">{d.reviewed_by_name ?? t('adminMembers.health.owner')} · {formatDateTime(d.reviewed_at)}</span>
         {d.review_note && <span className="mt-1 block">{d.review_note}</span>}
-        {d.is_current && <Button size="sm" variant="ghost" className="mt-2" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>Flag again</Button>}
+        {d.is_current && <Button size="sm" variant="ghost" className="mt-2" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>{t('adminMembers.health.flagAgain')}</Button>}
       </Notice>
     );
   }
   if (!d.is_current) return null;
   return (
     <div className="mt-4 flex justify-end">
-      <Button size="sm" variant="ghost" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>Flag for owner review</Button>
+      <Button size="sm" variant="ghost" leftIcon={<Flag aria-hidden className="size-4" />} onClick={onFlag}>{t('adminMembers.health.flagForReview')}</Button>
     </div>
   );
 }

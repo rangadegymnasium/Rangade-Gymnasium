@@ -7,7 +7,8 @@ import { userMessageForError } from '@/lib/api/errors';
 import { daysUntil, formatDate, gymToday, relativeDaysLabel } from '@/lib/dates';
 import { Button, Card, Chip, ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader, PermissionDenied, StatusChip, Tabs, cn, notify } from '@/components/ui';
 import type { Task, TaskStatus } from '@/types/domain';
-import { TASK_TYPE_LABEL, staffKeys } from './shared';
+import { useT } from '@/lib/i18n';
+import { staffKeys, taskTypeLabel } from './shared';
 
 type View = 'open' | 'escalated' | 'done';
 const VIEW_STATUSES: Record<View, TaskStatus[]> = {
@@ -19,6 +20,7 @@ const VIEW_STATUSES: Record<View, TaskStatus[]> = {
 type Pending = { task: Task; action: 'complete' | 'escalate' } | null;
 
 export default function StaffTasks() {
+  const t = useT();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const view = (['open', 'escalated', 'done'].includes(params.get('view') ?? '') ? params.get('view') : 'open') as View;
@@ -38,54 +40,54 @@ export default function StaffTasks() {
   const counts = useMemo(() => {
     const rows = query.data ?? [];
     return {
-      open: rows.filter((t) => VIEW_STATUSES.open.includes(t.status)).length,
-      escalated: rows.filter((t) => t.status === 'escalated').length,
-      done: rows.filter((t) => VIEW_STATUSES.done.includes(t.status)).length,
+      open: rows.filter((task) => VIEW_STATUSES.open.includes(task.status)).length,
+      escalated: rows.filter((task) => task.status === 'escalated').length,
+      done: rows.filter((task) => VIEW_STATUSES.done.includes(task.status)).length,
     };
   }, [query.data]);
 
   const rows = useMemo(() => {
-    const list = (query.data ?? []).filter((t) => VIEW_STATUSES[view].includes(t.status));
+    const list = (query.data ?? []).filter((task) => VIEW_STATUSES[view].includes(task.status));
     return view === 'done'
       ? list.sort((a, b) => (b.completed_at ?? b.due_date).localeCompare(a.completed_at ?? a.due_date))
       : list.sort((a, b) => a.due_date.localeCompare(b.due_date) || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0));
   }, [query.data, view]);
 
   const groups = useMemo(() => {
-    if (view === 'done') return [{ key: 'done', title: 'Recently closed', items: rows }];
+    if (view === 'done') return [{ key: 'done', title: t('staff.tasks.recentlyClosed'), items: rows }];
     return [
-      { key: 'overdue', title: 'Overdue', items: rows.filter((t) => t.due_date < today) },
-      { key: 'today', title: 'Due today', items: rows.filter((t) => t.due_date === today) },
-      { key: 'upcoming', title: 'Upcoming', items: rows.filter((t) => t.due_date > today) },
+      { key: 'overdue', title: t('staff.tasks.overdue'), items: rows.filter((task) => task.due_date < today) },
+      { key: 'today', title: t('staff.tasks.dueToday'), items: rows.filter((task) => task.due_date === today) },
+      { key: 'upcoming', title: t('staff.tasks.upcoming'), items: rows.filter((task) => task.due_date > today) },
     ].filter((g) => g.items.length > 0);
-  }, [rows, today, view]);
+  }, [rows, t, today, view]);
 
-  const start = (t: Task) => {
+  const start = (task: Task) => {
     if (update.isPending) return;
     update.mutate(
-      { id: t.id, status: 'in_progress' },
-      { onSuccess: () => notify.success('Task started'), onError: (e) => notify.error('Task not updated', userMessageForError(e)) },
+      { id: task.id, status: 'in_progress' },
+      { onSuccess: () => notify.success(t('staff.tasks.started')), onError: (e) => notify.error(t('staff.tasks.notUpdated'), userMessageForError(e)) },
     );
   };
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Tasks" description="Your assigned follow-ups, by due date." />
+      <PageHeader title={t('staff.tasks.title')} description={t('staff.tasks.description')} />
 
       <Tabs
-        label="Task status"
+        label={t('staff.tasks.statusLabel')}
         variant="pill"
         value={view}
         onValueChange={(v) => setParams(v === 'open' ? {} : { view: v }, { replace: true })}
         items={[
-          { value: 'open', label: 'Open', count: query.isSuccess ? counts.open : undefined },
-          { value: 'escalated', label: 'Escalated', count: query.isSuccess ? counts.escalated : undefined },
-          { value: 'done', label: 'Done', count: query.isSuccess ? counts.done : undefined },
+          { value: 'open', label: t('staff.tasks.tabOpen'), count: query.isSuccess ? counts.open : undefined },
+          { value: 'escalated', label: t('staff.tasks.tabEscalated'), count: query.isSuccess ? counts.escalated : undefined },
+          { value: 'done', label: t('staff.tasks.tabDone'), count: query.isSuccess ? counts.done : undefined },
         ]}
       />
 
       {query.isPending ? (
-        <LoadingState label="Loading tasks" />
+        <LoadingState label={t('staff.tasks.loading')} />
       ) : query.isError ? (
         (query.error as { code?: string } | null)?.code === 'FORBIDDEN' ? (
           <PermissionDenied />
@@ -95,8 +97,8 @@ export default function StaffTasks() {
       ) : groups.length === 0 ? (
         <EmptyState
           icon={<ListChecks />}
-          title={view === 'open' ? 'No open follow-ups' : view === 'escalated' ? 'Nothing escalated' : 'No closed tasks yet'}
-          description={view === 'open' ? 'You’re all caught up. Start a follow-up from a member’s summary.' : undefined}
+          title={view === 'open' ? t('staff.tasks.emptyOpen') : view === 'escalated' ? t('staff.tasks.emptyEscalated') : t('staff.tasks.emptyDone')}
+          description={view === 'open' ? t('staff.tasks.emptyOpenBody') : undefined}
         />
       ) : (
         groups.map((g) => (
@@ -105,15 +107,15 @@ export default function StaffTasks() {
               {g.title} <span className="text-sm font-medium text-muted tabular">({g.items.length})</span>
             </h2>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {g.items.map((t) => (
+            {g.items.map((task) => (
               <TaskCard
-                key={t.id}
-                task={t}
+                key={task.id}
+                task={task}
                 today={today}
-                busy={update.isPending && update.variables?.id === t.id}
-                onStart={() => start(t)}
-                onComplete={() => setPending({ task: t, action: 'complete' })}
-                onEscalate={() => setPending({ task: t, action: 'escalate' })}
+                busy={update.isPending && update.variables?.id === task.id}
+                onStart={() => start(task)}
+                onComplete={() => setPending({ task, action: 'complete' })}
+                onEscalate={() => setPending({ task, action: 'escalate' })}
               />
             ))}
             </div>
@@ -124,28 +126,26 @@ export default function StaffTasks() {
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(o) => !o && setPending(null)}
-        title={pending?.action === 'complete' ? 'Mark as completed?' : 'Escalate to the gym owner?'}
+        title={pending?.action === 'complete' ? t('staff.tasks.completeTitle') : t('staff.tasks.escalateTitle')}
         description={
-          pending?.action === 'complete'
-            ? 'Confirm the follow-up is done. It moves to the Done list.'
-            : 'The gym owner will see this task in their follow-up queue and decide the next step.'
+          pending?.action === 'complete' ? t('staff.tasks.completeBody') : t('staff.tasks.escalateBody')
         }
-        confirmLabel={pending?.action === 'complete' ? 'Mark completed' : 'Escalate'}
+        confirmLabel={pending?.action === 'complete' ? t('staff.tasks.markCompleted') : t('staff.tasks.escalate')}
         requireReason={false}
         onConfirm={async () => {
           if (!pending) return;
           try {
             await update.mutateAsync({ id: pending.task.id, status: pending.action === 'complete' ? 'completed' : 'escalated' });
-            notify.success(pending.action === 'complete' ? 'Task completed' : 'Task escalated');
+            notify.success(pending.action === 'complete' ? t('staff.tasks.completed') : t('staff.tasks.escalated'));
           } catch (e) {
-            notify.error('Task not updated', userMessageForError(e));
+            notify.error(t('staff.tasks.notUpdated'), userMessageForError(e));
             throw e;
           }
         }}
       >
         {pending && (
           <p className="text-sm">
-            <span className="font-semibold">{pending.task.member_name ?? 'Member'}</span> — {pending.task.title}
+            <span className="font-semibold">{pending.task.member_name ?? t('staff.tasks.member')}</span> — {pending.task.title}
           </p>
         )}
       </ConfirmDialog>
@@ -154,7 +154,7 @@ export default function StaffTasks() {
 }
 
 function TaskCard({
-  task: t,
+  task,
   today,
   busy,
   onStart,
@@ -168,62 +168,63 @@ function TaskCard({
   onComplete: () => void;
   onEscalate: () => void;
 }) {
-  const days = daysUntil(t.due_date, today);
-  const overdue = days !== null && days < 0 && !['completed', 'cancelled'].includes(t.status);
-  const actionable = t.status === 'open' || t.status === 'in_progress';
-  const hintId = `reschedule-hint-${t.id}`;
+  const t = useT();
+  const days = daysUntil(task.due_date, today);
+  const overdue = days !== null && days < 0 && !['completed', 'cancelled'].includes(task.status);
+  const actionable = task.status === 'open' || task.status === 'in_progress';
+  const hintId = `reschedule-hint-${task.id}`;
   return (
-    <Card as="article" className="rounded-3xl" aria-label={`${t.member_name ?? 'Member'}: ${t.title}`}>
+    <Card as="article" className="rounded-3xl" aria-label={`${task.member_name ?? t('staff.tasks.member')}: ${task.title}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to={`/staff/members/${t.member_id}`} className="focus-ring flex min-h-11 items-center rounded font-display text-base font-semibold hover:underline">
-            <span className="truncate">{t.member_name ?? 'Member'}</span>
+          <Link to={`/staff/members/${task.member_id}`} className="focus-ring flex min-h-11 items-center rounded font-display text-base font-semibold hover:underline">
+            <span className="truncate">{task.member_name ?? t('staff.tasks.member')}</span>
           </Link>
-          {t.member_code && <p className="text-xs text-muted tabular">{t.member_code}</p>}
+          {task.member_code && <p className="text-xs text-muted tabular">{task.member_code}</p>}
         </div>
-        <StatusChip status={t.status} kind="task" />
+        <StatusChip status={task.status} kind="task" />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Chip tone="info">{TASK_TYPE_LABEL[t.task_type]}</Chip>
-        {t.priority === 'high' && <StatusChip status="high" label="High priority" />}
+        <Chip tone="info">{taskTypeLabel(task.task_type)}</Chip>
+        {task.priority === 'high' && <StatusChip status="high" label={t('staff.tasks.highPriority')} />}
         <span className={cn('inline-flex items-center gap-1 text-xs font-semibold tabular', overdue ? 'text-danger-fg' : 'text-muted')}>
           {overdue ? <AlertTriangle aria-hidden className="size-3.5" /> : <CalendarClock aria-hidden className="size-3.5" />}
-          {['completed', 'cancelled'].includes(t.status) && t.completed_at
-            ? `Closed ${formatDate(t.completed_at, 'dd MMM')}`
-            : `Due ${formatDate(t.due_date, 'dd MMM')} · ${relativeDaysLabel(days)}`}
+          {['completed', 'cancelled'].includes(task.status) && task.completed_at
+            ? t('staff.tasks.closedOn', { date: formatDate(task.completed_at, 'dd MMM') })
+            : t('staff.tasks.dueOn', { date: formatDate(task.due_date, 'dd MMM'), relative: relativeDaysLabel(days) })}
         </span>
       </div>
 
-      <p className="mt-3 text-sm font-medium">{t.title}</p>
-      {t.description && <p className="mt-1 whitespace-pre-line text-sm text-muted">{t.description}</p>}
+      <p className="mt-3 text-sm font-medium">{task.title}</p>
+      {task.description && <p className="mt-1 whitespace-pre-line text-sm text-muted">{task.description}</p>}
 
       {actionable && (
         <>
           <div className="mt-4 grid grid-cols-2 gap-2">
-            {t.status === 'open' ? (
+            {task.status === 'open' ? (
               <Button variant="secondary" onClick={onStart} loading={busy} leftIcon={<Play aria-hidden className="size-4" />}>
-                Start
+                {t('staff.tasks.start')}
               </Button>
             ) : (
               <Button onClick={onComplete} disabled={busy} leftIcon={<CheckCircle2 aria-hidden className="size-4" />}>
-                Complete
+                {t('staff.tasks.complete')}
               </Button>
             )}
             <Button variant="outline" onClick={onEscalate} disabled={busy} leftIcon={<AlertTriangle aria-hidden className="size-4" />}>
-              Escalate
+              {t('staff.tasks.escalate')}
             </Button>
-            {t.status === 'open' && (
+            {task.status === 'open' && (
               <Button variant="ghost" onClick={onComplete} disabled={busy} className="col-span-2" leftIcon={<CheckCircle2 aria-hidden className="size-4" />}>
-                Mark completed
+                {t('staff.tasks.markCompleted')}
               </Button>
             )}
             <Button variant="ghost" disabled aria-describedby={hintId} className="col-span-2" leftIcon={<CalendarClock aria-hidden className="size-4" />}>
-              Reschedule
+              {t('staff.tasks.reschedule')}
             </Button>
           </div>
           <p id={hintId} className="mt-1 text-center text-xs text-muted">
-            To change the due date, ask the gym owner or escalate the task.
+            {t('staff.tasks.rescheduleHint')}
           </p>
         </>
       )}

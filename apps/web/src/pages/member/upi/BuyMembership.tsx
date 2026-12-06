@@ -4,6 +4,7 @@ import { QrCode, Wallet } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, gymToday } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
+import { T, useT } from '@/lib/i18n';
 import { Card, EmptyState, ErrorState, ListItem, LoadingState, Notice, PageHeader, SectionHeader } from '@/components/ui';
 import { PlanCheckout, renewalStartHint } from '@/components/upi/plan-checkout';
 import { UpiStatusChip, upiKeys } from '@/components/upi/upi-order-panel';
@@ -12,6 +13,7 @@ import { usePortalSummary } from '../shared';
 
 /** /member/buy: choose a plan, apply a coupon, create a UPI order. */
 export default function MemberBuyMembership() {
+  const t = useT();
   const navigate = useNavigate();
   const summary = usePortalSummary();
   const config = useUpiConfig();
@@ -21,14 +23,14 @@ export default function MemberBuyMembership() {
   const kind = current ? 'renewal' : 'new';
   const header = (
     <PageHeader
-      title={kind === 'renewal' ? 'Renew membership' : 'Buy a membership'}
-      description="Pay by UPI. The gym confirms your payment before your membership is updated."
+      title={kind === 'renewal' ? t('member.upi.renew') : t('member.upi.buy')}
+      description={t('member.upi.buyDescription')}
       backTo="/member/membership"
-      backLabel="Membership"
+      backLabel={t('member.membership.title')}
     />
   );
 
-  if (summary.isPending || config.isPending) return <>{header}<LoadingState variant="detail" label="Loading plans" /></>;
+  if (summary.isPending || config.isPending) return <>{header}<LoadingState variant="detail" label={t('member.upi.loadingPlans')} /></>;
   if (summary.isError) return <>{header}<ErrorState error={summary.error} onRetry={() => void summary.refetch()} retrying={summary.isRefetching} /></>;
   if (config.isError) return <>{header}<ErrorState error={config.error} onRetry={() => void config.refetch()} retrying={config.isRefetching} /></>;
 
@@ -41,7 +43,7 @@ export default function MemberBuyMembership() {
 
       {openOrders.length > 0 && (
         <section aria-labelledby="open-upi-orders">
-          <SectionHeader title={<span id="open-upi-orders">Your open UPI orders</span>} />
+          <SectionHeader title={<span id="open-upi-orders">{t('member.upi.openOrders')}</span>} />
           <Card padding="none" className="overflow-hidden rounded-[28px]">
             <ul className="divide-y divide-line">
               {openOrders.map((order) => (
@@ -60,19 +62,19 @@ export default function MemberBuyMembership() {
       )}
 
       {!config.data.enabled ? (
-        <Notice tone="info" icon={<Wallet />} title="Online payment is not available">
-          Please pay at the front desk. The gym has not set up UPI payments in the app yet.
+        <Notice tone="info" icon={<Wallet />} title={t('member.upi.unavailable')}>
+          {t('member.upi.unavailableHint')}
         </Notice>
       ) : (
         <Card className="rounded-[28px]">
           {current && (
             <p className="mb-4 text-sm text-muted">
-              Current plan <span className="font-medium text-fg">{current.plan_name}</span>, ends <span className="tabular text-fg">{formatDate(current.end_date)}</span>.
+              <T k="member.upi.currentPlan" values={{ plan: <span className="font-medium text-fg">{current.plan_name}</span>, date: <span className="tabular text-fg">{formatDate(current.end_date)}</span> }} />
             </p>
           )}
           <PlanCheckout
             kind={kind}
-            startHint={kind === 'renewal' ? renewalStartHint(current?.end_date, gymToday()) : 'Your membership starts on the day you enter the payment’s UTR, once the gym verifies it.'}
+            startHint={kind === 'renewal' ? renewalStartHint(current?.end_date, gymToday()) : t('member.upi.startHint')}
             onCreated={(order) => navigate(`/member/upi/${order.id}`)}
           />
         </Card>
@@ -80,7 +82,7 @@ export default function MemberBuyMembership() {
 
       {recent.length > 0 && (
         <section aria-labelledby="past-upi-orders">
-          <SectionHeader title={<span id="past-upi-orders">Earlier UPI orders</span>} />
+          <SectionHeader title={<span id="past-upi-orders">{t('member.upi.pastOrders')}</span>} />
           <Card padding="none" className="overflow-hidden rounded-[28px]">
             <ul className="divide-y divide-line">
               {recent.map((order) => (
@@ -98,7 +100,7 @@ export default function MemberBuyMembership() {
           </Card>
         </section>
       )}
-      {orders.isError && <EmptyState compact title="Couldn’t load your UPI orders" description="Pull to refresh or try again later." />}
+      {orders.isError && <EmptyState compact title={t('member.upi.ordersError')} description={t('member.upi.ordersErrorHint')} />}
     </div>
   );
 }

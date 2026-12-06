@@ -88,6 +88,48 @@ serve(async (request) => {
       await audit('account.activated', userId, { role });
     };
 
+    if (action === 'invite') {
+      // LEGACY (v1.0.0 Android app only): "Add staff member" there still sends `invite` with a real email and no
+      // password, then calls staff_create + `activate` like today. Keep it working until every phone has updated:
+      // send the old activation email; if Auth cannot send mail, create the login with a random password instead
+      // so the record is still saved (the admin then sets a password from Staff, or the person uses Forgot password).
+      const role = body.role as InviteRole;
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const displayName = String(body.display_name ?? '').trim().slice(0, 120);
+      const phone = String(body.phone ?? '').trim().slice(0, 20) || null;
+      if (!['staff', 'member'].includes(role)) throw new ResponseError(400, 'Only staff and member accounts can be invited here.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new ResponseError(400, 'Enter a valid email address.');
+      if (displayName.length < 2) throw new ResponseError(400, 'Enter the account holder’s name.');
+      const metadata = { display_name: displayName, gym_id: profile.gym_id };
+      const site = (Deno.env.get('APP_PUBLIC_URL')?.trim() || 'https://rangade-gymnasium.vercel.app').replace(/\/$/, '');
+      let userId: string | undefined;
+      const invited = await client.auth.admin.inviteUserByEmail(email, { redirectTo: `${site}/activate-account`, data: metadata });
+      if (!invited.error && invited.data.user) {
+        userId = invited.data.user.id;
+      } else {
+        if (/already|exists|registered/i.test(invited.error?.message ?? '')) {
+          throw new ResponseError(409, 'This email already has a login. Use another email.');
+        }
+        const bytes = crypto.getRandomValues(new Uint8Array(24));
+        const password = `Rg1${btoa(String.fromCharCode(...bytes)).replace(/[^A-Za-z0-9]/g, '')}`;
+        const created = await client.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: metadata });
+        if (created.error || !created.data.user) {
+          throw new ResponseError(409, /already|exists|registered/i.test(created.error?.message ?? '')
+            ? 'This email already has a login. Use another email.' : 'The login could not be created. Try again.');
+        }
+        userId = created.data.user.id;
+      }
+      const { error: profileError } = await client.from('profiles').insert({
+        id: userId, gym_id: profile.gym_id, email, display_name: displayName, phone, account_status: 'invited',
+      });
+      if (profileError) {
+        await client.auth.admin.deleteUser(userId).catch(() => undefined);
+        throw new ResponseError(500, 'The login could not be linked to a gym profile. Try again.');
+      }
+      await audit('account.login_created', userId, { role, legacy_invite: true });
+      return jsonResponse({ user_id: userId });
+    }
+
     if (action === 'create_login') {
       // Step 1 of member/staff registration with a login: the record is created next, then `activate`.
       const role = body.role as InviteRole;

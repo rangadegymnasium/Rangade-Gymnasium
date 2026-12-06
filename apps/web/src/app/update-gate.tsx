@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { BrandLogo } from '@/components/brand-logo';
 import { ApkInstallSteps } from '@/components/app-update-row';
+import { T, useT } from '@/lib/i18n';
 import { applyWebUpdate, checkForAppUpdate, openExternalUrl, useAppUpdate } from './app-update';
 
 const WEB_POLL_MS = 10 * 60 * 1000;
@@ -15,6 +16,7 @@ const NATIVE_THROTTLE_MS = 30 * 60 * 1000;
  */
 export default function UpdateGate() {
   const update = useAppUpdate();
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const lastCheck = useRef(0);
   const buttonRef = useRef<HTMLButtonElement & HTMLAnchorElement>(null);
@@ -64,12 +66,12 @@ export default function UpdateGate() {
     >
       <div className="w-full max-w-sm text-center">
         <BrandLogo eager className="mx-auto mb-6 size-28" />
-        <h2 id="update-title" className="font-display text-2xl font-bold">Update required</h2>
+        <h2 id="update-title" className="font-display text-2xl font-bold">{t('update.requiredTitle')}</h2>
         <p id="update-body" className="mt-3 text-sm leading-relaxed text-muted">
           {android ? (
-            <>A new version of the Rangade Gymnasium app (<span className="tabular">v{update.latestVersion}</span>) is available. Download and install it to keep using the app. Your membership and payments are safe — they are stored with the gym, not on this phone.</>
+            <T k="update.requiredAndroid" values={{ version: <span className="tabular">v{update.latestVersion}</span> }} />
           ) : (
-            <>A new version of Rangade Gymnasium is available. Update now to keep using the app — it only takes a moment.</>
+            t('update.requiredWeb')
           )}
         </p>
         {android && update.apkUrl ? (
@@ -81,11 +83,11 @@ export default function UpdateGate() {
               onClick={(e) => { e.preventDefault(); openExternalUrl(update.apkUrl!); }}
               className="focus-ring mt-8 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand px-6 font-semibold text-ink"
             >
-              <Download aria-hidden className="size-5" /> Download update
+              <Download aria-hidden className="size-5" /> {t('update.download')}
             </a>
             <ApkInstallSteps />
             <p className="mt-4 text-xs text-muted">
-              Installed <span className="tabular">v{update.installedVersion}</span>.
+              <T k="update.installed" values={{ version: <span className="tabular">v{update.installedVersion}</span> }} />
             </p>
           </>
         ) : (
@@ -96,7 +98,7 @@ export default function UpdateGate() {
             onClick={() => { setBusy(true); void applyWebUpdate(update.latestBuild); }}
             className="focus-ring mt-8 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand px-6 font-semibold text-ink disabled:opacity-70"
           >
-            <RefreshCw aria-hidden className={busy ? 'size-5 animate-spin' : 'size-5'} /> {busy ? 'Updating…' : 'Update now'}
+            <RefreshCw aria-hidden className={busy ? 'size-5 animate-spin' : 'size-5'} /> {busy ? t('update.updating') : t('update.updateNow')}
           </button>
         )}
       </div>

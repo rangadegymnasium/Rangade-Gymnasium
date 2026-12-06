@@ -25,6 +25,7 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import type { AuditFilters, AuditLog } from '@/types/domain';
+import { T, useT } from '@/lib/i18n';
 import { ENTITY_TYPES, KNOWN_AUDIT_ACTIONS, diffBeforeAfter, displayValue, humaniseAction, otherContext } from './settings/audit-utils';
 
 const PAGE_SIZE = 50;
@@ -43,6 +44,7 @@ function download(blob: Blob, filename: string) {
 
 /** Append-only audit history (SOP 8, PRD 6.6, DSD 11.2). Read-only: entries can't be edited or deleted. */
 export default function AdminAudit() {
+  const t = useT();
   const { user } = useAuth();
   const online = useOnlineStatus();
   const [params, setParams] = useSearchParams();
@@ -82,7 +84,7 @@ export default function AdminAudit() {
   // Actor choices: admin and staff logins (members act only on their own records).
   const staff = useQuery({ queryKey: ['staff'], queryFn: () => api.staff.list(), enabled: canView, staleTime: 5 * 60_000 });
   const actorOptions = [
-    ...(user ? [{ value: user.id, label: `${user.display_name} (you)` }] : []),
+    ...(user ? [{ value: user.id, label: t('adminOps.audit.you', { name: user.display_name }) }] : []),
     ...(staff.data ?? []).filter((s) => s.user_id && s.user_id !== user?.id).map((s) => ({ value: s.user_id, label: `${s.full_name} (${s.staff_code})` })),
   ];
 
@@ -98,11 +100,11 @@ export default function AdminAudit() {
       }
     },
     meta: { silentError: true },
-    onSuccess: () => toast.success('Audit log exported', { description: 'The export itself has been recorded in the audit log.' }),
-    onError: (error) => toast.error('Export failed', { description: userMessageForError(error) }),
+    onSuccess: () => toast.success(t('adminOps.audit.exported'), { description: t('adminOps.audit.exportedHint') }),
+    onError: (error) => toast.error(t('adminOps.exportFailed'), { description: userMessageForError(error) }),
   });
 
-  if (!canView) return <PermissionDenied description="Only the gym owner or an admin can view the audit log." backTo="/admin" />;
+  if (!canView) return <PermissionDenied description={t('adminOps.audit.denied')} backTo="/admin" />;
 
   function setParams2(patch: Record<string, string>) {
     const next = new URLSearchParams(params);
@@ -123,54 +125,54 @@ export default function AdminAudit() {
   const actions = [...new Set([...KNOWN_AUDIT_ACTIONS, ...(q.data?.rows ?? []).map((r) => r.action)])].sort();
 
   const columns: DataTableColumn<AuditLog>[] = [
-    { id: 'when', header: 'When', cell: (r) => <span className="tabular whitespace-nowrap">{formatDateTime(r.created_at)}</span> },
-    { id: 'actor', header: 'Actor', cell: (r) => <div><div className="font-medium text-fg">{r.actor_name ?? 'System'}</div>{r.actor_role && <div className="text-xs text-muted">{r.actor_role}</div>}</div> },
-    { id: 'action', header: 'Action', cell: (r) => <div><div className="text-fg">{humaniseAction(r.action)}</div><div className="tabular text-xs text-muted">{r.action}</div></div> },
-    { id: 'entity', header: 'Record', hideBelow: 'md', cell: (r) => <div><Chip>{r.entity_type.replace(/_/g, ' ')}</Chip>{r.entity_id && <div className="tabular mt-1 text-xs text-muted">{r.entity_id.slice(0, 8)}</div>}</div> },
-    { id: 'reason', header: 'Reason', hideBelow: 'lg', cell: (r) => <span className="line-clamp-2 text-muted">{r.reason ?? '—'}</span> },
+    { id: 'when', header: t('adminOps.audit.col.when'), cell: (r) => <span className="tabular whitespace-nowrap">{formatDateTime(r.created_at)}</span> },
+    { id: 'actor', header: t('adminOps.audit.col.actor'), cell: (r) => <div><div className="font-medium text-fg">{r.actor_name ?? t('adminOps.audit.system')}</div>{r.actor_role && <div className="text-xs text-muted">{r.actor_role}</div>}</div> },
+    { id: 'action', header: t('adminOps.audit.col.action'), cell: (r) => <div><div className="text-fg">{humaniseAction(r.action)}</div><div className="tabular text-xs text-muted">{r.action}</div></div> },
+    { id: 'entity', header: t('adminOps.audit.col.record'), hideBelow: 'md', cell: (r) => <div><Chip>{r.entity_type.replace(/_/g, ' ')}</Chip>{r.entity_id && <div className="tabular mt-1 text-xs text-muted">{r.entity_id.slice(0, 8)}</div>}</div> },
+    { id: 'reason', header: t('adminOps.audit.col.reason'), hideBelow: 'lg', cell: (r) => <span className="line-clamp-2 text-muted">{r.reason ?? '—'}</span> },
   ];
 
   return (
     <div>
       <PageHeader
-        title="Audit log"
-        description="Read-only history of sensitive actions and changes"
+        title={t('adminOps.audit.title')}
+        description={t('adminOps.audit.description')}
         actions={canExport ? <>
-          <Button variant="secondary" disabled={!online || exportMutation.isPending} loading={exportMutation.isPending && exportMutation.variables === 'csv'} onClick={() => exportMutation.mutate('csv')} leftIcon={<Download aria-hidden className="size-4" />}>Export CSV</Button>
-          <Button variant="secondary" disabled={!online || exportMutation.isPending} loading={exportMutation.isPending && exportMutation.variables === 'pdf'} onClick={() => exportMutation.mutate('pdf')} leftIcon={<FileText aria-hidden className="size-4" />}>Export PDF</Button>
+          <Button variant="secondary" disabled={!online || exportMutation.isPending} loading={exportMutation.isPending && exportMutation.variables === 'csv'} onClick={() => exportMutation.mutate('csv')} leftIcon={<Download aria-hidden className="size-4" />}>{t('adminOps.exportCsv')}</Button>
+          <Button variant="secondary" disabled={!online || exportMutation.isPending} loading={exportMutation.isPending && exportMutation.variables === 'pdf'} onClick={() => exportMutation.mutate('pdf')} leftIcon={<FileText aria-hidden className="size-4" />}>{t('adminOps.exportPdf')}</Button>
         </> : undefined}
       />
-      <Notice tone="info" icon={<Lock />} className="mb-4">Audit entries are append-only and cannot be edited or deleted. Exports use the date range and action filters and are themselves logged.</Notice>
+      <Notice tone="info" icon={<Lock />} className="mb-4">{t('adminOps.audit.notice')}</Notice>
 
       <FilterBar
-        search={{ value: search, onChange: (v) => setParam('q', v), placeholder: 'Actor, action, record or reason', label: 'Search audit log' }}
+        search={{ value: search, onChange: (v) => setParam('q', v), placeholder: t('adminOps.audit.searchPlaceholder'), label: t('adminOps.audit.searchLabel') }}
         activeCount={activeCount}
         onClear={clearAll}
       >
-        <Select aria-label="Action" className="sm:w-60" value={action} onChange={(e) => setParam('action', e.target.value)} options={[{ value: 'all', label: 'All actions' }, ...actions.map((a) => ({ value: a, label: humaniseAction(a) }))]} />
-        <Select aria-label="Done by" className="sm:w-56" value={actor} onChange={(e) => setParam('actor', e.target.value)}
-          options={[{ value: 'all', label: 'Anyone' }, ...actorOptions, ...(actor !== 'all' && !actorOptions.some((o) => o.value === actor) ? [{ value: actor, label: 'Selected person' }] : [])]} />
-        <Select aria-label="Record type" className="sm:w-48" value={entity} onChange={(e) => setParams2({ entity: e.target.value, entity_id: '' })} options={[{ value: 'all', label: 'All record types' }, ...ENTITY_TYPES.map((t) => ({ value: t, label: t.replace(/_/g, ' ') }))]} />
-        <DateInput aria-label="From date" className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
-        <DateInput aria-label="To date" className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
+        <Select aria-label={t('adminOps.audit.action')} className="sm:w-60" value={action} onChange={(e) => setParam('action', e.target.value)} options={[{ value: 'all', label: t('adminOps.audit.allActions') }, ...actions.map((a) => ({ value: a, label: humaniseAction(a) }))]} />
+        <Select aria-label={t('adminOps.audit.doneBy')} className="sm:w-56" value={actor} onChange={(e) => setParam('actor', e.target.value)}
+          options={[{ value: 'all', label: t('adminOps.audit.anyone') }, ...actorOptions, ...(actor !== 'all' && !actorOptions.some((o) => o.value === actor) ? [{ value: actor, label: t('adminOps.audit.selectedPerson') }] : [])]} />
+        <Select aria-label={t('adminOps.audit.recordType')} className="sm:w-48" value={entity} onChange={(e) => setParams2({ entity: e.target.value, entity_id: '' })} options={[{ value: 'all', label: t('adminOps.audit.allRecordTypes') }, ...ENTITY_TYPES.map((type) => ({ value: type, label: type.replace(/_/g, ' ') }))]} />
+        <DateInput aria-label={t('adminOps.audit.fromDate')} className="sm:w-40" value={from} max={to || undefined} onChange={(e) => setParam('from', e.target.value)} />
+        <DateInput aria-label={t('adminOps.audit.toDate')} className="sm:w-40" value={to} min={from || undefined} onChange={(e) => setParam('to', e.target.value)} />
       </FilterBar>
 
       {entityId && (
-        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('entity_id', '')}>Show all records</Button>}>
-          Showing the history of one {entity !== 'all' ? entity.replace(/_/g, ' ') : 'record'} <span className="tabular">({entityId.slice(0, 8)})</span>.
+        <Notice tone="info" className="mb-3" action={<Button size="sm" variant="secondary" onClick={() => setParam('entity_id', '')}>{t('adminOps.audit.showAllRecords')}</Button>}>
+          <T k="adminOps.audit.historyOfOne" values={{ type: entity !== 'all' ? entity.replace(/_/g, ' ') : t('adminOps.audit.oneRecord'), id: <span className="tabular">({entityId.slice(0, 8)})</span> }} />
         </Notice>
       )}
 
       <DataTable
-        caption="Audit log entries"
+        caption={t('adminOps.audit.caption')}
         columns={columns}
         rows={rows}
         getRowId={(r) => r.id}
         loading={q.isPending}
         error={q.isError ? q.error : undefined}
         onRetry={() => void q.refetch()}
-        emptyTitle={activeCount ? 'No entries match these filters' : 'No audit entries yet'}
-        emptyDescription={activeCount ? 'Try a wider date range or clear the filters.' : undefined}
+        emptyTitle={activeCount ? t('adminOps.noFilterMatch') : t('adminOps.audit.noEntries')}
+        emptyDescription={activeCount ? t('adminOps.tryWider') : undefined}
         pagination={{ page, pageSize: PAGE_SIZE, total: q.data?.total ?? 0, onPageChange: (p) => setParam('page', String(p)) }}
         onRowClick={setSelected}
         dense
@@ -192,33 +194,34 @@ function AuditDetail({ entry, onClose, onRecordHistory, onActorHistory }: {
   onRecordHistory: (entry: AuditLog) => void;
   onActorHistory: (entry: AuditLog) => void;
 }) {
+  const t = useT();
   const changes = entry ? diffBeforeAfter(entry.context) : null;
   const extra = entry ? otherContext(entry.context) : [];
   return (
-    <Sheet open={Boolean(entry)} onOpenChange={(open) => { if (!open) onClose(); }} title="Audit entry" description={entry ? humaniseAction(entry.action) : undefined}>
+    <Sheet open={Boolean(entry)} onOpenChange={(open) => { if (!open) onClose(); }} title={t('adminOps.audit.entry')} description={entry ? humaniseAction(entry.action) : undefined}>
       {entry && (
         <div className="space-y-5 px-5 pb-6 text-sm">
           <DescriptionList columns={2} items={[
-            { label: 'When', value: <span className="tabular">{formatDateTime(entry.created_at)}</span> },
-            { label: 'Actor', value: `${entry.actor_name ?? 'System'}${entry.actor_role ? ` (${entry.actor_role})` : ''}` },
-            { label: 'Action', value: <span className="tabular">{entry.action}</span> },
-            { label: 'Record', value: <span className="tabular break-all">{entry.entity_type}{entry.entity_id ? ` · ${entry.entity_id}` : ''}</span> },
+            { label: t('adminOps.audit.col.when'), value: <span className="tabular">{formatDateTime(entry.created_at)}</span> },
+            { label: t('adminOps.audit.col.actor'), value: `${entry.actor_name ?? t('adminOps.audit.system')}${entry.actor_role ? ` (${entry.actor_role})` : ''}` },
+            { label: t('adminOps.audit.col.action'), value: <span className="tabular">{entry.action}</span> },
+            { label: t('adminOps.audit.col.record'), value: <span className="tabular break-all">{entry.entity_type}{entry.entity_id ? ` · ${entry.entity_id}` : ''}</span> },
           ]} />
           <div className="flex flex-wrap gap-2">
-            {entry.entity_id && <Button size="sm" variant="secondary" onClick={() => onRecordHistory(entry)}>History of this record</Button>}
-            {entry.actor_id && <Button size="sm" variant="secondary" onClick={() => onActorHistory(entry)}>All actions by {entry.actor_name ?? 'this person'}</Button>}
+            {entry.entity_id && <Button size="sm" variant="secondary" onClick={() => onRecordHistory(entry)}>{t('adminOps.audit.recordHistory')}</Button>}
+            {entry.actor_id && <Button size="sm" variant="secondary" onClick={() => onActorHistory(entry)}>{t('adminOps.audit.actionsBy', { name: entry.actor_name ?? t('adminOps.audit.thisPerson') })}</Button>}
           </div>
           <section>
-            <h3 className="mb-1 font-semibold text-fg">Reason</h3>
-            <p className="text-muted">{entry.reason ?? 'No reason recorded.'}</p>
+            <h3 className="mb-1 font-semibold text-fg">{t('adminOps.audit.col.reason')}</h3>
+            <p className="text-muted">{entry.reason ?? t('adminOps.audit.noReason')}</p>
           </section>
           {changes && (
             <section>
-              <h3 className="mb-2 font-semibold text-fg">Changes</h3>
-              {changes.length === 0 ? <p className="text-muted">No field values changed.</p> : (
+              <h3 className="mb-2 font-semibold text-fg">{t('adminOps.audit.changes')}</h3>
+              {changes.length === 0 ? <p className="text-muted">{t('adminOps.audit.noChanges')}</p> : (
                 <div className="overflow-x-auto rounded-xl border border-line">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-surface-sunken text-muted"><tr><th scope="col" className="p-2">Field</th><th scope="col" className="p-2">Before</th><th scope="col" className="p-2">After</th></tr></thead>
+                    <thead className="bg-surface-sunken text-muted"><tr><th scope="col" className="p-2">{t('adminOps.audit.field')}</th><th scope="col" className="p-2">{t('adminOps.audit.before')}</th><th scope="col" className="p-2">{t('adminOps.audit.after')}</th></tr></thead>
                     <tbody className="divide-y divide-line">
                       {changes.map((c) => (
                         <tr key={c.field}>
@@ -235,11 +238,11 @@ function AuditDetail({ entry, onClose, onRecordHistory, onActorHistory }: {
           )}
           {extra.length > 0 && (
             <section>
-              <h3 className="mb-2 font-semibold text-fg">Details</h3>
+              <h3 className="mb-2 font-semibold text-fg">{t('adminOps.audit.details')}</h3>
               <DescriptionList columns={1} items={extra.map(([k, v]) => ({ label: k.replace(/_/g, ' '), value: <span className="break-all">{v}</span> }))} />
             </section>
           )}
-          <p className="text-xs text-muted">Passwords, tokens and health information are hidden in this view.</p>
+          <p className="text-xs text-muted">{t('adminOps.audit.hiddenNote')}</p>
         </div>
       )}
     </Sheet>

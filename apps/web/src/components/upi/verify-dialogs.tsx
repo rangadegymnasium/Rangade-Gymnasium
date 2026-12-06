@@ -6,19 +6,21 @@ import { formatDateTime } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import { Button, Checkbox, ConfirmDialog, DescriptionList, Dialog, Notice, Textarea, toast } from '@/components/ui';
 import type { UpiOrder } from '@/types/upi';
+import { T, useT } from '@/lib/i18n';
 import { upiKeys } from './upi-order-panel';
 
 function OrderFacts({ order }: { order: UpiOrder }) {
+  const t = useT();
   return (
     <DescriptionList
       columns={2}
       items={[
-        { label: 'Amount', value: <span className="font-display text-lg font-bold tabular">{formatINR(order.amount_minor, { showPaise: true })}</span> },
-        { label: 'UTR', value: <span className="font-display text-lg font-bold tracking-wider tabular">{order.utr ?? '—'}</span> },
-        { label: 'Member', value: <span>{order.member_name} <span className="text-muted tabular">({order.member_code})</span></span> },
-        { label: 'Order', value: <span className="tabular">{order.order_ref}</span> },
-        { label: 'Plan', value: `${order.plan_name} · ${order.kind === 'renewal' ? 'Renewal' : 'New'}` },
-        { label: 'UTR entered', value: order.submitted_at ? formatDateTime(order.submitted_at) : '—' },
+        { label: t('shared.upi.verify.amount'), value: <span className="font-display text-lg font-bold tabular">{formatINR(order.amount_minor, { showPaise: true })}</span> },
+        { label: t('shared.upi.verify.utr'), value: <span className="font-display text-lg font-bold tracking-wider tabular">{order.utr ?? '—'}</span> },
+        { label: t('shared.upi.verify.member'), value: <span>{order.member_name} <span className="text-muted tabular">({order.member_code})</span></span> },
+        { label: t('shared.upi.verify.order'), value: <span className="tabular">{order.order_ref}</span> },
+        { label: t('shared.upi.verify.plan'), value: `${order.plan_name} · ${order.kind === 'renewal' ? t('shared.upi.verify.renewal') : t('shared.upi.verify.new')}` },
+        { label: t('shared.upi.verify.utrEntered'), value: order.submitted_at ? formatDateTime(order.submitted_at) : '—' },
       ]}
     />
   );
@@ -26,6 +28,7 @@ function OrderFacts({ order }: { order: UpiOrder }) {
 
 /** Verify: checklist (amount + UTR seen in the gym's UPI app / bank), optional note. */
 export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | null; onOpenChange: (open: boolean) => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const [amountOk, setAmountOk] = useState(false);
   const [utrOk, setUtrOk] = useState(false);
@@ -37,8 +40,8 @@ export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
       qc.setQueryData(upiKeys.order(next.id), next);
       void qc.invalidateQueries({ queryKey: upiKeys.all });
       for (const key of [['payments'], ['payment-review'], ['invoices'], ['memberships'], ['member'], ['members'], ['dashboard'], ['tasks']]) void qc.invalidateQueries({ queryKey: key });
-      toast.success(`Payment verified: ${formatINR(next.amount_minor)}`, {
-        description: [next.invoice_no && `Invoice ${next.invoice_no}`, next.receipt_no && `Receipt ${next.receipt_no}`].filter(Boolean).join(' · ') || undefined,
+      toast.success(t('shared.upi.verify.verified', { amount: formatINR(next.amount_minor) }), {
+        description: [next.invoice_no && t('shared.upi.verify.invoice', { no: next.invoice_no }), next.receipt_no && t('shared.upi.verify.receipt', { no: next.receipt_no })].filter(Boolean).join(' · ') || undefined,
       });
       onOpenChange(false);
     },
@@ -54,13 +57,13 @@ export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
       open={Boolean(order)}
       onOpenChange={onOpenChange}
       dismissible={!verify.isPending}
-      title="Verify UPI payment"
-      description="Open the gym’s UPI app or bank statement and find this payment before you confirm."
+      title={t('shared.upi.verify.title')}
+      description={t('shared.upi.verify.description')}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={verify.isPending}>Cancel</Button>
-          <Button onClick={() => order && verify.mutate(order)} loading={verify.isPending} loadingText="Verifying…" disabled={!amountOk || !utrOk}>
-            Verify and record payment
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={verify.isPending}>{t('shared.upi.verify.cancel')}</Button>
+          <Button onClick={() => order && verify.mutate(order)} loading={verify.isPending} loadingText={t('shared.upi.verify.verifying')} disabled={!amountOk || !utrOk}>
+            {t('shared.upi.verify.confirm')}
           </Button>
         </>
       }
@@ -69,22 +72,24 @@ export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
         <div className="space-y-4">
           <OrderFacts order={order} />
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-sm font-medium text-fg">Checklist</legend>
+            <legend className="mb-1 text-sm font-medium text-fg">{t('shared.upi.verify.checklist')}</legend>
             <Checkbox
-              label={<>The amount received is exactly <span className="tabular font-semibold">{formatINR(order.amount_minor, { showPaise: true })}</span></>}
+              label={<T k="shared.upi.verify.amountOk" values={{ amount: <span className="tabular font-semibold">{formatINR(order.amount_minor, { showPaise: true })}</span> }} />}
               checked={amountOk}
               onChange={(event) => setAmountOk(event.currentTarget.checked)}
             />
             <Checkbox
-              label={<>UTR <span className="tabular font-semibold">{order.utr}</span> matches a credit in our UPI app / bank statement</>}
-              description="A screenshot from the member is not enough; check the gym’s own account."
+              label={<T k="shared.upi.verify.utrOk" values={{ utr: <span className="tabular font-semibold">{order.utr}</span> }} />}
+              description={t('shared.upi.verify.utrOkHint')}
               checked={utrOk}
               onChange={(event) => setUtrOk(event.currentTarget.checked)}
             />
           </fieldset>
-          <Textarea label="Note" optional rows={2} maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} placeholder="e.g. Seen in PhonePe Business at 10:42" />
+          <Textarea label={t('shared.upi.verify.note')} optional rows={2} maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} placeholder={t('shared.upi.verify.notePlaceholder')} />
           <Notice tone="info">
-            Verifying records the payment (mode UPI, reference = UTR), {order.kind === 'renewal' ? 'renews' : 'creates'} the membership, issues the invoice and receipt{order.coupon_code ? `, redeems coupon ${order.coupon_code}` : ''} and sends the payment message. It cannot be undone here; use payment reversal if needed.
+            {order.coupon_code
+              ? t(order.kind === 'renewal' ? 'shared.upi.verify.effectRenewsCoupon' : 'shared.upi.verify.effectCreatesCoupon', { code: order.coupon_code })
+              : t(order.kind === 'renewal' ? 'shared.upi.verify.effectRenews' : 'shared.upi.verify.effectCreates')}
           </Notice>
           {verify.error ? <Notice tone="danger">{userMessageForError(verify.error)}</Notice> : null}
         </div>
@@ -95,6 +100,7 @@ export function VerifyUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
 
 /** Reject with a reason the member will see. */
 export function RejectUpiDialog({ order, onOpenChange }: { order: UpiOrder | null; onOpenChange: (open: boolean) => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.upi.reject(id, reason),
@@ -103,7 +109,7 @@ export function RejectUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
       qc.setQueryData(upiKeys.order(next.id), next);
       void qc.invalidateQueries({ queryKey: upiKeys.all });
       void qc.invalidateQueries({ queryKey: ['tasks'] });
-      toast.success(`Order ${next.order_ref} rejected`);
+      toast.success(t('shared.upi.verify.rejected', { ref: next.order_ref }));
     },
   });
   return (
@@ -111,18 +117,18 @@ export function RejectUpiDialog({ order, onOpenChange }: { order: UpiOrder | nul
       open={Boolean(order)}
       onOpenChange={onOpenChange}
       destructive
-      title="Reject this UPI payment?"
-      description="Use this when the payment is not in the gym’s account or the amount is wrong. Nothing is recorded and any coupon stays unused."
-      confirmLabel="Reject payment"
-      reasonLabel="Reason (the member sees this)"
-      reasonPlaceholder="e.g. No credit with this UTR in our bank statement"
+      title={t('shared.upi.verify.rejectTitle')}
+      description={t('shared.upi.verify.rejectDescription')}
+      confirmLabel={t('shared.upi.verify.rejectConfirm')}
+      reasonLabel={t('shared.upi.verify.rejectReason')}
+      reasonPlaceholder={t('shared.upi.verify.rejectPlaceholder')}
       minReasonLength={5}
       onConfirm={async (reason) => {
         if (!order) return;
         try {
           await reject.mutateAsync({ id: order.id, reason });
         } catch (error) {
-          toast.error('Couldn’t reject the payment', { description: userMessageForError(error) });
+          toast.error(t('shared.upi.verify.rejectFailed'), { description: userMessageForError(error) });
           throw error;
         }
       }}

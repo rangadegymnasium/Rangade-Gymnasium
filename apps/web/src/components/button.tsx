@@ -2,6 +2,7 @@ import type React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Loader2 } from 'lucide-react';
 import { cn } from './cn';
+import { useT } from '@/lib/i18n';
 
 export const buttonStyles = cva(
   'focus-ring relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
@@ -114,11 +115,12 @@ export function IconButton({ label, icon, variant = 'ghost', size = 'md', badge,
   );
 }
 
-export function Spinner({ className, label = 'Loading' }: { className?: string; label?: string }) {
+export function Spinner({ className, label }: { className?: string; label?: string }) {
+  const t = useT();
   return (
     <span role="status" className={cn('inline-flex items-center', className)}>
       <Loader2 aria-hidden className="size-5 animate-spin text-muted" />
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{label ?? t('common.loading')}</span>
     </span>
   );
 }

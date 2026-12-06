@@ -5,13 +5,15 @@ import { HelpCircle, KeyRound, Lock, LogOut, Mail, Phone, ReceiptIndianRupee } f
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatDate } from '@/lib/dates';
-import { ROLE_LABEL } from '@/lib/permissions';
 import { displayLoginId } from '@/lib/login-id';
 import { Avatar, Button, Card, Chip, DescriptionList, ListItem, Notice, PageHeader, SectionHeader, Skeleton, StatusChip, notify } from '@/components/ui';
 import { AppUpdateRow } from '@/components/app-update-row';
+import { LanguageSection } from '@/components/language-picker';
+import { useT } from '@/lib/i18n';
 import { useTodayAttendance } from './shared';
 
 export default function StaffProfile() {
+  const t = useT();
   const { user, gymName, signOut } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export default function StaffProfile() {
       await signOut();
       navigate('/login', { replace: true });
     } catch {
-      notify.error('Sign-out did not finish', 'Your session on this device has been cleared.');
+      notify.error(t('staff.profile.signOutFailed'), t('staff.profile.signOutFailedBody'));
     } finally {
       setBusy(false);
     }
@@ -41,22 +43,22 @@ export default function StaffProfile() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
-      <PageHeader title="Profile" />
+      <PageHeader title={t('staff.profile.title')} />
 
-      <section aria-label="Your account" className="flex items-center gap-4 rounded-3xl border border-line bg-surface p-5">
+      <section aria-label={t('staff.profile.account')} className="flex items-center gap-4 rounded-3xl border border-line bg-surface p-5">
         <Avatar name={user?.display_name} size="xl" />
         <div className="min-w-0">
           <p className="truncate font-display text-xl font-bold">{staff?.full_name ?? user?.display_name}</p>
-          <p className="truncate text-sm text-muted tabular">{user?.email ? <>Login ID: {displayLoginId(user.email)}</> : null}</p>
+          <p className="truncate text-sm text-muted tabular">{user?.email ? t('staff.profile.loginId', { id: displayLoginId(user.email) }) : null}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Chip tone="accent">{user ? ROLE_LABEL[user.role] : 'Staff'}</Chip>
+            <Chip tone="accent">{t(`shell.roles.${user?.role ?? 'staff'}`)}</Chip>
             <StatusChip status={user?.account_status} kind="account" />
           </div>
         </div>
       </section>
 
       <Card className="rounded-3xl">
-        <SectionHeader title="Staff details" />
+        <SectionHeader title={t('staff.profile.details')} />
         {loadingProfile ? (
           <div className="space-y-3">
             <Skeleton className="h-4 w-1/2" />
@@ -67,12 +69,12 @@ export default function StaffProfile() {
           <DescriptionList
             columns={2}
             items={[
-              { label: 'Staff ID', value: <span className="tabular">{staff?.staff_code ?? '—'}</span> },
-              { label: 'Designation', value: staff?.designation ?? '—' },
-              { label: 'Mobile', value: <span className="tabular">{staff?.phone ?? '—'}</span> },
-              { label: 'Joined', value: <span className="tabular">{formatDate(staff?.joining_date)}</span> },
-              { label: 'Employment', value: staff ? <StatusChip status={staff.employment_status} kind="account" /> : '—' },
-              { label: 'Gym', value: gymName },
+              { label: t('staff.profile.staffId'), value: <span className="tabular">{staff?.staff_code ?? '—'}</span> },
+              { label: t('staff.profile.designation'), value: staff?.designation ?? '—' },
+              { label: t('staff.profile.mobile'), value: <span className="tabular">{staff?.phone ?? '—'}</span> },
+              { label: t('staff.profile.joined'), value: <span className="tabular">{formatDate(staff?.joining_date)}</span> },
+              { label: t('staff.profile.employment'), value: staff ? <StatusChip status={staff.employment_status} kind="account" /> : '—' },
+              { label: t('staff.profile.gym'), value: gymName },
             ]}
           />
         )}
@@ -82,33 +84,33 @@ export default function StaffProfile() {
         <ListItem
           to="/staff/payslips"
           leading={<ReceiptIndianRupee aria-hidden className="size-5 text-info-fg" />}
-          title="My payslips"
-          subtitle="Salary slips finalised by the owner"
+          title={t('staff.profile.payslips')}
+          subtitle={t('staff.profile.payslipsSub')}
         />
       </Card>
 
-      <Notice tone="info" icon={<Lock className="text-info-fg" />} title="Role and permissions">
-        Your role and what you can see are set by the gym owner. You can’t change them here.
+      <Notice tone="info" icon={<Lock className="text-info-fg" />} title={t('staff.profile.roleTitle')}>
+        {t('staff.profile.roleBody')}
       </Notice>
 
-      <Notice tone="info" icon={<KeyRound className="text-info-fg" />} title="Password">
-        Your password is set by the gym admin. Ask them if you need a new one.
+      <Notice tone="info" icon={<KeyRound className="text-info-fg" />} title={t('staff.profile.passwordTitle')}>
+        {t('staff.profile.passwordBody')}
       </Notice>
 
       <Card id="help" className="scroll-mt-20 rounded-3xl">
-        <SectionHeader title={<span className="flex items-center gap-2"><HelpCircle aria-hidden className="size-5" /> Help</span>} />
+        <SectionHeader title={<span className="flex items-center gap-2"><HelpCircle aria-hidden className="size-5" /> {t('staff.profile.help')}</span>} />
         <ul className="space-y-3 text-sm text-muted">
           <li>
-            <span className="font-semibold text-fg">Forgot to check out?</span> Ask the gym owner to correct it. They record a reason and the original entry is kept.
+            <span className="font-semibold text-fg">{t('staff.profile.helpCheckoutQ')}</span> {t('staff.profile.helpCheckoutA')}
           </li>
           <li>
-            <span className="font-semibold text-fg">Check-in didn’t go through?</span> The card on Home says whether it was saved. If it says “Not confirmed yet”, reconnect and tap “Check status” before trying again.
+            <span className="font-semibold text-fg">{t('staff.profile.helpCheckinQ')}</span> {t('staff.profile.helpCheckinA')}
           </li>
           <li>
-            <span className="font-semibold text-fg">Member asks about fees or health?</span> Staff can’t see these. Start a follow-up or refer them to the gym owner.
+            <span className="font-semibold text-fg">{t('staff.profile.helpFeesQ')}</span> {t('staff.profile.helpFeesA')}
           </li>
           <li>
-            <span className="font-semibold text-fg">Wrong details or can’t sign in?</span> Contact the gym owner or admin.
+            <span className="font-semibold text-fg">{t('staff.profile.helpSignInQ')}</span> {t('staff.profile.helpSignInA')}
           </li>
         </ul>
         {(settings?.support_phone || settings?.support_email) && (
@@ -127,12 +129,14 @@ export default function StaffProfile() {
         )}
       </Card>
 
+      <LanguageSection />
+
       <AppUpdateRow />
 
-      <Button variant="secondary" size="lg" fullWidth loading={busy} loadingText="Signing out…" leftIcon={<LogOut aria-hidden className="size-5" />} onClick={handleSignOut}>
-        Sign out
+      <Button variant="secondary" size="lg" fullWidth loading={busy} loadingText={t('staff.profile.signingOut')} leftIcon={<LogOut aria-hidden className="size-5" />} onClick={handleSignOut}>
+        {t('staff.profile.signOut')}
       </Button>
-      <p className="text-center text-xs text-muted">Signing out clears member information cached on this device.</p>
+      <p className="text-center text-xs text-muted">{t('staff.profile.signOutNote')}</p>
     </div>
   );
 }

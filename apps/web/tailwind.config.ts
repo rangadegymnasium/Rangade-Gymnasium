@@ -61,8 +61,9 @@ export default {
         'danger-fg': v('danger-fg'),
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        // Devanagari (hi/mr) falls through Inter/Space Grotesk (Latin-only) to the device's Devanagari font.
+        display: ['"Space Grotesk"', '"Noto Sans Devanagari"', '"Kohinoor Devanagari"', '"Nirmala UI"', 'Mangal', 'system-ui', 'sans-serif'],
+        sans: ['Inter', '"Noto Sans Devanagari"', '"Kohinoor Devanagari"', '"Nirmala UI"', 'Mangal', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         '2.5xl': '1.25rem',

@@ -9,9 +9,11 @@ import { DeskOrderDialog } from '@/components/upi/desk-order-dialog';
 import { UpiOrderPanel, UpiStatusChip, upiKeys } from '@/components/upi/upi-order-panel';
 import { useUpiConfig } from '@/components/upi/use-upi-config';
 import type { UpiOrder } from '@/types/upi';
+import { useT } from '@/lib/i18n';
 
 /** /staff/upi: desk UPI orders created by this staff member (create, show QR, enter UTR). Staff cannot verify. */
 export default function StaffUpiDesk() {
+  const t = useT();
   const qc = useQueryClient();
   const config = useUpiConfig();
   const [deskOpen, setDeskOpen] = useState(false);
@@ -21,22 +23,22 @@ export default function StaffUpiDesk() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader
-        title="UPI desk payments"
-        description="Show a QR for the exact amount; the owner verifies the payment."
+        title={t('staff.upi.title')}
+        description={t('staff.upi.description')}
         backTo="/staff"
-        backLabel="Home"
-        actions={<Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setDeskOpen(true)} disabled={!config.data?.enabled}>New order</Button>}
+        backLabel={t('staff.upi.home')}
+        actions={<Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setDeskOpen(true)} disabled={!config.data?.enabled}>{t('staff.upi.newOrder')}</Button>}
       />
-      {config.data && !config.data.enabled && <Notice tone="info">UPI payments are not set up yet. Ask the gym owner to add the UPI ID in Settings.</Notice>}
-      <Notice tone="warn" title="Never confirm a payment yourself">
-        Enter the UTR from the customer’s phone. The membership is updated only after the owner checks it in the gym’s UPI account.
+      {config.data && !config.data.enabled && <Notice tone="info">{t('staff.upi.notSetUp')}</Notice>}
+      <Notice tone="warn" title={t('staff.upi.neverTitle')}>
+        {t('staff.upi.neverBody')}
       </Notice>
       {orders.isPending ? (
-        <LoadingState variant="list" label="Loading orders" />
+        <LoadingState variant="list" label={t('staff.upi.loading')} />
       ) : orders.isError ? (
         <ErrorState error={orders.error} onRetry={() => void orders.refetch()} retrying={orders.isRefetching} />
       ) : orders.data.rows.length === 0 ? (
-        <EmptyState icon={<QrCode />} title="No desk orders yet" description="Create one when a member wants to pay by UPI at the desk." />
+        <EmptyState icon={<QrCode />} title={t('staff.upi.emptyTitle')} description={t('staff.upi.emptyBody')} />
       ) : (
         <Card padding="none" className="overflow-hidden">
           <ul className="divide-y divide-line">
@@ -55,7 +57,7 @@ export default function StaffUpiDesk() {
       )}
       <DeskOrderDialog open={deskOpen} onOpenChange={(open) => { setDeskOpen(open); if (!open) void qc.invalidateQueries({ queryKey: upiKeys.all }); }} />
       <Dialog open={Boolean(viewing)} onOpenChange={(open) => { if (!open) setViewing(null); }} size="lg"
-        title={viewing ? `Order ${viewing.order_ref}` : 'Order'} footer={<Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>}>
+        title={viewing ? t('staff.upi.order', { ref: viewing.order_ref }) : t('staff.upi.orderFallback')} footer={<Button variant="secondary" onClick={() => setViewing(null)}>{t('common.close')}</Button>}>
         {viewing && (
           <UpiOrderPanel order={viewing} audience="desk" bigQr onChanged={setViewing}
             onExpired={() => void qc.invalidateQueries({ queryKey: upiKeys.all })} invoiceHref={null} />

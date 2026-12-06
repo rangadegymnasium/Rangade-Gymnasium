@@ -6,11 +6,12 @@ import { useAuth } from '@/app/auth-context';
 import { shellConfig } from '@/app/config';
 import { useIdleTimer } from '@/hooks/useIdleTimer';
 import { Button, Dialog, toast } from '@/components/ui';
+import { translate } from '@/lib/i18n/store';
 
 function formatRemaining(ms: number) {
   const s = Math.ceil(ms / 1000);
   const m = Math.floor(s / 60);
-  return m > 0 ? `${m}:${String(s % 60).padStart(2, '0')}` : `${s} seconds`;
+  return m > 0 ? `${m}:${String(s % 60).padStart(2, '0')}` : translate('shared.inactivity.seconds', { n: String(s) });
 }
 
 /**
@@ -34,7 +35,7 @@ export function InactivityGuard() {
     void (async () => {
       await signOut();
       navigate('/login', { replace: true, state: { reason: 'inactivity' } });
-      toast('Signed out after inactivity', { description: 'For your security you were signed out. Please sign in again.' });
+      toast(translate('shared.inactivity.signedOut'), { description: translate('shared.inactivity.signedOutBody') });
     })();
   }, [navigate, signOut]);
 
@@ -51,8 +52,8 @@ export function InactivityGuard() {
     <Dialog
       open={warning}
       onOpenChange={(open) => { if (!open) reset(); }}
-      title="Are you still there?"
-      description={`You’ll be signed out in ${formatRemaining(remainingMs)} to protect member information.`}
+      title={translate('shared.inactivity.title')}
+      description={translate('shared.inactivity.description', { time: formatRemaining(remainingMs) })}
       size="sm"
       footer={
         <>
@@ -64,14 +65,14 @@ export function InactivityGuard() {
               try { await signOut(); navigate('/login', { replace: true }); } finally { setSigningOut(false); }
             }}
           >
-            Sign out now
+            {translate('shared.inactivity.signOutNow')}
           </Button>
-          <Button onClick={reset} autoFocus>Stay signed in</Button>
+          <Button onClick={reset} autoFocus>{translate('shared.inactivity.stay')}</Button>
         </>
       }
     >
       <p className="pb-2 text-sm text-muted" aria-live="polite">
-        No activity was detected for a while. Unsaved changes in open forms may be lost when you are signed out.
+        {translate('shared.inactivity.body')}
       </p>
     </Dialog>
   );

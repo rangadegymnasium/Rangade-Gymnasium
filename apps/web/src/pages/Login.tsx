@@ -14,15 +14,20 @@ import { AuthShell } from '@/pages/auth/AuthShell';
 import { PasswordInput } from '@/pages/auth/password';
 import { useCooldown } from '@/pages/member/shared';
 import type { UserRole } from '@/types/domain';
+import { T, translate, useT } from '@/lib/i18n';
 
-const emailField = z.string().trim().min(1, 'Enter your email address').email('Enter a valid email address');
+const emailField = z
+  .string()
+  .trim()
+  .min(1, { error: () => translate('auth.errors.emailRequired') })
+  .email({ error: () => translate('auth.errors.emailInvalid') });
 
 /** Members and staff sign in with their 10-digit mobile number; the owner/admin signs in with email. */
 const identifierField = z
   .string()
   .trim()
-  .min(1, 'Enter your mobile number or email')
-  .refine((value) => authEmailFromIdentifier(value) !== null, 'Enter a 10-digit mobile number or a valid email address');
+  .min(1, { error: () => translate('auth.errors.identifierRequired') })
+  .refine((value) => authEmailFromIdentifier(value) !== null, { error: () => translate('auth.errors.identifierInvalid') });
 
 /**
  * Members sign in with their registered full name (owner decision, 2026-12-05). A mobile number or email typed here
@@ -39,7 +44,7 @@ const memberNameField = z
 
 // Sign-in only checks that a password was typed: the policy is enforced when a password is set, and
 // echoing it here would hint at account details.
-const passwordField = z.string().min(1, 'Enter your password');
+const passwordField = z.string().min(1, { error: () => translate('auth.errors.passwordRequired') });
 const signInSchema = z.object({ identifier: identifierField, password: passwordField });
 const memberSignInSchema = z.object({ identifier: memberNameField, password: passwordField });
 const forgotSchema = z.object({ email: emailField });
@@ -81,30 +86,33 @@ function signInError(error: unknown, audience: LoginAudience): { tone: 'danger' 
       case 'VALIDATION':
         // Also used for paused/closed accounts that the auth server rejects before checking the password, so
         // the wording must not depend on whether the account exists.
-        return audience === 'member'
-          ? { tone: 'danger', title: 'We couldn’t sign you in', body: 'The name or password is incorrect. Use your full name as the gym registered it. First time? Your password is your registered mobile number. If you have forgotten your password or the gym has paused your access, please speak to the front desk.' }
-          : { tone: 'danger', title: 'We couldn’t sign you in', body: 'The mobile number, email or password is incorrect. Check both and try again. If you have forgotten your password or the gym has paused your access, please speak to the front desk.' };
+        return {
+          tone: 'danger',
+          title: translate('auth.errors.failedTitle'),
+          body: translate(audience === 'member' ? 'auth.errors.failedMember' : 'auth.errors.failedStaff'),
+        };
       case 'FORBIDDEN':
-        return { tone: 'warn', title: 'This account is not active', body: 'Your access has been paused or closed by the gym. Please speak to the gym front desk or owner to restore it.' };
+        return { tone: 'warn', title: translate('auth.errors.inactiveTitle'), body: translate('auth.errors.inactive') };
       case 'RATE_LIMITED':
-        return { tone: 'warn', title: 'Too many attempts', body: 'For your security, sign-in is paused for a few minutes. Please wait and try again.' };
+        return { tone: 'warn', title: translate('auth.errors.rateLimitedTitle'), body: translate('auth.errors.rateLimited') };
       case 'NOT_CONFIGURED':
       case 'PROVIDER_ERROR':
-        return { tone: 'warn', title: 'Sign-in is temporarily unavailable', body: 'Please try again in a little while. Nothing about your account has changed.' };
+        return { tone: 'warn', title: translate('auth.errors.unavailableTitle'), body: translate('auth.errors.unavailable') };
       default:
         break;
     }
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return { tone: 'warn', title: 'You’re offline', body: 'Connect to the internet and try again.' };
+    return { tone: 'warn', title: translate('auth.errors.offlineTitle'), body: translate('auth.errors.offline') };
   }
   if (/network unavailable|failed to fetch|networkerror/i.test(userMessageForError(error))) {
-    return { tone: 'warn', title: 'Couldn’t reach the gym’s server', body: 'Check your connection and try again. Nothing about your account has changed.' };
+    return { tone: 'warn', title: translate('auth.errors.unreachableTitle'), body: translate('auth.errors.unreachable') };
   }
-  return { tone: 'danger', title: 'Something went wrong', body: userMessageForError(error) };
+  return { tone: 'danger', title: translate('auth.errors.genericTitle'), body: userMessageForError(error) };
 }
 
 export default function Login() {
+  const t = useT();
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -130,24 +138,22 @@ export default function Login() {
     saveAudience(value);
   };
 
-  const forgotSubtitle = audience === 'member'
-    ? 'We email a reset link to the email you gave the gym. No email on file? The front desk resets it for you.'
-    : 'Staff: the gym resets it for you. Gym owner: we email you a secure reset link.';
+  const forgotSubtitle = t(audience === 'member' ? 'auth.login.forgotSubtitleMember' : 'auth.login.forgotSubtitleStaff');
 
   return (
     <AuthShell
-      title={mode === 'forgot' ? 'Reset your password' : 'Welcome back'}
-      subtitle={mode === 'forgot' ? forgotSubtitle : 'Sign in to see your membership, payments and daily work.'}
+      title={mode === 'forgot' ? t('auth.login.resetTitle') : t('auth.login.welcome')}
+      subtitle={mode === 'forgot' ? forgotSubtitle : t('auth.login.subtitle')}
       footer={<DemoAccounts />}
     >
       {reason === 'inactivity' && mode === 'signin' && (
         <Notice tone="info" icon={<Clock />} className="mb-4">
-          You were signed out after a period of inactivity.
+          {t('auth.login.inactivity')}
         </Notice>
       )}
       {reason === 'revoked' && mode === 'signin' && (
         <Notice tone="warn" icon={<ShieldAlert />} className="mb-4">
-          Your session ended because your account details changed. Please sign in again.
+          {t('auth.login.revoked')}
         </Notice>
       )}
       {mode === 'forgot' ? (
@@ -156,12 +162,12 @@ export default function Login() {
         <>
           <Tabs
             variant="pill"
-            label="Sign in as"
+            label={t('auth.login.signInAs')}
             selectFromCount={0}
             className="mb-5"
             value={audience}
             onValueChange={setAudience}
-            items={[{ value: 'member', label: 'Member' }, { value: 'staff', label: 'Staff / Owner' }]}
+            items={[{ value: 'member', label: t('auth.login.tabMember') }, { value: 'staff', label: t('auth.login.tabStaff') }]}
           />
           <SignInForm
             key={audience}
@@ -190,6 +196,7 @@ interface SignInFormProps {
 }
 
 function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormProps) {
+  const t = useT();
   const member = audience === 'member';
   const [failure, setFailure] = useState<ReturnType<typeof signInError> | null>(null);
   const { register, handleSubmit, getValues, setFocus, formState: { errors, isSubmitting } } = useForm<SignInValues>({
@@ -214,7 +221,7 @@ function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormPr
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4" aria-describedby={failure ? 'signin-failure' : undefined}>
       {member ? (
         <Input
-          label="Full name"
+          label={t('auth.login.fullName')}
           type="text"
           autoComplete="name"
           autoCapitalize="words"
@@ -224,11 +231,11 @@ function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormPr
           leftAdornment={<UserRound aria-hidden className="size-4" />}
           {...register('identifier')}
           error={errors.identifier?.message}
-          hint="Your full name as registered with the gym."
+          hint={t('auth.login.fullNameHint')}
         />
       ) : (
         <Input
-          label="Mobile number or email"
+          label={t('auth.login.identifier')}
           type="text"
           autoComplete="username"
           autoCapitalize="none"
@@ -238,18 +245,18 @@ function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormPr
           leftAdornment={<UserRound aria-hidden className="size-4" />}
           {...register('identifier')}
           error={errors.identifier?.message}
-          hint="Staff: your 10-digit mobile number. Gym owner: your email."
+          hint={t('auth.login.identifierHint')}
         />
       )}
       <div>
         <PasswordInput
-          label="Password"
+          label={t('auth.login.password')}
           autoComplete="current-password"
           required
           leftAdornment={<Lock aria-hidden className="size-4" />}
           {...register('password')}
           error={errors.password?.message}
-          hint={member ? 'First time? Your password is your registered mobile number.' : undefined}
+          hint={member ? t('auth.login.firstTimeHint') : undefined}
         />
         <div className="mt-1 flex justify-end">
           <button
@@ -257,7 +264,7 @@ function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormPr
             onClick={() => onForgot(getValues('identifier'))}
             className="focus-ring -mr-1 inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-info-fg hover:underline"
           >
-            Forgot password?
+            {t('auth.login.forgot')}
           </button>
         </div>
       </div>
@@ -266,13 +273,11 @@ function SignInForm({ audience, focusOnMount, onSignIn, onForgot }: SignInFormPr
           <Notice tone={failure.tone} title={failure.title}>{failure.body}</Notice>
         </div>
       )}
-      <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText="Signing in…" rightIcon={<ArrowRight aria-hidden className="size-5" />}>
-        Sign in
+      <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText={t('auth.login.signingIn')} rightIcon={<ArrowRight aria-hidden className="size-5" />}>
+        {t('auth.login.signIn')}
       </Button>
       <p className="text-center text-xs text-muted">
-        {member
-          ? 'Not registered yet? Join at the gym front desk, then sign in with your name and mobile number.'
-          : 'New staff? The gym owner creates your login and gives you your password.'}
+        {member ? t('auth.login.notRegisteredMember') : t('auth.login.newStaff')}
       </p>
     </form>
   );
@@ -297,6 +302,7 @@ function ForgotPassword({ audience, identifier, onBack }: { audience: LoginAudie
 }
 
 function AskFrontDesk({ audience, mobile, onBack, onEmail }: { audience: LoginAudience; mobile: boolean; onBack: () => void; onEmail: () => void }) {
+  const t = useT();
   const member = audience === 'member' && !mobile;
   return (
     <div className="space-y-5">
@@ -304,31 +310,26 @@ function AskFrontDesk({ audience, mobile, onBack, onEmail }: { audience: LoginAu
         <span aria-hidden className="mb-4 flex size-16 items-center justify-center rounded-full bg-teal/15 text-info-fg">
           <Phone className="size-8" />
         </span>
-        <p className="font-display text-xl font-bold">Ask the gym front desk to reset your password</p>
+        <p className="font-display text-xl font-bold">{t('auth.forgot.deskTitle')}</p>
         {member ? (
-          <p className="mt-1 text-sm text-muted">
-            No email on file with the gym? Visit or call the front desk and they will set a new password for you.
-          </p>
+          <p className="mt-1 text-sm text-muted">{t('auth.forgot.deskMember')}</p>
         ) : (
-          <p className="mt-1 text-sm text-muted">
-            {mobile ? 'You sign in with your mobile number' : 'Staff sign in with their mobile number'}, so there is no reset email. Visit or call
-            the front desk and they will set a new password for you.
-          </p>
+          <p className="mt-1 text-sm text-muted">{t(mobile ? 'auth.forgot.deskMobile' : 'auth.forgot.deskStaff')}</p>
         )}
       </div>
       <a
         href={telLink(GYM_FACTS.phoneE164)}
         className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-semibold tabular"
       >
-        <Phone aria-hidden className="size-4" /> Call {GYM_FACTS.phoneDisplay}
+        <Phone aria-hidden className="size-4" /> {t('auth.forgot.call', { phone: GYM_FACTS.phoneDisplay })}
       </a>
       <Button variant="ghost" fullWidth leftIcon={<ArrowLeft aria-hidden className="size-4" />} onClick={onBack}>
-        Back to sign in
+        {t('auth.forgot.backToSignIn')}
       </Button>
       <p className="text-center text-xs text-muted">
-        {member ? 'Gave the gym an email?' : 'Gym owner?'}{' '}
+        {member ? t('auth.forgot.gaveEmail') : t('auth.forgot.gymOwner')}{' '}
         <button type="button" onClick={onEmail} className="focus-ring inline-flex min-h-11 items-center rounded-lg px-1 font-semibold text-info-fg hover:underline">
-          Reset by email
+          {t('auth.forgot.resetByEmail')}
         </button>
       </p>
     </div>
@@ -336,6 +337,7 @@ function AskFrontDesk({ audience, mobile, onBack, onEmail }: { audience: LoginAu
 }
 
 function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audience: LoginAudience; defaultEmail: string; onBack: () => void; onDesk: () => void }) {
+  const t = useT();
   const member = audience === 'member';
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -363,7 +365,7 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
         setSentTo(email.trim());
         cooldown.start();
       } else {
-        setFailure('We couldn’t send the link right now. Check your connection and try again.');
+        setFailure(translate('auth.forgot.sendFailed'));
       }
     }
   };
@@ -375,12 +377,12 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
           <span aria-hidden className="mb-4 flex size-16 items-center justify-center rounded-full bg-teal/15 text-info-fg">
             <MailCheck className="size-8" />
           </span>
-          <p className="font-display text-xl font-bold">Check your email</p>
+          <p className="font-display text-xl font-bold">{t('auth.forgot.checkEmail')}</p>
           <p className="mt-1 text-sm text-muted">
-            If an account matches <span className="break-all font-semibold text-fg">{sentTo}</span>, a password reset link is on its way. The link works once and expires soon.
+            <T k="auth.forgot.sentTo" values={{ email: <span className="break-all font-semibold text-fg">{sentTo}</span> }} />
           </p>
           <p className="mt-2 text-xs text-muted">
-            Nothing after a few minutes? Check spam, then try again later — reset emails can only be sent a few times an hour.
+            {t('auth.forgot.spamHint')}
           </p>
         </div>
         {failure && <Notice tone="warn">{failure}</Notice>}
@@ -394,12 +396,12 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
             void send(sentTo).finally(() => setResending(false));
           }}
         >
-          {cooldown.active ? `Resend link in ${cooldown.remaining}s` : 'Resend link'}
+          {cooldown.active ? t('auth.forgot.resendIn', { seconds: cooldown.remaining }) : t('auth.forgot.resend')}
         </Button>
         <Button variant="ghost" fullWidth leftIcon={<ArrowLeft aria-hidden className="size-4" />} onClick={onBack}>
-          Back to sign in
+          {t('auth.forgot.backToSignIn')}
         </Button>
-        {api.mode === 'demo' && <p className="text-center text-[11px] text-muted">Demo mode: no email is actually sent.</p>}
+        {api.mode === 'demo' && <p className="text-center text-[11px] text-muted">{t('auth.forgot.demoNoEmail')}</p>}
       </div>
     );
   }
@@ -420,7 +422,7 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
       className="space-y-4"
     >
       <Input
-        label="Email"
+        label={t('auth.forgot.email')}
         type="email"
         inputMode="email"
         autoComplete="username"
@@ -431,20 +433,20 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
         leftAdornment={<Mail aria-hidden className="size-4" />}
         {...register('email')}
         error={errors.email?.message}
-        hint={member ? 'Enter the email you gave the gym. We’ll send a reset link.' : 'For the gym owner’s email login. Staff: ask the front desk.'}
+        hint={member ? t('auth.forgot.emailHintMember') : t('auth.forgot.emailHintStaff')}
       />
       {failure && <Notice tone="danger">{failure}</Notice>}
-      <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText="Sending…" disabled={cooldown.active}>
-        {cooldown.active ? `Try again in ${cooldown.remaining}s` : 'Send reset link'}
+      <Button type="submit" size="lg" fullWidth loading={isSubmitting} loadingText={t('auth.forgot.sending')} disabled={cooldown.active}>
+        {cooldown.active ? t('auth.forgot.tryAgainIn', { seconds: cooldown.remaining }) : t('auth.forgot.send')}
       </Button>
       <Button variant="ghost" fullWidth leftIcon={<ArrowLeft aria-hidden className="size-4" />} onClick={onBack}>
-        Back to sign in
+        {t('auth.forgot.backToSignIn')}
       </Button>
       {member && (
         <p className="text-center text-xs text-muted">
-          No email on file?{' '}
+          {t('auth.forgot.noEmail')}{' '}
           <button type="button" onClick={onDesk} className="focus-ring inline-flex min-h-11 items-center rounded-lg px-1 font-semibold text-info-fg hover:underline">
-            Ask the front desk
+            {t('auth.forgot.askDesk')}
           </button>
         </p>
       )}
@@ -454,6 +456,7 @@ function ForgotPasswordForm({ audience, defaultEmail, onBack, onDesk }: { audien
 
 /** Dev-only demo account picker (never rendered against Supabase or in production builds). */
 function DemoAccounts() {
+  const t = useT();
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const [accounts, setAccounts] = useState<Array<{ email: string; password: string; label: string }>>([]);
@@ -468,7 +471,7 @@ function DemoAccounts() {
   if (accounts.length === 0) return null;
   return (
     <div className="rounded-3xl border border-dashed border-line p-4">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Demo accounts</p>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{t('auth.login.demoAccounts')}</p>
       <div className="flex flex-wrap gap-2">
         {accounts.map((account) => (
           <Button

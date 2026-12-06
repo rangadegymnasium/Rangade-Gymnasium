@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday } from '@/lib/dates';
+import { getLanguage, translate, translateIn, useT, type TKey } from '@/lib/i18n';
 import { parseImportAmount } from '@/lib/imports/csv';
 import { formatINR } from '@/lib/money';
 import { Button, Checkbox, DateInput, Dialog, Input, Notice, RadioGroup, Select, Textarea, toast } from '@/components/ui';
@@ -21,9 +22,10 @@ import { PAYMENT_MODE_OPTIONS } from '@/pages/admin/members/shared';
  */
 
 const MANUAL_LABEL = 'Manual entry';
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid date');
-const optionalAmount = z.string().trim().refine((v) => v === '' || parseImportAmount(v) !== null, 'Enter an amount in rupees');
-const requiredAmount = z.string().trim().refine((v) => (parseImportAmount(v) ?? 0) > 0, 'Enter an amount above zero');
+const msg = (key: TKey) => ({ error: () => translateIn(getLanguage(), key) });
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg('adminComms.manual.validDate'));
+const optionalAmount = z.string().trim().refine((v) => v === '' || parseImportAmount(v) !== null, msg('adminComms.manual.amountRupees'));
+const requiredAmount = z.string().trim().refine((v) => (parseImportAmount(v) ?? 0) > 0, msg('adminComms.manual.amountAboveZero'));
 
 function rowErrors(error: unknown): string[] {
   if (isApiError(error) && Array.isArray(error.details)) {
@@ -34,7 +36,7 @@ function rowErrors(error: unknown): string[] {
 
 async function commitOne(kind: ImportKind, row: Omit<ImportRow, 'row'>, memberLabel: string) {
   const result = await api.imports.commit(kind, [{ row: 1, ...row }], `${MANUAL_LABEL}: ${memberLabel}`.slice(0, 120));
-  if (result.inserted === 0) throw new Error('This record is already in the app, so nothing was added.');
+  if (result.inserted === 0) throw new Error(translate('adminComms.manual.alreadyInApp'));
   return result;
 }
 
@@ -56,19 +58,20 @@ function useInvalidateMember(memberId: string) {
 
 const membershipSchema = z
   .object({
-    plan_id: z.string().min(1, 'Choose the plan'),
+    plan_id: z.string().min(1, msg('adminComms.manual.choosePlan')),
     start_date: isoDate,
-    end_date: z.string().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Choose a valid date'),
+    end_date: z.string().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), msg('adminComms.manual.validDate')),
     price: optionalAmount,
     discount: optionalAmount,
     paid: optionalAmount,
     notes: z.string().trim().max(500),
   })
-  .refine((v) => v.end_date === '' || v.end_date >= v.start_date, { path: ['end_date'], message: 'End date must be on or after the start date' });
+  .refine((v) => v.end_date === '' || v.end_date >= v.start_date, { path: ['end_date'], ...msg('adminComms.manual.endAfterStart') });
 type MembershipValues = z.infer<typeof membershipSchema>;
 
 export function AddExistingMembershipDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (open: boolean) => void }) {
   const invalidate = useInvalidateMember(member.id);
+  const t = useT();
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const plans = useQuery({ queryKey: ['plans', 'all'], queryFn: () => api.plans.list(true), enabled: open });
   const { register, handleSubmit, reset, formState: { errors } } = useForm<MembershipValues>({
@@ -89,7 +92,7 @@ export function AddExistingMembershipDialog({ member, open, onOpenChange }: { me
     }, member.member_code),
     onSuccess: () => {
       invalidate();
-      toast.success('Existing membership added', { description: 'Saved as an import batch (no invoice, no messages).' });
+      toast.success(t('adminComms.manual.membershipAdded'), { description: t('adminComms.manual.membershipAddedHint') });
       reset();
       setServerErrors([]);
       onOpenChange(false);
@@ -101,38 +104,38 @@ export function AddExistingMembershipDialog({ member, open, onOpenChange }: { me
     <Dialog
       open={open}
       onOpenChange={(next) => { if (!next) setServerErrors([]); onOpenChange(next); }}
-      title="Add existing membership"
-      description={`Record a membership ${member.full_name} already had or has before the app. No invoice is issued and no message is sent.`}
+      title={t('adminComms.manual.membershipTitle')}
+      description={t('adminComms.manual.membershipDescription', { name: member.full_name })}
       dismissible={!save.isPending}
       footer={(
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="existing-membership-form" loading={save.isPending} loadingText="Saving…">Add membership</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="existing-membership-form" loading={save.isPending} loadingText={t('adminComms.manual.saving')}>{t('adminComms.manual.addMembership')}</Button>
         </>
       )}
     >
       <form id="existing-membership-form" noValidate className="space-y-4" onSubmit={handleSubmit((values) => { setServerErrors([]); save.mutate(values); })}>
         {serverErrors.length > 0 && (
-          <Notice tone="danger" title="Couldn’t add this membership"><ul className="list-disc pl-5">{serverErrors.map((m) => <li key={m}>{m}</li>)}</ul></Notice>
+          <Notice tone="danger" title={t('adminComms.manual.membershipFailed')}><ul className="list-disc pl-5">{serverErrors.map((m) => <li key={m}>{m}</li>)}</ul></Notice>
         )}
         <Select
-          label="Plan"
+          label={t('adminComms.manual.plan')}
           required
-          placeholder={plans.isPending ? 'Loading plans…' : 'Choose a plan'}
-          options={(plans.data ?? []).map((p) => ({ value: p.id, label: `${p.name}${p.is_active ? '' : ' (inactive)'} · ${formatINR(p.price_minor)}` }))}
+          placeholder={plans.isPending ? t('adminComms.manual.loadingPlans') : t('adminComms.manual.choosePlanPlaceholder')}
+          options={(plans.data ?? []).map((p) => ({ value: p.id, label: `${p.name}${p.is_active ? '' : ` ${t('adminComms.manual.inactive')}`} · ${formatINR(p.price_minor)}` }))}
           {...register('plan_id')}
-          error={errors.plan_id?.message ?? (plans.isError ? 'Plans could not be loaded' : undefined)}
+          error={errors.plan_id?.message ?? (plans.isError ? t('adminComms.manual.plansFailed') : undefined)}
         />
         <div className="grid gap-4 sm:grid-cols-2">
-          <DateInput label="Start date" required max={gymToday()} {...register('start_date')} error={errors.start_date?.message} />
-          <DateInput label="End date" optional hint="Blank = from the plan" {...register('end_date')} error={errors.end_date?.message} />
+          <DateInput label={t('adminComms.manual.startDate')} required max={gymToday()} {...register('start_date')} error={errors.start_date?.message} />
+          <DateInput label={t('adminComms.manual.endDate')} optional hint={t('adminComms.manual.endHint')} {...register('end_date')} error={errors.end_date?.message} />
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Input label="Price (₹)" optional inputMode="decimal" hint="Blank = plan price" {...register('price')} error={errors.price?.message} />
-          <Input label="Discount (₹)" optional inputMode="decimal" {...register('discount')} error={errors.discount?.message} />
-          <Input label="Paid (₹)" optional inputMode="decimal" {...register('paid')} error={errors.paid?.message} />
+          <Input label={t('adminComms.manual.price')} optional inputMode="decimal" hint={t('adminComms.manual.priceHint')} {...register('price')} error={errors.price?.message} />
+          <Input label={t('adminComms.manual.discount')} optional inputMode="decimal" {...register('discount')} error={errors.discount?.message} />
+          <Input label={t('adminComms.manual.paid')} optional inputMode="decimal" {...register('paid')} error={errors.paid?.message} />
         </div>
-        <Textarea label="Notes" optional rows={2} {...register('notes')} error={errors.notes?.message} />
+        <Textarea label={t('adminComms.manual.notes')} optional rows={2} {...register('notes')} error={errors.notes?.message} />
       </form>
     </Dialog>
   );
@@ -161,23 +164,24 @@ const invoiceSchema = z
   .superRefine((v, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
     if (v.mode === 'invoice') {
-      if (!v.membership_id) issue('membership_id', 'Choose the membership this invoice is for');
-      if (!v.invoice_no) issue('invoice_no', 'Enter the original invoice number');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.invoice_date)) issue('invoice_date', 'Choose the invoice date');
-      if (!requiredAmount.safeParse(v.total).success) issue('total', 'Enter the invoice total');
+      if (!v.membership_id) issue('membership_id', translate('adminComms.manual.chooseMembership'));
+      if (!v.invoice_no) issue('invoice_no', translate('adminComms.manual.enterInvoiceNo'));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.invoice_date)) issue('invoice_date', translate('adminComms.manual.chooseInvoiceDate'));
+      if (!requiredAmount.safeParse(v.total).success) issue('total', translate('adminComms.manual.enterTotal'));
     } else if (!v.invoice_id) {
-      issue('invoice_id', 'Choose the invoice this payment is for');
+      issue('invoice_id', translate('adminComms.manual.chooseInvoice'));
     }
     if (v.mode === 'payment' || (v.with_payment && v.status === 'issued')) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.payment_date)) issue('payment_date', 'Choose the payment date');
-      if (!requiredAmount.safeParse(v.amount).success) issue('amount', 'Enter the amount received');
-      if (!v.payment_mode) issue('payment_mode', 'Choose how it was paid');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.payment_date)) issue('payment_date', translate('adminComms.manual.choosePaymentDate'));
+      if (!requiredAmount.safeParse(v.amount).success) issue('amount', translate('adminComms.manual.enterAmount'));
+      if (!v.payment_mode) issue('payment_mode', translate('adminComms.manual.chooseMode'));
     }
   });
 type InvoiceValues = z.infer<typeof invoiceSchema>;
 
 export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (open: boolean) => void }) {
   const invalidate = useInvalidateMember(member.id);
+  const t = useT();
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const openInvoices = member.invoices.filter((invoice) => invoice.status === 'finalised' && invoice.balance_minor > 0);
   const { register, handleSubmit, watch, reset, formState: { errors } } = useForm<InvoiceValues>({
@@ -204,7 +208,7 @@ export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { membe
       if (values.mode === 'payment') {
         const invoice = openInvoices.find((candidate) => candidate.id === values.invoice_id);
         await commitOne('payments', { ...payment, invoice_no: invoice?.invoice_no ?? '' }, member.member_code);
-        return 'Payment added';
+        return t('adminComms.manual.paymentAdded');
       }
       await commitOne('invoices', {
         member_id: member.id,
@@ -219,15 +223,15 @@ export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { membe
         try {
           await commitOne('payments', { ...payment, invoice_no: values.invoice_no }, member.member_code);
         } catch (error) {
-          throw new Error(`The invoice was added, but the payment was not: ${rowErrors(error).join(' ')} Add the payment separately.`);
+          throw new Error(t('adminComms.manual.paymentNotAdded', { errors: rowErrors(error).join(' ') }));
         }
-        return 'Invoice and payment added';
+        return t('adminComms.manual.invoiceAndPayment');
       }
-      return 'Invoice added';
+      return t('adminComms.manual.invoiceAdded');
     },
     onSuccess: (message) => {
       invalidate();
-      toast.success(message, { description: 'Saved as an import batch. Original numbers kept; nothing was sent to the member.' });
+      toast.success(message, { description: t('adminComms.manual.savedHint') });
       reset();
       setServerErrors([]);
       onOpenChange(false);
@@ -242,34 +246,34 @@ export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { membe
     <Dialog
       open={open}
       onOpenChange={(next) => { if (!next) setServerErrors([]); onOpenChange(next); }}
-      title="Add existing invoice or payment"
-      description="For bills and payments from before the app. The original invoice number is kept and never uses the app’s numbering."
+      title={t('adminComms.manual.invoiceTitle')}
+      description={t('adminComms.manual.invoiceDescription')}
       size="lg"
       dismissible={!save.isPending}
       footer={(
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="existing-invoice-form" loading={save.isPending} loadingText="Saving…">Save</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="existing-invoice-form" loading={save.isPending} loadingText={t('adminComms.manual.saving')}>{t('adminComms.manual.save')}</Button>
         </>
       )}
     >
       <form id="existing-invoice-form" noValidate className="space-y-4" onSubmit={handleSubmit((values) => { setServerErrors([]); save.mutate(values); })}>
         {serverErrors.length > 0 && (
-          <Notice tone="danger" title="Couldn’t save"><ul className="list-disc pl-5">{serverErrors.map((m) => <li key={m}>{m}</li>)}</ul></Notice>
+          <Notice tone="danger" title={t('adminComms.manual.saveFailed')}><ul className="list-disc pl-5">{serverErrors.map((m) => <li key={m}>{m}</li>)}</ul></Notice>
         )}
         <RadioGroup
           name="mode"
-          label="What are you adding?"
-          options={[{ value: 'invoice', label: 'An old invoice (optionally with its payment)' }, { value: 'payment', label: 'A payment against an existing invoice' }]}
+          label={t('adminComms.manual.whatAdding')}
+          options={[{ value: 'invoice', label: t('adminComms.manual.oldInvoice') }, { value: 'payment', label: t('adminComms.manual.againstInvoice') }]}
           inputProps={register('mode')}
         />
         {mode === 'invoice' ? (
           <>
             {member.memberships.length === 0 ? (
-              <Notice tone="warn">Add the membership first (“Add existing membership”), then its invoice.</Notice>
+              <Notice tone="warn">{t('adminComms.manual.membershipFirst')}</Notice>
             ) : (
               <Select
-                label="Membership"
+                label={t('adminComms.manual.membership')}
                 required
                 options={member.memberships.map((m) => ({ value: m.id, label: `${m.plan_name} · ${formatDate(m.start_date)} – ${formatDate(m.end_date)}` }))}
                 {...register('membership_id')}
@@ -277,32 +281,32 @@ export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { membe
               />
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="Original invoice number" required {...register('invoice_no')} error={errors.invoice_no?.message} />
-              <DateInput label="Invoice date" required max={gymToday()} {...register('invoice_date')} error={errors.invoice_date?.message} />
-              <Input label="Total (₹)" required inputMode="decimal" {...register('total')} error={errors.total?.message} />
-              <Input label="Tax included in total (₹)" optional inputMode="decimal" {...register('tax')} error={errors.tax?.message} />
+              <Input label={t('adminComms.manual.invoiceNo')} required {...register('invoice_no')} error={errors.invoice_no?.message} />
+              <DateInput label={t('adminComms.manual.invoiceDate')} required max={gymToday()} {...register('invoice_date')} error={errors.invoice_date?.message} />
+              <Input label={t('adminComms.manual.total')} required inputMode="decimal" {...register('total')} error={errors.total?.message} />
+              <Input label={t('adminComms.manual.tax')} optional inputMode="decimal" {...register('tax')} error={errors.tax?.message} />
             </div>
-            <RadioGroup name="status" label="Status" options={[{ value: 'issued', label: 'Issued' }, { value: 'cancelled', label: 'Cancelled' }]} inputProps={register('status')} />
-            {status === 'issued' && <Checkbox label="A payment was already received for this invoice" {...register('with_payment')} />}
+            <RadioGroup name="status" label={t('adminComms.shared.status')} options={[{ value: 'issued', label: t('adminComms.manual.issued') }, { value: 'cancelled', label: t('adminComms.manual.cancelled') }]} inputProps={register('status')} />
+            {status === 'issued' && <Checkbox label={t('adminComms.manual.alreadyPaid')} {...register('with_payment')} />}
           </>
         ) : openInvoices.length === 0 ? (
-          <Notice tone="info">This member has no invoice with a balance due.</Notice>
+          <Notice tone="info">{t('adminComms.manual.noOpenInvoice')}</Notice>
         ) : (
           <Select
-            label="Invoice"
+            label={t('adminComms.manual.invoice')}
             required
-            options={openInvoices.map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_no} · ${formatINR(invoice.balance_minor)} due` }))}
+            options={openInvoices.map((invoice) => ({ value: invoice.id, label: `${invoice.invoice_no} · ${t('adminComms.manual.due', { amount: formatINR(invoice.balance_minor) })}` }))}
             {...register('invoice_id')}
             error={errors.invoice_id?.message}
           />
         )}
         {(mode === 'payment' || (withPayment && status === 'issued')) && (
           <fieldset className="grid gap-4 rounded-xl border border-line p-3 sm:grid-cols-2">
-            <legend className="px-1 text-sm font-semibold">Payment received</legend>
-            <DateInput label="Payment date" required max={gymToday()} {...register('payment_date')} error={errors.payment_date?.message} />
-            <Input label="Amount (₹)" required inputMode="decimal" {...register('amount')} error={errors.amount?.message} />
-            <Select label="Mode" required options={PAYMENT_MODE_OPTIONS} {...register('payment_mode')} error={errors.payment_mode?.message} />
-            <Input label="Reference / UTR" optional {...register('reference')} error={errors.reference?.message} />
+            <legend className="px-1 text-sm font-semibold">{t('adminComms.manual.paymentReceived')}</legend>
+            <DateInput label={t('adminComms.manual.paymentDate')} required max={gymToday()} {...register('payment_date')} error={errors.payment_date?.message} />
+            <Input label={t('adminComms.manual.amount')} required inputMode="decimal" {...register('amount')} error={errors.amount?.message} />
+            <Select label={t('adminComms.manual.mode')} required options={PAYMENT_MODE_OPTIONS} {...register('payment_mode')} error={errors.payment_mode?.message} />
+            <Input label={t('adminComms.manual.reference')} optional {...register('reference')} error={errors.reference?.message} />
           </fieldset>
         )}
       </form>

@@ -21181,3 +21181,1904 @@ grant execute on function public.payslip_unfinalise(uuid, text) to authenticated
 grant execute on function public.payslip_mark_paid(uuid, jsonb) to authenticated;
 grant execute on function public.payslip_discard(uuid, text) to authenticated;
 -- end 11.7
+
+-- =============================================================================
+-- 11.10 BMI and body measurements (owner, 2026-12-06)
+-- -----------------------------------------------------------------------------
+-- "Add BMI in user app." Members record height (cm) and weight (kg), plus an
+-- optional waist (cm), body fat % and note, for a date. BMI = kg / m^2 rounded
+-- to one decimal is a stored generated column, so every reader sees the same
+-- number. Categories (Asian-Indian cut-offs by default, WHO alongside) are a
+-- presentation concern and live in the app (lib/bmi.ts).
+--
+-- Privacy: this is health-type data, handled like the health declaration:
+--   * a member reads and writes only their own entries (never logged);
+--   * admins and staff need has_health_access() (admins default on, staff
+--     default off); every view or entry they make for a member is written to
+--     health_access_log ('body_view' / 'body_record') and the audit log;
+--   * the audit log never carries the measurements themselves.
+-- One entry per member per date: saving again for the same date replaces it.
+-- Validation (also enforced by checks): height 100-250 cm, weight 20-300 kg,
+-- waist 40-200 cm, body fat 3-70 %, BMI 10-70, date 2000-01-01..today (IST).
+-- A missing height falls back to the member's last recorded height.
+--
+-- body_latest_for_member(member_id) is a server-only helper (no grants) for
+-- other sections, e.g. a weight goal: latest {measured_on, weight_kg,
+-- height_cm, bmi, ...} or null. It never raises, and returns null unless the
+-- caller is that member, admin/staff with health access in the member's gym,
+-- or a server context (no auth.uid()). It does not write the access log.
+-- =============================================================================
+
+-- 11.10.1 Table
+create table if not exists public.body_measurements (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  member_id uuid not null references members (id) on delete cascade,
+  measured_on date not null,
+  height_cm numeric(4,1) not null check (height_cm between 100 and 250),
+  weight_kg numeric(4,1) not null check (weight_kg between 20 and 300),
+  bmi numeric(4,1) generated always as (round(weight_kg / ((height_cm / 100) * (height_cm / 100)), 1)) stored,
+  waist_cm numeric(4,1) check (waist_cm is null or waist_cm between 40 and 200),
+  body_fat_pct numeric(3,1) check (body_fat_pct is null or body_fat_pct between 3 and 70),
+  notes text check (notes is null or length(notes) <= 300),
+  recorded_by uuid references profiles (id) on delete set null,
+  recorded_role user_role,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (member_id, measured_on)
+);
+create index if not exists body_measurements_gym_idx on public.body_measurements (gym_id);
+create index if not exists body_measurements_recorded_by_idx on public.body_measurements (recorded_by);
+
+alter table public.body_measurements enable row level security;
+-- Clients use the RPCs below; the policy is defence in depth.
+drop policy if exists body_measurements_select on public.body_measurements;
+create policy body_measurements_select on public.body_measurements for select to authenticated
+  using (gym_id = (select current_gym_id()) and (
+    member_id = (select current_member_id())
+    or (select has_health_access())
+  ));
+revoke all on public.body_measurements from public, anon, authenticated;
+grant select, insert, update, delete on public.body_measurements to service_role;
+
+alter table health_access_log drop constraint if exists health_access_log_access_kind_check;
+alter table health_access_log add constraint health_access_log_access_kind_check
+  check (access_kind in ('profile_view', 'history_view', 'export', 'flag', 'review', 'body_view', 'body_record'));
+
+-- 11.10.2 Internal helpers (not callable by clients)
+
+-- Resolves whose measurements the caller may use: a member always gets their
+-- own record (p_member_id null or their own id); admin/staff need a member of
+-- their gym and health access. Raises FORBIDDEN / NOT_FOUND / VALIDATION.
+create or replace function public.body_member_internal(p_member_id uuid)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role := current_role_name();
+  v_id uuid;
+begin
+  if v_role = 'member' then
+    v_id := current_member_id();
+    if v_id is null then perform app_error('FORBIDDEN', 'No active member record is linked to this account.'); end if;
+    if p_member_id is not null and p_member_id <> v_id then
+      perform app_error('FORBIDDEN', 'You can only see your own body measurements.');
+    end if;
+    return v_id;
+  end if;
+  if v_role in ('admin', 'staff') then
+    if p_member_id is null then perform app_error('VALIDATION', 'Choose a member.'); end if;
+    select id into v_id from members where id = p_member_id and gym_id = current_gym_id();
+    if v_id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+    if not has_health_access() then
+      perform app_error('FORBIDDEN', 'Body measurements are health information. You need the health access permission.');
+    end if;
+    return v_id;
+  end if;
+  perform app_error('FORBIDDEN', 'You do not have permission to view body measurements.');
+  return null;
+end;
+$$;
+
+-- Optional number from the payload, rounded to one decimal and range-checked.
+create or replace function public.body_number_internal(p_payload jsonb, p_key text, p_label text, p_min numeric, p_max numeric, p_unit text)
+returns numeric
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+declare
+  v_text text := nullif(trim(coalesce(p_payload ->> p_key, '')), '');
+  v numeric;
+begin
+  if v_text is null then return null; end if;
+  if v_text !~ '^\d{1,3}(\.\d+)?$' then
+    perform app_error('VALIDATION', p_label || ' must be a number.', jsonb_build_object('field', p_key));
+  end if;
+  v := round(v_text::numeric, 1);
+  if v < p_min or v > p_max then
+    perform app_error('VALIDATION', format('%s must be between %s and %s %s.', p_label, p_min, p_max, p_unit), jsonb_build_object('field', p_key));
+  end if;
+  return v;
+end;
+$$;
+
+create or replace function public.body_measurement_json_internal(p_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', b.id, 'member_id', b.member_id, 'measured_on', b.measured_on,
+    'height_cm', b.height_cm, 'weight_kg', b.weight_kg, 'bmi', b.bmi,
+    'waist_cm', b.waist_cm, 'body_fat_pct', b.body_fat_pct, 'notes', b.notes,
+    'recorded_by', b.recorded_by, 'recorded_by_name', p.display_name, 'recorded_role', b.recorded_role,
+    'created_at', b.created_at, 'updated_at', b.updated_at)
+  from body_measurements b
+  left join profiles p on p.id = b.recorded_by
+  where b.id = p_id;
+$$;
+
+-- Server-only: latest measurement for other sections (see header). Never raises.
+create or replace function public.body_latest_for_member(p_member_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_role user_role;
+  v jsonb;
+begin
+  if p_member_id is null then return null; end if;
+  if auth.uid() is not null then
+    v_role := current_role_name();
+    if not (
+      (v_role = 'member' and p_member_id = current_member_id())
+      or (v_role in ('admin', 'staff') and has_health_access()
+          and exists (select 1 from members m where m.id = p_member_id and m.gym_id = current_gym_id()))
+    ) then
+      return null;
+    end if;
+  end if;
+  select jsonb_build_object(
+    'id', b.id, 'member_id', b.member_id, 'measured_on', b.measured_on,
+    'weight_kg', b.weight_kg, 'height_cm', b.height_cm, 'bmi', b.bmi,
+    'waist_cm', b.waist_cm, 'body_fat_pct', b.body_fat_pct)
+  into v
+  from body_measurements b
+  where b.member_id = p_member_id
+  order by b.measured_on desc, b.updated_at desc
+  limit 1;
+  return v;
+end;
+$$;
+
+-- A merged-away member's measurements follow the kept record (a date the kept
+-- record already has keeps the kept record's entry).
+create or replace function public.body_measurements_follow_merge()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.merged_into_member_id is not null and new.merged_into_member_id is distinct from old.merged_into_member_id then
+    delete from body_measurements s
+    where s.member_id = new.id
+      and exists (select 1 from body_measurements t where t.member_id = new.merged_into_member_id and t.measured_on = s.measured_on);
+    update body_measurements set member_id = new.merged_into_member_id, updated_at = now() where member_id = new.id;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists body_measurements_follow_merge on public.members;
+create trigger body_measurements_follow_merge after update of merged_into_member_id on public.members
+for each row execute function public.body_measurements_follow_merge();
+
+-- 11.10.3 RPCs
+
+-- Entries newest first (up to 500), the latest entry and the last height.
+create or replace function public.body_measurement_list(p_member_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member uuid := body_member_internal(p_member_id);
+  v_rows jsonb;
+begin
+  select coalesce(jsonb_agg(body_measurement_json_internal(x.id) order by x.measured_on desc, x.updated_at desc), '[]'::jsonb)
+  into v_rows
+  from (select id, measured_on, updated_at from body_measurements where member_id = v_member
+        order by measured_on desc, updated_at desc limit 500) x;
+  if current_role_name() <> 'member' then
+    perform log_health_access(v_member, 'body_view');
+    perform write_audit('body_measurement.viewed', 'member', v_member, null, jsonb_build_object('member_id', v_member));
+  end if;
+  return jsonb_build_object(
+    'member_id', v_member,
+    'entries', v_rows,
+    'latest', v_rows -> 0,
+    'last_height_cm', v_rows -> 0 -> 'height_cm');
+end;
+$$;
+
+-- Latest entry only (member home card); null when nothing is recorded.
+create or replace function public.body_measurement_latest(p_member_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member uuid := body_member_internal(p_member_id);
+begin
+  if current_role_name() <> 'member' then
+    perform log_health_access(v_member, 'body_view');
+  end if;
+  return body_latest_for_member(v_member);
+end;
+$$;
+
+-- Records (or, with "id", edits) one entry. Payload: measured_on (default
+-- today), height_cm (default the last recorded height), weight_kg, waist_cm,
+-- body_fat_pct, notes.
+create or replace function public.body_measurement_save(p_member_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member uuid := body_member_internal(p_member_id);
+  v_role user_role := current_role_name();
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v_id uuid;
+  v_existing body_measurements;
+  v_date date;
+  v_date_text text := nullif(trim(coalesce(v_payload ->> 'measured_on', '')), '');
+  v_height numeric;
+  v_weight numeric;
+  v_waist numeric;
+  v_fat numeric;
+  v_bmi numeric;
+  v_notes text := nullif(trim(coalesce(v_payload ->> 'notes', '')), '');
+  v_result uuid;
+begin
+  if jsonb_typeof(v_payload) <> 'object' then perform app_error('VALIDATION', 'Measurement details are missing.'); end if;
+  if nullif(v_payload ->> 'id', '') is not null then
+    if (v_payload ->> 'id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      perform app_error('NOT_FOUND', 'Measurement not found.');
+    end if;
+    v_id := (v_payload ->> 'id')::uuid;
+    select * into v_existing from body_measurements where id = v_id and member_id = v_member;
+    if v_existing.id is null then perform app_error('NOT_FOUND', 'Measurement not found.'); end if;
+  end if;
+
+  if v_date_text is null then
+    v_date := coalesce(v_existing.measured_on, business_today());
+  else
+    if v_date_text !~ '^\d{4}-\d{2}-\d{2}$' then perform app_error('VALIDATION', 'Enter the date as YYYY-MM-DD.', '{"field":"measured_on"}'); end if;
+    begin
+      v_date := v_date_text::date;
+    exception when others then
+      perform app_error('VALIDATION', 'Enter a valid date.', '{"field":"measured_on"}');
+    end;
+  end if;
+  if v_date > business_today() then perform app_error('VALIDATION', 'The date cannot be in the future.', '{"field":"measured_on"}'); end if;
+  if v_date < date '2000-01-01' then perform app_error('VALIDATION', 'The date is too far in the past.', '{"field":"measured_on"}'); end if;
+
+  v_weight := body_number_internal(v_payload, 'weight_kg', 'Weight', 20, 300, 'kg');
+  if v_weight is null then perform app_error('VALIDATION', 'Enter your weight in kg.', '{"field":"weight_kg"}'); end if;
+  v_height := body_number_internal(v_payload, 'height_cm', 'Height', 100, 250, 'cm');
+  if v_height is null then
+    v_height := coalesce(v_existing.height_cm, (select b.height_cm from body_measurements b where b.member_id = v_member
+                                                 order by b.measured_on desc, b.updated_at desc limit 1));
+  end if;
+  if v_height is null then perform app_error('VALIDATION', 'Enter your height in cm.', '{"field":"height_cm"}'); end if;
+  v_waist := body_number_internal(v_payload, 'waist_cm', 'Waist', 40, 200, 'cm');
+  v_fat := body_number_internal(v_payload, 'body_fat_pct', 'Body fat', 3, 70, '%');
+  if v_notes is not null and length(v_notes) > 300 then
+    perform app_error('VALIDATION', 'Keep the note under 300 characters.', '{"field":"notes"}');
+  end if;
+  v_bmi := round(v_weight / ((v_height / 100) * (v_height / 100)), 1);
+  if v_bmi < 10 or v_bmi > 70 then
+    perform app_error('VALIDATION', format('Please check the height and weight: they give a BMI of %s, which is outside the plausible range.', v_bmi),
+      '{"field":"weight_kg"}');
+  end if;
+
+  if v_existing.id is not null then
+    if exists (select 1 from body_measurements where member_id = v_member and measured_on = v_date and id <> v_existing.id) then
+      perform app_error('CONFLICT', 'There is already an entry for that date. Edit that entry instead.');
+    end if;
+    update body_measurements set measured_on = v_date, height_cm = v_height, weight_kg = v_weight, waist_cm = v_waist,
+      body_fat_pct = v_fat, notes = v_notes, recorded_by = auth.uid(), recorded_role = v_role, updated_at = now()
+    where id = v_existing.id
+    returning id into v_result;
+  else
+    insert into body_measurements (gym_id, member_id, measured_on, height_cm, weight_kg, waist_cm, body_fat_pct, notes, recorded_by, recorded_role)
+    select m.gym_id, m.id, v_date, v_height, v_weight, v_waist, v_fat, v_notes, auth.uid(), v_role from members m where m.id = v_member
+    on conflict (member_id, measured_on) do update set height_cm = excluded.height_cm, weight_kg = excluded.weight_kg,
+      waist_cm = excluded.waist_cm, body_fat_pct = excluded.body_fat_pct, notes = excluded.notes,
+      recorded_by = excluded.recorded_by, recorded_role = excluded.recorded_role, updated_at = now()
+    returning id into v_result;
+  end if;
+
+  if v_role <> 'member' then
+    perform log_health_access(v_member, 'body_record');
+  end if;
+  perform write_audit('body_measurement.recorded', 'body_measurement', v_result, null,
+    jsonb_build_object('member_id', v_member, 'measured_on', v_date, 'self', v_role = 'member'));
+  return body_measurement_json_internal(v_result);
+end;
+$$;
+
+create or replace function public.body_measurement_delete(p_measurement_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_row body_measurements;
+  v_role user_role := current_role_name();
+begin
+  if v_role is null then perform app_error('FORBIDDEN', 'You do not have permission to change body measurements.'); end if;
+  select * into v_row from body_measurements where id = p_measurement_id and gym_id = current_gym_id();
+  if v_row.id is null then perform app_error('NOT_FOUND', 'Measurement not found.'); end if;
+  perform body_member_internal(v_row.member_id);
+  delete from body_measurements where id = v_row.id;
+  if v_role <> 'member' then
+    perform log_health_access(v_row.member_id, 'body_record');
+  end if;
+  perform write_audit('body_measurement.deleted', 'body_measurement', v_row.id, null,
+    jsonb_build_object('member_id', v_row.member_id, 'measured_on', v_row.measured_on, 'self', v_role = 'member'));
+  return jsonb_build_object('id', v_row.id, 'deleted', true);
+end;
+$$;
+
+-- 11.10.4 Privileges: helpers and the trigger function are server-only; the
+-- RPCs are for signed-in users (each checks role, gym and health access).
+revoke all on function public.body_member_internal(uuid) from public, anon, authenticated;
+revoke all on function public.body_number_internal(jsonb, text, text, numeric, numeric, text) from public, anon, authenticated;
+revoke all on function public.body_measurement_json_internal(uuid) from public, anon, authenticated;
+revoke all on function public.body_latest_for_member(uuid) from public, anon, authenticated;
+revoke all on function public.body_measurements_follow_merge() from public, anon, authenticated;
+grant execute on function public.body_latest_for_member(uuid) to service_role;
+
+revoke all on function public.body_measurement_list(uuid) from public, anon;
+revoke all on function public.body_measurement_latest(uuid) from public, anon;
+revoke all on function public.body_measurement_save(uuid, jsonb) from public, anon;
+revoke all on function public.body_measurement_delete(uuid) from public, anon;
+grant execute on function public.body_measurement_list(uuid) to authenticated;
+grant execute on function public.body_measurement_latest(uuid) to authenticated;
+grant execute on function public.body_measurement_save(uuid, jsonb) to authenticated;
+grant execute on function public.body_measurement_delete(uuid) to authenticated;
+-- end 11.10
+
+-- =============================================================================
+-- 11.9 Exercise timetable (owner, 2026-12-06)
+-- -----------------------------------------------------------------------------
+-- "An exercise timetable page in the member app, managed by admin and trainer."
+-- Owner follow-up (same day): the timetable and exercise plan are the SAME for
+-- everyone in the gym - no per-member plans and no per-branch timetables - and
+-- every entry and every exercise may carry an optional reference link (e.g. a
+-- YouTube video or any web page).
+--
+-- One gym-wide table of weekly entries: day of week (0 = Sunday ... 6 =
+-- Saturday, like extract(dow)), start/end time (Asia/Kolkata wall-clock),
+-- title, focus, optional reference_url, an optional exercises list
+-- [{name, sets, reps, notes, url}], optional trainer (staff profile), active
+-- flag, sort order and notes. History is updated_at/updated_by plus audit_logs.
+-- Reference links: trimmed, http(s) only, at most 500 characters, null when
+-- empty (no embeds; the app opens them externally).
+--
+-- Who manages (timetable_can_manage_internal):
+--   * any active admin of the gym;
+--   * an active staff account whose user_roles.permissions has
+--     manage_timetable = true, or - when the key is absent - whose staff
+--     profile designation contains "trainer" (case-insensitive). An admin can
+--     switch it on for anyone or off for a trainer (manage_timetable = false).
+-- Who reads (timetable_list): every active admin, staff and member of the gym.
+-- Members see active entries only; admins/staff may also ask for inactive ones.
+-- Clients never touch the table directly (RPCs only); RLS is defence in depth.
+-- -----------------------------------------------------------------------------
+
+-- 11.9.1 Table
+create table if not exists public.timetable_entries (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  day_of_week smallint not null check (day_of_week between 0 and 6),
+  start_time time not null,
+  end_time time not null,
+  title text not null check (length(trim(title)) between 2 and 80),
+  focus text check (focus is null or length(focus) <= 80),
+  reference_url text check (reference_url is null or (length(reference_url) <= 500 and reference_url ~* '^https?://[^[:space:]]+$')),
+  exercises jsonb not null default '[]'::jsonb check (jsonb_typeof(exercises) = 'array' and jsonb_array_length(exercises) <= 30),
+  trainer_id uuid references staff_profiles (id) on delete set null,
+  is_active boolean not null default true,
+  sort_order integer not null default 0 check (sort_order between -1000 and 1000),
+  notes text check (notes is null or length(notes) <= 500),
+  created_by uuid references profiles (id) on delete set null,
+  updated_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (end_time > start_time)
+);
+create index if not exists timetable_entries_gym_day_idx on public.timetable_entries (gym_id, day_of_week, start_time);
+create index if not exists timetable_entries_trainer_idx on public.timetable_entries (trainer_id);
+create index if not exists timetable_entries_created_by_idx on public.timetable_entries (created_by);
+create index if not exists timetable_entries_updated_by_idx on public.timetable_entries (updated_by);
+
+alter table public.timetable_entries enable row level security;
+
+-- 11.9.2 Internal helpers (not callable by clients)
+create or replace function public.timetable_can_manage_internal()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select case
+    when is_admin() then true
+    when is_staff() then coalesce(
+      (select (ur.permissions ->> 'manage_timetable')::boolean from user_roles ur
+        where ur.user_id = auth.uid() and jsonb_typeof(ur.permissions -> 'manage_timetable') = 'boolean'),
+      (select sp.designation ilike '%trainer%' from staff_profiles sp
+        where sp.user_id = auth.uid() and sp.gym_id = current_gym_id() and sp.employment_status = 'active'),
+      false)
+    else false
+  end;
+$$;
+
+create or replace function public.timetable_assert_manager_internal()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not timetable_can_manage_internal() then
+    perform app_error('FORBIDDEN', 'Only the owner, admins and trainers can change the timetable.');
+  end if;
+end;
+$$;
+
+-- Reference link: trimmed, null when empty, http(s) only, at most 500 characters.
+create or replace function public.timetable_url_internal(p_url text)
+returns text
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+declare
+  v text := nullif(trim(coalesce(p_url, '')), '');
+begin
+  if v is null then return null; end if;
+  if length(v) > 500 then perform app_error('VALIDATION', 'Reference links can be at most 500 characters.'); end if;
+  if v !~* '^https?://[^[:space:]]+$' then
+    perform app_error('VALIDATION', 'Reference links must start with http:// or https://.');
+  end if;
+  return v;
+end;
+$$;
+
+create or replace function public.timetable_entry_json_internal(p_entry_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', t.id, 'gym_id', t.gym_id, 'day_of_week', t.day_of_week,
+    'start_time', to_char(t.start_time, 'HH24:MI'), 'end_time', to_char(t.end_time, 'HH24:MI'),
+    'title', t.title, 'focus', t.focus, 'reference_url', t.reference_url, 'exercises', t.exercises,
+    'trainer_id', t.trainer_id, 'trainer_name', sp.full_name,
+    'is_active', t.is_active, 'sort_order', t.sort_order, 'notes', t.notes,
+    'created_at', t.created_at, 'updated_at', t.updated_at, 'updated_by_name', p.display_name)
+  from timetable_entries t
+  left join staff_profiles sp on sp.id = t.trainer_id
+  left join profiles p on p.id = t.updated_by
+  where t.id = p_entry_id;
+$$;
+
+-- Validates a payload and returns the clean row values (id/gym/audit columns untouched).
+create or replace function public.timetable_clean_internal(p_payload jsonb, p_gym_id uuid)
+returns timetable_entries
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_payload jsonb := coalesce(p_payload, '{}'::jsonb);
+  v timetable_entries;
+  v_item jsonb;
+  v_clean jsonb := '[]'::jsonb;
+  v_name text;
+  v_sets integer;
+  v_reps text;
+  v_note text;
+begin
+  begin
+    v.day_of_week := (v_payload ->> 'day_of_week')::smallint;
+    v.start_time := (v_payload ->> 'start_time')::time;
+    v.end_time := (v_payload ->> 'end_time')::time;
+    v.sort_order := coalesce(nullif(v_payload ->> 'sort_order', '')::integer, 0);
+    v.is_active := coalesce((v_payload ->> 'is_active')::boolean, true);
+    v.trainer_id := nullif(v_payload ->> 'trainer_id', '')::uuid;
+  exception when others then
+    perform app_error('VALIDATION', 'The timetable entry contains an invalid value.');
+  end;
+  if v.day_of_week is null or v.day_of_week not between 0 and 6 then perform app_error('VALIDATION', 'Choose a day of the week.'); end if;
+  if v.start_time is null or v.end_time is null then perform app_error('VALIDATION', 'Enter a start and end time.'); end if;
+  if v.end_time <= v.start_time then perform app_error('VALIDATION', 'The end time must be after the start time.'); end if;
+  if v.sort_order not between -1000 and 1000 then perform app_error('VALIDATION', 'Sort order must be between -1000 and 1000.'); end if;
+  v.title := trim(coalesce(v_payload ->> 'title', ''));
+  if length(v.title) < 2 or length(v.title) > 80 then perform app_error('VALIDATION', 'Enter a title of 2 to 80 characters.'); end if;
+  v.focus := nullif(trim(coalesce(v_payload ->> 'focus', '')), '');
+  if v.focus is not null and length(v.focus) > 80 then perform app_error('VALIDATION', 'Focus can be at most 80 characters.'); end if;
+  v.notes := nullif(trim(coalesce(v_payload ->> 'notes', '')), '');
+  if v.notes is not null and length(v.notes) > 500 then perform app_error('VALIDATION', 'Notes can be at most 500 characters.'); end if;
+  v.reference_url := timetable_url_internal(v_payload ->> 'reference_url');
+
+  if v_payload ? 'exercises' and jsonb_typeof(v_payload -> 'exercises') not in ('array', 'null') then
+    perform app_error('VALIDATION', 'Exercises must be a list.');
+  end if;
+  if jsonb_typeof(v_payload -> 'exercises') = 'array' then
+    if jsonb_array_length(v_payload -> 'exercises') > 30 then perform app_error('VALIDATION', 'Add at most 30 exercises.'); end if;
+    for v_item in select value from jsonb_array_elements(v_payload -> 'exercises') loop
+      if jsonb_typeof(v_item) <> 'object' then perform app_error('VALIDATION', 'Each exercise needs a name.'); end if;
+      v_name := trim(coalesce(v_item ->> 'name', ''));
+      if v_name = '' then continue; end if;
+      if length(v_name) > 80 then perform app_error('VALIDATION', 'Exercise names can be at most 80 characters.'); end if;
+      begin
+        v_sets := nullif(v_item ->> 'sets', '')::integer;
+      exception when others then
+        perform app_error('VALIDATION', 'Sets must be a whole number.');
+      end;
+      if v_sets is not null and v_sets not between 1 and 50 then perform app_error('VALIDATION', 'Sets must be between 1 and 50.'); end if;
+      v_reps := nullif(trim(coalesce(v_item ->> 'reps', '')), '');
+      if v_reps is not null and length(v_reps) > 40 then perform app_error('VALIDATION', 'Reps or duration can be at most 40 characters.'); end if;
+      v_note := nullif(trim(coalesce(v_item ->> 'notes', '')), '');
+      if v_note is not null and length(v_note) > 200 then perform app_error('VALIDATION', 'Exercise notes can be at most 200 characters.'); end if;
+      v_clean := v_clean || jsonb_build_array(jsonb_build_object('name', v_name, 'sets', v_sets, 'reps', v_reps, 'notes', v_note,
+        'url', timetable_url_internal(v_item ->> 'url')));
+    end loop;
+  end if;
+  v.exercises := v_clean;
+
+  if v.trainer_id is not null and not exists (
+    select 1 from staff_profiles where id = v.trainer_id and gym_id = p_gym_id and employment_status = 'active') then
+    perform app_error('VALIDATION', 'Choose an active staff member as the trainer.');
+  end if;
+  return v;
+end;
+$$;
+
+-- 11.9.3 RPCs
+-- Filters: day_of_week (0-6) and include_inactive (admin/staff only; ignored for members).
+create or replace function public.timetable_list(p_filters jsonb default '{}'::jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_filters jsonb := coalesce(p_filters, '{}'::jsonb);
+  v_gym uuid := current_gym_id();
+  v_is_member boolean := is_member();
+  v_day smallint;
+  v_inactive boolean := false;
+begin
+  if v_gym is null or not (is_admin() or is_staff() or v_is_member) then
+    perform app_error('FORBIDDEN', 'You do not have permission to view the timetable.');
+  end if;
+  begin
+    v_day := nullif(v_filters ->> 'day_of_week', '')::smallint;
+    if not v_is_member then v_inactive := coalesce((v_filters ->> 'include_inactive')::boolean, false); end if;
+  exception when others then
+    perform app_error('VALIDATION', 'The timetable filters contain an invalid value.');
+  end;
+
+  return jsonb_build_object(
+    'can_manage', timetable_can_manage_internal(),
+    'entries', (
+      select coalesce(jsonb_agg(timetable_entry_json_internal(t.id)
+        order by t.day_of_week, t.start_time, t.sort_order, t.title, t.id), '[]'::jsonb)
+      from timetable_entries t
+      where t.gym_id = v_gym
+        and (v_day is null or t.day_of_week = v_day)
+        and (t.is_active or v_inactive)));
+end;
+$$;
+
+-- Creates an entry, or updates the one named by payload.id.
+create or replace function public.timetable_save(p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid := current_gym_id();
+  v_id uuid;
+  v_before timetable_entries;
+  v timetable_entries;
+begin
+  perform timetable_assert_manager_internal();
+  begin
+    v_id := nullif(coalesce(p_payload, '{}'::jsonb) ->> 'id', '')::uuid;
+  exception when others then
+    perform app_error('VALIDATION', 'The timetable entry contains an invalid value.');
+  end;
+  if v_id is not null then
+    select * into v_before from timetable_entries where id = v_id and gym_id = v_gym for update;
+    if v_before.id is null then perform app_error('NOT_FOUND', 'Timetable entry not found.'); end if;
+  end if;
+  v := timetable_clean_internal(p_payload, v_gym);
+  if v_id is null then
+    insert into timetable_entries (gym_id, day_of_week, start_time, end_time, title, focus, reference_url, exercises, trainer_id,
+      is_active, sort_order, notes, created_by, updated_by)
+    values (v_gym, v.day_of_week, v.start_time, v.end_time, v.title, v.focus, v.reference_url, v.exercises, v.trainer_id,
+      v.is_active, v.sort_order, v.notes, auth.uid(), auth.uid())
+    returning id into v_id;
+    perform write_audit('timetable.entry_created', 'timetable_entry', v_id, null,
+      jsonb_build_object('after', timetable_entry_json_internal(v_id)));
+  else
+    update timetable_entries set day_of_week = v.day_of_week, start_time = v.start_time, end_time = v.end_time,
+      title = v.title, focus = v.focus, reference_url = v.reference_url, exercises = v.exercises, trainer_id = v.trainer_id,
+      is_active = v.is_active, sort_order = v.sort_order, notes = v.notes, updated_by = auth.uid(), updated_at = now()
+    where id = v_id;
+    perform write_audit('timetable.entry_updated', 'timetable_entry', v_id, null,
+      jsonb_build_object('before', to_jsonb(v_before), 'after', timetable_entry_json_internal(v_id)));
+  end if;
+  return timetable_entry_json_internal(v_id);
+end;
+$$;
+
+-- Copies an entry (times, exercises, links, trainer) to another day.
+create or replace function public.timetable_duplicate(p_entry_id uuid, p_day_of_week integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v timetable_entries;
+  v_id uuid;
+begin
+  perform timetable_assert_manager_internal();
+  select * into v from timetable_entries where id = p_entry_id and gym_id = current_gym_id();
+  if v.id is null then perform app_error('NOT_FOUND', 'Timetable entry not found.'); end if;
+  if p_day_of_week is null or p_day_of_week not between 0 and 6 then perform app_error('VALIDATION', 'Choose a day of the week.'); end if;
+  insert into timetable_entries (gym_id, day_of_week, start_time, end_time, title, focus, reference_url, exercises, trainer_id,
+    is_active, sort_order, notes, created_by, updated_by)
+  values (v.gym_id, p_day_of_week, v.start_time, v.end_time, v.title, v.focus, v.reference_url, v.exercises, v.trainer_id,
+    v.is_active, v.sort_order, v.notes, auth.uid(), auth.uid())
+  returning id into v_id;
+  perform write_audit('timetable.entry_duplicated', 'timetable_entry', v_id, null,
+    jsonb_build_object('source_id', p_entry_id, 'after', timetable_entry_json_internal(v_id)));
+  return timetable_entry_json_internal(v_id);
+end;
+$$;
+
+create or replace function public.timetable_delete(p_entry_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v jsonb;
+begin
+  perform timetable_assert_manager_internal();
+  if not exists (select 1 from timetable_entries where id = p_entry_id and gym_id = current_gym_id()) then
+    perform app_error('NOT_FOUND', 'Timetable entry not found.');
+  end if;
+  v := timetable_entry_json_internal(p_entry_id);
+  delete from timetable_entries where id = p_entry_id;
+  perform write_audit('timetable.entry_deleted', 'timetable_entry', p_entry_id, null, jsonb_build_object('before', v));
+end;
+$$;
+
+-- 11.9.4 Permissions: same body as section 10.x (send_whatsapp) with
+-- manage_timetable added to the whitelist so it is grantable to staff.
+create or replace function user_role_update_permissions(p_user_id uuid, p_permissions jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_row user_roles;
+  v_key text;
+  v_clean jsonb := '{}'::jsonb;
+  v_allowed text[] := array['health_access', 'export_reports', 'manage_payments', 'reverse_payments',
+                            'manage_staff', 'manage_settings', 'manage_roles',
+                            'manage_coupons', 'verify_upi_payments', 'import_data', 'send_whatsapp',
+                            'manage_timetable'];
+  v_other_admins integer;
+begin
+  perform assert_admin();
+  if jsonb_typeof(p_permissions) <> 'object' then perform app_error('VALIDATION', 'Permissions must be an object.'); end if;
+  select * into v_row from user_roles where user_id = p_user_id and gym_id = current_gym_id() for update;
+  if v_row.user_id is null then perform app_error('NOT_FOUND', 'Account not found.'); end if;
+  if v_row.role = 'member' then perform app_error('VALIDATION', 'Member accounts do not have staff permissions.'); end if;
+  for v_key in select jsonb_object_keys(p_permissions) loop
+    if not (v_key = any (v_allowed)) then perform app_error('VALIDATION', 'Unknown permission: ' || v_key); end if;
+    if jsonb_typeof(p_permissions -> v_key) <> 'boolean' then perform app_error('VALIDATION', 'Permission values must be true or false.'); end if;
+    v_clean := v_clean || jsonb_build_object(v_key, p_permissions -> v_key);
+  end loop;
+  if v_row.role = 'staff' and (coalesce((v_clean ->> 'manage_roles')::boolean, false) or coalesce((v_clean ->> 'manage_settings')::boolean, false)) then
+    perform app_error('VALIDATION', 'Staff accounts cannot manage roles or settings.');
+  end if;
+  if p_user_id = auth.uid() and (v_clean ->> 'manage_roles') = 'false' then
+    select count(*) into v_other_admins from user_roles ur join profiles p on p.id = ur.user_id
+      where ur.gym_id = current_gym_id() and ur.role = 'admin' and p.account_status = 'active' and ur.user_id <> p_user_id
+        and coalesce((ur.permissions ->> 'manage_roles')::boolean, true);
+    if v_other_admins = 0 then perform app_error('CONFLICT', 'Another administrator must be able to manage roles first.'); end if;
+  end if;
+  update user_roles set permissions = permissions || v_clean, assigned_by = auth.uid(), assigned_at = now()
+  where user_id = p_user_id returning * into v_row;
+  return jsonb_build_object('user_id', v_row.user_id, 'role', v_row.role, 'permissions', v_row.permissions);
+end;
+$$;
+
+-- 11.9.5 RLS (defence in depth; clients use the RPCs above). One permissive
+-- select policy: admins/staff see their gym's entries; members the active ones.
+drop policy if exists timetable_entries_select on public.timetable_entries;
+create policy timetable_entries_select on public.timetable_entries for select to authenticated
+  using (gym_id = (select current_gym_id()) and (
+    (select is_admin()) or (select is_staff()) or ((select is_member()) and is_active)
+  ));
+
+revoke all on public.timetable_entries from public, anon, authenticated;
+grant select, insert, update, delete on public.timetable_entries to service_role;
+
+-- 11.9.6 Privileges: internal helpers are server-only; RPCs are for signed-in
+-- users (each checks role and gym itself).
+revoke all on function public.timetable_can_manage_internal() from public, anon, authenticated;
+revoke all on function public.timetable_assert_manager_internal() from public, anon, authenticated;
+revoke all on function public.timetable_url_internal(text) from public, anon, authenticated;
+revoke all on function public.timetable_entry_json_internal(uuid) from public, anon, authenticated;
+revoke all on function public.timetable_clean_internal(jsonb, uuid) from public, anon, authenticated;
+
+revoke all on function public.timetable_list(jsonb) from public, anon;
+revoke all on function public.timetable_save(jsonb) from public, anon;
+revoke all on function public.timetable_duplicate(uuid, integer) from public, anon;
+revoke all on function public.timetable_delete(uuid) from public, anon;
+
+grant execute on function public.timetable_list(jsonb) to authenticated;
+grant execute on function public.timetable_save(jsonb) to authenticated;
+grant execute on function public.timetable_duplicate(uuid, integer) to authenticated;
+grant execute on function public.timetable_delete(uuid) to authenticated;
+-- end 11.9
+
+
+-- -----------------------------------------------------------------------------
+-- 11.11 Fitness goals and goal reminders (owner, 2026-12-06)
+-- -----------------------------------------------------------------------------
+-- Owner request: "setting goals option in user app with reminder features".
+--
+-- Members set their own goals in the member app:
+--   * weight      target weight in kg (start and target 20-300 kg)
+--   * attendance  workouts per week (target 1-14; start is 0)
+--   * custom      anything measurable ("run 5 km", "100 push-ups") with a unit
+-- Each goal has a start value (a weight goal without one starts from the latest
+-- body measurement, section 11.10 body_latest_for_member), a target value,
+-- an optional target date and a note; status active -> achieved / abandoned (and back to active). Progress
+-- check-ins (date, value, note; one per goal per day, a later save replaces
+-- that day's value) move current_value. Progress % =
+--   increase: (current - start) / (target - start), decrease: (start -
+--   current) / (start - target), clamped 0-100 and rounded down (the same
+--   rule as apps/web/src/lib/goals.ts). "Reached" = current at/over target.
+-- Up to 10 active goals per member.
+--
+-- Reminders (times are Asia/Kolkata), run by goal_reminders_due() every 15
+-- minutes (pg_cron job rangade-goal-reminders, guarded like section 8):
+--   * scheduled    per goal: off / daily / chosen weekdays at reminder_time
+--                  (quarter-hour steps, matching the 15-minute job).
+--                  Fires on the first run at or after the time, up to 6 hours
+--                  late (so downtime does not lose the day), never for a slot
+--                  before the goal / its reminder settings were saved, and
+--                  not after the target date.
+--   * deadline_7d / deadline_1d   7 days and 1 day before the target date
+--                  (deadline_nudges, default on), at reminder_time.
+--   * stale        no check-in for stale_after_days days (default 7, 0 = off),
+--                  counted from the last check-in / start / creation date;
+--                  repeats every stale_after_days days while nothing is logged.
+--   Priority on one day: deadline > stale > scheduled. At most ONE reminder
+--   per goal per local day, and each (goal, kind, slot) only once: both are
+--   unique constraints, so re-runs and overlapping runs never duplicate.
+--   Only active goals of non-cancelled, non-merged members are considered.
+-- Delivery:
+--   1. In-app (always): a row in member_goal_notifications, shown on the
+--      member Notifications page and counted by the bell.
+--   2. Optional WhatsApp / email copy (per goal, default off) through
+--      queue_notification + notification_outbox with the new category
+--      goal_reminder. Queued only when the member's preferences allow it:
+--      the channel switch (whatsapp_enabled / email_enabled), service_updates
+--      on, reminders not paused (paused_until), a phone/email on file and an
+--      ACTIVE goal_reminder template. The templates are created per gym on
+--      the scheduler's first run (inactive; the WhatsApp one is active from
+--      the start only in own_click mode with the gym's own number set, the
+--      same rule as 11.8; 11.8's trigger activates it later when a gym moves
+--      to own_click). Templates use only the standard variables, so the
+--      existing dispatch / own-WhatsApp queue needs no change. Pausing,
+--      achieving, abandoning or deleting a goal, or switching a channel off,
+--      withdraws that goal's queued copies (scheduled / ready_manual).
+-- Privacy: members see and change only their own goals. Staff and admins get
+-- a read-only list (goal_list_for_member); weight goals are health data and
+-- are shown only with health_access (logged as a health 'history_view'),
+-- otherwise they are hidden and the response says how many were hidden.
+-- Merging two member records moves goals, check-ins and goal notifications
+-- to the kept record (trigger on members.merged_into_member_id).
+--
+-- NOTE: the new enum value goal_reminder is referenced only inside PL/pgSQL
+-- bodies evaluated at run time, never in DDL or a top-level statement, so
+-- this section also works when the whole script runs in one transaction
+-- (same approach as ready_manual in 10.3).
+-- Idempotent: safe to re-run.
+-- -----------------------------------------------------------------------------
+
+alter type notification_category add value if not exists 'goal_reminder';
+
+-- 11.11.1 Tables
+create table if not exists public.member_goals (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  member_id uuid not null references members (id) on delete cascade,
+  goal_type text not null check (goal_type in ('weight', 'attendance', 'custom')),
+  title text not null check (length(trim(title)) between 1 and 80),
+  unit text not null check (length(trim(unit)) between 1 and 20),
+  direction text not null check (direction in ('increase', 'decrease')),
+  start_value numeric(10,2) not null check (start_value >= 0),
+  target_value numeric(10,2) not null check (target_value > 0),
+  current_value numeric(10,2) not null check (current_value >= 0),
+  start_date date not null,
+  target_date date check (target_date is null or target_date >= start_date),
+  note text check (note is null or length(note) <= 500),
+  status text not null default 'active' check (status in ('active', 'achieved', 'abandoned')),
+  achieved_at timestamptz,
+  abandoned_at timestamptz,
+  last_checkin_date date,
+  reminder_frequency text not null default 'off' check (reminder_frequency in ('off', 'daily', 'weekly')),
+  reminder_weekdays smallint[] not null default '{}' check (reminder_weekdays <@ array[0, 1, 2, 3, 4, 5, 6]::smallint[]),
+  reminder_time time not null default '07:00',
+  remind_whatsapp boolean not null default false,
+  remind_email boolean not null default false,
+  deadline_nudges boolean not null default true,
+  stale_after_days integer not null default 7 check (stale_after_days between 0 and 60),
+  reminders_updated_at timestamptz not null default now(),
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (start_value <> target_value),
+  check (reminder_frequency <> 'weekly' or cardinality(reminder_weekdays) > 0),
+  check (status <> 'achieved' or achieved_at is not null),
+  check (status <> 'abandoned' or abandoned_at is not null)
+);
+create index if not exists member_goals_member_idx on public.member_goals (member_id, status);
+create index if not exists member_goals_gym_idx on public.member_goals (gym_id);
+create index if not exists member_goals_active_idx on public.member_goals (start_date) where status = 'active';
+create index if not exists member_goals_created_by_idx on public.member_goals (created_by);
+
+create table if not exists public.member_goal_checkins (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  goal_id uuid not null references member_goals (id) on delete cascade,
+  member_id uuid not null references members (id) on delete cascade,
+  checkin_date date not null,
+  value numeric(10,2) not null check (value >= 0),
+  note text check (note is null or length(note) <= 300),
+  created_by uuid references profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (goal_id, checkin_date)
+);
+create index if not exists member_goal_checkins_member_idx on public.member_goal_checkins (member_id);
+create index if not exists member_goal_checkins_gym_idx on public.member_goal_checkins (gym_id);
+create index if not exists member_goal_checkins_created_by_idx on public.member_goal_checkins (created_by);
+
+-- In-app goal reminders; also the scheduler's idempotency log.
+create table if not exists public.member_goal_notifications (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  member_id uuid not null references members (id) on delete cascade,
+  goal_id uuid not null references member_goals (id) on delete cascade,
+  kind text not null check (kind in ('scheduled', 'deadline_7d', 'deadline_1d', 'stale')),
+  slot_key text not null,
+  local_date date not null,
+  goal_title text not null,
+  title text not null,
+  body text not null,
+  due_at timestamptz not null,
+  channels jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  unique (goal_id, kind, slot_key),
+  unique (goal_id, local_date)
+);
+create index if not exists member_goal_notifications_member_idx on public.member_goal_notifications (member_id, due_at desc);
+create index if not exists member_goal_notifications_gym_idx on public.member_goal_notifications (gym_id);
+
+alter table public.member_goals enable row level security;
+alter table public.member_goal_checkins enable row level security;
+alter table public.member_goal_notifications enable row level security;
+
+-- Clients use the RPCs below; the policies are defence in depth: a member sees
+-- their own rows; staff/admins of the gym see goals read-only, weight goals
+-- only with health_access.
+drop policy if exists member_goals_select on public.member_goals;
+create policy member_goals_select on public.member_goals for select to authenticated
+  using (gym_id = (select current_gym_id()) and (
+    member_id = (select current_member_id())
+    or (((select is_admin()) or (select is_staff())) and (goal_type <> 'weight' or (select has_health_access())))
+  ));
+drop policy if exists member_goal_checkins_select on public.member_goal_checkins;
+create policy member_goal_checkins_select on public.member_goal_checkins for select to authenticated
+  using (gym_id = (select current_gym_id()) and exists (select 1 from member_goals g where g.id = goal_id));
+drop policy if exists member_goal_notifications_select on public.member_goal_notifications;
+create policy member_goal_notifications_select on public.member_goal_notifications for select to authenticated
+  using (gym_id = (select current_gym_id()) and member_id = (select current_member_id()));
+
+revoke all on public.member_goals, public.member_goal_checkins, public.member_goal_notifications from public, anon, authenticated;
+grant select, insert, update, delete on public.member_goals, public.member_goal_checkins, public.member_goal_notifications to service_role;
+
+-- 11.11.2 Internal helpers (not callable by clients)
+
+-- 72.50 -> '72.5', 100.00 -> '100'
+create or replace function public.goal_num_text_internal(p_value numeric)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case when p_value is null then ''
+    else regexp_replace(regexp_replace(round(p_value, 2)::numeric(14,2)::text, '0+$', ''), '\.$', '') end;
+$$;
+
+create or replace function public.goal_progress_internal(p_direction text, p_start numeric, p_target numeric, p_current numeric)
+returns integer
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+    when p_start is null or p_target is null or p_current is null then 0
+    when p_target = p_start then
+      case when (p_direction = 'decrease' and p_current <= p_target) or (p_direction <> 'decrease' and p_current >= p_target) then 100 else 0 end
+    else greatest(0, least(100, floor(
+      (case when p_direction = 'decrease' then (p_start - p_current) / (p_start - p_target)
+            else (p_current - p_start) / (p_target - p_start) end) * 100)))::integer
+  end;
+$$;
+
+create or replace function public.goal_reached_internal(p_direction text, p_target numeric, p_current numeric)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select coalesce(case when p_direction = 'decrease' then p_current <= p_target else p_current >= p_target end, false);
+$$;
+
+create or replace function public.goal_numeric_internal(p_text text, p_label text)
+returns numeric
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+begin
+  if p_text is null or trim(p_text) = '' then return null; end if;
+  if trim(p_text) !~ '^\d{1,7}(\.\d{1,2})?$' then
+    perform app_error('VALIDATION', p_label || ' must be a number of zero or more, with up to 2 decimals.');
+  end if;
+  return trim(p_text)::numeric;
+end;
+$$;
+
+create or replace function public.goal_date_internal(p_text text, p_label text)
+returns date
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+begin
+  if p_text is null or trim(p_text) = '' then return null; end if;
+  if trim(p_text) !~ '^\d{4}-\d{2}-\d{2}$' then
+    perform app_error('VALIDATION', p_label || ' must be a date (YYYY-MM-DD).');
+  end if;
+  begin
+    return trim(p_text)::date;
+  exception when others then
+    perform app_error('VALIDATION', p_label || ' is not a valid date.');
+  end;
+  return null;
+end;
+$$;
+
+create or replace function public.goal_bool_internal(p_value jsonb, p_label text)
+returns boolean
+language plpgsql
+immutable
+set search_path = public, pg_temp
+as $$
+begin
+  if p_value is null or jsonb_typeof(p_value) = 'null' then return null; end if;
+  if jsonb_typeof(p_value) <> 'boolean' then perform app_error('VALIDATION', p_label || ' must be true or false.'); end if;
+  return (p_value #>> '{}')::boolean;
+end;
+$$;
+
+create or replace function public.goal_json_internal(p_goal_id uuid, p_checkin_limit integer)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'id', g.id, 'member_id', g.member_id, 'goal_type', g.goal_type, 'title', g.title, 'unit', g.unit,
+    'direction', g.direction, 'start_value', g.start_value, 'target_value', g.target_value,
+    'current_value', g.current_value, 'start_date', g.start_date, 'target_date', g.target_date,
+    'note', g.note, 'status', g.status, 'achieved_at', g.achieved_at, 'abandoned_at', g.abandoned_at,
+    'last_checkin_date', g.last_checkin_date,
+    'progress_pct', goal_progress_internal(g.direction, g.start_value, g.target_value, g.current_value),
+    'reached', goal_reached_internal(g.direction, g.target_value, g.current_value),
+    'days_left', case when g.target_date is null then null else g.target_date - business_today() end,
+    'reminder', jsonb_build_object(
+      'frequency', g.reminder_frequency, 'weekdays', to_jsonb(g.reminder_weekdays),
+      'time', to_char(g.reminder_time, 'HH24:MI'), 'whatsapp', g.remind_whatsapp, 'email', g.remind_email,
+      'deadline_nudges', g.deadline_nudges, 'stale_after_days', g.stale_after_days),
+    'checkins', coalesce((
+      select jsonb_agg(jsonb_build_object('id', c.id, 'checkin_date', c.checkin_date, 'value', c.value,
+        'note', c.note, 'created_at', c.created_at) order by c.checkin_date)
+      from (select * from member_goal_checkins c0 where c0.goal_id = g.id
+            order by c0.checkin_date desc limit greatest(coalesce(p_checkin_limit, 60), 1)) c), '[]'::jsonb),
+    'checkin_count', (select count(*) from member_goal_checkins c1 where c1.goal_id = g.id),
+    'created_at', g.created_at, 'updated_at', g.updated_at)
+  from member_goals g where g.id = p_goal_id;
+$$;
+
+-- current_value / last_checkin_date follow the latest check-in (else the start value).
+create or replace function public.goal_refresh_current_internal(p_goal_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_value numeric;
+  v_date date;
+begin
+  select c.value, c.checkin_date into v_value, v_date
+  from member_goal_checkins c where c.goal_id = p_goal_id
+  order by c.checkin_date desc, c.updated_at desc limit 1;
+  update member_goals set current_value = coalesce(v_value, start_value), last_checkin_date = v_date, updated_at = now()
+  where id = p_goal_id;
+end;
+$$;
+
+-- Withdraws a goal's queued WhatsApp/email copies (optionally one channel).
+create or replace function public.goal_cancel_outbox_internal(p_goal_id uuid, p_channel text, p_reason text)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member uuid;
+  v_count integer;
+begin
+  select member_id into v_member from member_goals where id = p_goal_id;
+  if v_member is null then return 0; end if;
+  update notification_outbox
+  set status = 'cancelled', cancelled_at = now(), cancel_reason = p_reason
+  where member_id = v_member and category::text = 'goal_reminder'
+    and cycle_key like 'goal:' || p_goal_id::text || ':%'
+    and status::text in ('scheduled', 'ready_manual')
+    and (p_channel is null or channel::text = p_channel);
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+-- Creates the goal_reminder templates for one gym (or all). Inactive, except
+-- the WhatsApp one in own_click mode with the gym's own number (11.8 rule).
+create or replace function public.goal_reminder_templates_ensure_internal(p_gym_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_count integer := 0;
+  v_email integer := 0;
+  r record;
+begin
+  for r in
+    insert into notification_templates (gym_id, channel, template_key, name, subject, body, version, is_active)
+    select g.id, 'whatsapp'::notification_channel, 'goal_reminder'::notification_category, 'Goal reminder', null,
+      'Hi {{member_name}}, this is the goal reminder you set in the {{gym_name}} app. Open the app to log your progress. You can change or switch off goal reminders on the goal.',
+      1,
+      whatsapp_mode_for(g.id) = 'own_click'
+        and nullif(trim(coalesce(g.settings ->> 'whatsapp_own_number', '')), '') is not null
+    from gyms g where p_gym_id is null or g.id = p_gym_id
+    on conflict (gym_id, channel, template_key) do nothing
+    returning gym_id, is_active
+  loop
+    v_count := v_count + 1;
+    if r.is_active then
+      insert into audit_logs (gym_id, actor_id, actor_role, action, entity_type, context)
+      values (r.gym_id, null, null, 'notification.templates_activated_own_whatsapp', 'notification_template',
+        jsonb_build_object('count', 1, 'template_keys', jsonb_build_array('goal_reminder'), 'channel', 'whatsapp',
+          'reason', 'own_click mode: WhatsApp templates need no provider approval'));
+    end if;
+  end loop;
+  insert into notification_templates (gym_id, channel, template_key, name, subject, body, version, is_active)
+  select g.id, 'email'::notification_channel, 'goal_reminder'::notification_category, 'Goal reminder',
+    'Your goal reminder from {{gym_name}}',
+    'Hi {{member_name}},' || chr(10) || chr(10) || 'This is the goal reminder you set in the {{gym_name}} app. Open the app to log your progress.' || chr(10) || chr(10) || 'You can change or switch off goal reminders on the goal in the app.',
+    1, false
+  from gyms g where p_gym_id is null or g.id = p_gym_id
+  on conflict (gym_id, channel, template_key) do nothing;
+  get diagnostics v_email = row_count;
+  return v_count + v_email;
+end;
+$$;
+
+-- Merging two member records moves goals and their history to the kept record.
+create or replace function public.member_goals_follow_merge()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update member_goals set member_id = new.merged_into_member_id, updated_at = now() where member_id = new.id;
+  update member_goal_checkins set member_id = new.merged_into_member_id where member_id = new.id;
+  update member_goal_notifications set member_id = new.merged_into_member_id where member_id = new.id;
+  return null;
+end;
+$$;
+drop trigger if exists member_goals_follow_merge on public.members;
+create trigger member_goals_follow_merge after update of merged_into_member_id on public.members
+  for each row when (old.merged_into_member_id is null and new.merged_into_member_id is not null)
+  execute function public.member_goals_follow_merge();
+
+-- 11.11.3 Member RPCs (own goals only)
+create or replace function public.goal_my_list()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+begin
+  v_member := require_current_member();
+  return coalesce((
+    select jsonb_agg(goal_json_internal(g.id, 60)
+      order by case g.status when 'active' then 0 when 'achieved' then 1 else 2 end, g.created_at desc)
+    from member_goals g where g.member_id = v_member.id), '[]'::jsonb);
+end;
+$$;
+
+-- Creates (p_goal_id null) or updates one of the member's goals. On update,
+-- keys missing from the payload keep their saved values; the goal type is
+-- fixed once created. Reminder settings live under payload.reminder:
+-- {frequency: off|daily|weekly, weekdays: [0-6, 0 = Sunday], time: 'HH:MM',
+--  whatsapp, email, deadline_nudges: boolean, stale_after_days: 0-60}.
+create or replace function public.goal_save(p_goal_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goal member_goals;
+  v_new boolean := p_goal_id is null;
+  p jsonb := coalesce(p_payload, '{}'::jsonb);
+  r jsonb;
+  v_today date := business_today();
+  v_type text;
+  v_title text;
+  v_unit text;
+  v_start numeric;
+  v_target numeric;
+  v_start_date date;
+  v_target_date date;
+  v_note text;
+  v_freq text;
+  v_days smallint[];
+  v_time time;
+  v_wa boolean;
+  v_em boolean;
+  v_nudges boolean;
+  v_stale integer;
+  v_direction text;
+  v_reminders_changed boolean := false;
+  v_id uuid;
+  v_day jsonb;
+begin
+  v_member := require_current_member();
+  if jsonb_typeof(p) <> 'object' then perform app_error('VALIDATION', 'Send the goal as an object.'); end if;
+  r := coalesce(p -> 'reminder', '{}'::jsonb);
+  if jsonb_typeof(r) <> 'object' then perform app_error('VALIDATION', 'Send the reminder settings as an object.'); end if;
+
+  if v_new then
+    if (select count(*) from member_goals where member_id = v_member.id and status = 'active') >= 10 then
+      perform app_error('CONFLICT', 'You can have up to 10 active goals. Mark one achieved or abandoned first.');
+    end if;
+    v_type := lower(trim(coalesce(p ->> 'goal_type', '')));
+  else
+    select * into v_goal from member_goals where id = p_goal_id and member_id = v_member.id for update;
+    if v_goal.id is null then perform app_error('NOT_FOUND', 'Goal not found.'); end if;
+    v_type := v_goal.goal_type;
+    if p ? 'goal_type' and lower(trim(coalesce(p ->> 'goal_type', ''))) <> v_goal.goal_type then
+      perform app_error('VALIDATION', 'A goal''s type cannot be changed. Create a new goal instead.');
+    end if;
+  end if;
+  if v_type not in ('weight', 'attendance', 'custom') then
+    perform app_error('VALIDATION', 'Choose a goal type: weight, workouts per week or custom.');
+  end if;
+
+  v_start := case when p ? 'start_value' then goal_numeric_internal(p ->> 'start_value', 'The start value') else v_goal.start_value end;
+  v_target := case when p ? 'target_value' then goal_numeric_internal(p ->> 'target_value', 'The target') else v_goal.target_value end;
+  if v_target is null then perform app_error('VALIDATION', 'Enter a target.'); end if;
+  if v_type = 'weight' then
+    v_unit := 'kg';
+    -- No start weight given: use the latest body measurement (section 11.10), if any.
+    if v_start is null and v_new and to_regprocedure('public.body_latest_for_member(uuid)') is not null then
+      execute 'select (public.body_latest_for_member($1) ->> ''weight_kg'')::numeric' into v_start using v_member.id;
+    end if;
+    if v_start is null then perform app_error('VALIDATION', 'Enter your current weight as the start value.'); end if;
+    if v_start < 20 or v_start > 300 or v_target < 20 or v_target > 300 then
+      perform app_error('VALIDATION', 'Weights must be between 20 and 300 kg.');
+    end if;
+  elsif v_type = 'attendance' then
+    v_unit := 'workouts/week';
+    v_start := 0;
+    if v_target <> trunc(v_target) or v_target < 1 or v_target > 14 then
+      perform app_error('VALIDATION', 'Choose between 1 and 14 workouts a week.');
+    end if;
+  else
+    v_unit := case when p ? 'unit' then nullif(trim(p ->> 'unit'), '') else v_goal.unit end;
+    if v_unit is null or length(v_unit) > 20 then
+      perform app_error('VALIDATION', 'Give a unit of up to 20 characters, e.g. km, push-ups or minutes.');
+    end if;
+    v_start := coalesce(v_start, 0);
+    if v_target > 1000000 or v_start > 1000000 then perform app_error('VALIDATION', 'Values can be at most 1,000,000.'); end if;
+  end if;
+  if v_target <= 0 then perform app_error('VALIDATION', 'The target must be more than zero.'); end if;
+  if v_start = v_target then perform app_error('VALIDATION', 'The target must be different from where you start.'); end if;
+
+  v_title := case when p ? 'title' then nullif(trim(regexp_replace(coalesce(p ->> 'title', ''), '\s+', ' ', 'g')), '') else v_goal.title end;
+  if v_title is null then
+    v_title := case v_type
+      when 'weight' then 'Reach ' || goal_num_text_internal(v_target) || ' kg'
+      when 'attendance' then 'Work out ' || goal_num_text_internal(v_target) || ' times a week'
+      else null end;
+  end if;
+  if v_title is null then perform app_error('VALIDATION', 'Give the goal a name, e.g. "Run 5 km".'); end if;
+  if length(v_title) > 80 then perform app_error('VALIDATION', 'The goal name can be at most 80 characters.'); end if;
+
+  v_start_date := case when p ? 'start_date' then goal_date_internal(p ->> 'start_date', 'The start date') else v_goal.start_date end;
+  v_start_date := coalesce(v_start_date, v_today);
+  if v_start_date > v_today then perform app_error('VALIDATION', 'The start date cannot be in the future.'); end if;
+  if v_new and v_start_date < v_today - 365 then perform app_error('VALIDATION', 'The start date can be at most a year ago.'); end if;
+  v_target_date := case when p ? 'target_date' then goal_date_internal(p ->> 'target_date', 'The target date') else v_goal.target_date end;
+  if v_target_date is not null then
+    if v_target_date is distinct from v_goal.target_date and v_target_date < v_today then
+      perform app_error('VALIDATION', 'The target date cannot be in the past.');
+    end if;
+    if v_target_date <= v_start_date then perform app_error('VALIDATION', 'The target date must be after the start date.'); end if;
+    if v_target_date > v_start_date + 1095 then perform app_error('VALIDATION', 'The target date can be at most 3 years after the start.'); end if;
+  end if;
+  v_note := case when p ? 'note' then nullif(trim(coalesce(p ->> 'note', '')), '') else v_goal.note end;
+  if v_note is not null and length(v_note) > 500 then perform app_error('VALIDATION', 'The note can be at most 500 characters.'); end if;
+
+  -- Reminder settings
+  v_freq := case when r ? 'frequency' then lower(trim(coalesce(r ->> 'frequency', ''))) else coalesce(v_goal.reminder_frequency, 'off') end;
+  if v_freq not in ('off', 'daily', 'weekly') then perform app_error('VALIDATION', 'Choose how often to be reminded: off, daily or on chosen days.'); end if;
+  if r ? 'weekdays' then
+    if jsonb_typeof(r -> 'weekdays') not in ('array', 'null') then perform app_error('VALIDATION', 'Reminder days must be a list.'); end if;
+    v_days := '{}';
+    for v_day in select value from jsonb_array_elements(coalesce(nullif(r -> 'weekdays', 'null'::jsonb), '[]'::jsonb)) loop
+      if jsonb_typeof(v_day) <> 'number' or (v_day #>> '{}') !~ '^[0-6]$' then
+        perform app_error('VALIDATION', 'Reminder days must be numbers from 0 (Sunday) to 6 (Saturday).');
+      end if;
+      if not ((v_day #>> '{}')::smallint = any (v_days)) then v_days := v_days || (v_day #>> '{}')::smallint; end if;
+    end loop;
+    select coalesce(array_agg(d order by d), '{}') into v_days from unnest(v_days) d;
+  else
+    v_days := coalesce(v_goal.reminder_weekdays, '{}');
+  end if;
+  if v_freq = 'weekly' and cardinality(v_days) = 0 then perform app_error('VALIDATION', 'Pick at least one day for the reminder.'); end if;
+  if v_freq <> 'weekly' then v_days := '{}'; end if;
+  if r ? 'time' then
+    if coalesce(r ->> 'time', '') !~ '^([01]\d|2[0-3]):[0-5]\d(:00)?$' then
+      perform app_error('VALIDATION', 'Reminder time must look like 07:00.');
+    end if;
+    v_time := (r ->> 'time')::time;
+    if extract(minute from v_time)::integer % 15 <> 0 then
+      perform app_error('VALIDATION', 'Pick a reminder time on the quarter hour, e.g. 07:00, 07:15, 07:30 or 07:45.');
+    end if;
+  else
+    v_time := coalesce(v_goal.reminder_time, '07:00'::time);
+  end if;
+  v_wa := coalesce(case when r ? 'whatsapp' then goal_bool_internal(r -> 'whatsapp', 'WhatsApp reminders') end, v_goal.remind_whatsapp, false);
+  v_em := coalesce(case when r ? 'email' then goal_bool_internal(r -> 'email', 'Email reminders') end, v_goal.remind_email, false);
+  v_nudges := coalesce(case when r ? 'deadline_nudges' then goal_bool_internal(r -> 'deadline_nudges', 'Target date nudges') end, v_goal.deadline_nudges, true);
+  if r ? 'stale_after_days' then
+    if coalesce(r ->> 'stale_after_days', '') !~ '^\d{1,2}$' or (r ->> 'stale_after_days')::integer > 60 then
+      perform app_error('VALIDATION', 'The "no check-in" nudge must be 0 (off) to 60 days.');
+    end if;
+    v_stale := (r ->> 'stale_after_days')::integer;
+  else
+    v_stale := coalesce(v_goal.stale_after_days, 7);
+  end if;
+
+  v_direction := case when v_type = 'attendance' then 'increase' when v_target < v_start then 'decrease' else 'increase' end;
+
+  if v_new then
+    insert into member_goals (gym_id, member_id, goal_type, title, unit, direction, start_value, target_value, current_value,
+      start_date, target_date, note, reminder_frequency, reminder_weekdays, reminder_time, remind_whatsapp, remind_email,
+      deadline_nudges, stale_after_days, created_by)
+    values (v_member.gym_id, v_member.id, v_type, v_title, v_unit, v_direction, v_start, v_target, v_start,
+      v_start_date, v_target_date, v_note, v_freq, v_days, v_time, v_wa, v_em, v_nudges, v_stale, auth.uid())
+    returning id into v_id;
+    perform write_audit('goal.created', 'member_goal', v_id, null, jsonb_build_object(
+      'member_id', v_member.id, 'goal_type', v_type, 'title', v_title, 'reminder_frequency', v_freq));
+  else
+    v_id := v_goal.id;
+    v_reminders_changed := (v_freq, v_days, v_time, v_nudges, v_stale)
+      is distinct from (v_goal.reminder_frequency, v_goal.reminder_weekdays, v_goal.reminder_time, v_goal.deadline_nudges, v_goal.stale_after_days);
+    update member_goals set title = v_title, unit = v_unit, direction = v_direction, start_value = v_start,
+      target_value = v_target, start_date = v_start_date, target_date = v_target_date, note = v_note,
+      reminder_frequency = v_freq, reminder_weekdays = v_days, reminder_time = v_time, remind_whatsapp = v_wa,
+      remind_email = v_em, deadline_nudges = v_nudges, stale_after_days = v_stale,
+      reminders_updated_at = case when v_reminders_changed then now() else reminders_updated_at end,
+      updated_at = now()
+    where id = v_id;
+    perform goal_refresh_current_internal(v_id);
+    if v_goal.remind_whatsapp and not v_wa then
+      perform goal_cancel_outbox_internal(v_id, 'whatsapp', 'Goal WhatsApp reminders switched off.');
+    end if;
+    if v_goal.remind_email and not v_em then
+      perform goal_cancel_outbox_internal(v_id, 'email', 'Goal email reminders switched off.');
+    end if;
+    perform write_audit('goal.updated', 'member_goal', v_id, null, jsonb_build_object(
+      'member_id', v_member.id, 'title', v_title, 'reminder_frequency', v_freq, 'reminders_changed', v_reminders_changed));
+  end if;
+  if v_wa or v_em then perform goal_reminder_templates_ensure_internal(v_member.gym_id); end if;
+  return goal_json_internal(v_id, 60);
+end;
+$$;
+
+create or replace function public.goal_set_status(p_goal_id uuid, p_status text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goal member_goals;
+  v_status text := lower(trim(coalesce(p_status, '')));
+begin
+  v_member := require_current_member();
+  if v_status not in ('active', 'achieved', 'abandoned') then
+    perform app_error('VALIDATION', 'Choose active, achieved or abandoned.');
+  end if;
+  select * into v_goal from member_goals where id = p_goal_id and member_id = v_member.id for update;
+  if v_goal.id is null then perform app_error('NOT_FOUND', 'Goal not found.'); end if;
+  if v_goal.status = v_status then return goal_json_internal(v_goal.id, 60); end if;
+  if v_status = 'active' and (select count(*) from member_goals where member_id = v_member.id and status = 'active') >= 10 then
+    perform app_error('CONFLICT', 'You can have up to 10 active goals. Mark one achieved or abandoned first.');
+  end if;
+  update member_goals set status = v_status,
+    achieved_at = case when v_status = 'achieved' then now() end,
+    abandoned_at = case when v_status = 'abandoned' then now() end,
+    reminders_updated_at = case when v_status = 'active' then now() else reminders_updated_at end,
+    updated_at = now()
+  where id = v_goal.id;
+  if v_status <> 'active' then
+    perform goal_cancel_outbox_internal(v_goal.id, null, 'Goal marked ' || v_status || '.');
+  end if;
+  perform write_audit('goal.status_changed', 'member_goal', v_goal.id, null, jsonb_build_object(
+    'member_id', v_member.id, 'from', v_goal.status, 'to', v_status));
+  return goal_json_internal(v_goal.id, 60);
+end;
+$$;
+
+create or replace function public.goal_delete(p_goal_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goal member_goals;
+begin
+  v_member := require_current_member();
+  select * into v_goal from member_goals where id = p_goal_id and member_id = v_member.id for update;
+  if v_goal.id is null then perform app_error('NOT_FOUND', 'Goal not found.'); end if;
+  perform goal_cancel_outbox_internal(v_goal.id, null, 'Goal deleted.');
+  delete from member_goals where id = v_goal.id;
+  perform write_audit('goal.deleted', 'member_goal', v_goal.id, null, jsonb_build_object(
+    'member_id', v_member.id, 'goal_type', v_goal.goal_type, 'title', v_goal.title));
+end;
+$$;
+
+-- Logs progress for a day (default today). A second save for the same day
+-- replaces that day's value.
+create or replace function public.goal_checkin_save(p_goal_id uuid, p_payload jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goal member_goals;
+  p jsonb := coalesce(p_payload, '{}'::jsonb);
+  v_date date;
+  v_value numeric;
+  v_note text;
+begin
+  v_member := require_current_member();
+  if jsonb_typeof(p) <> 'object' then perform app_error('VALIDATION', 'Send the check-in as an object.'); end if;
+  select * into v_goal from member_goals where id = p_goal_id and member_id = v_member.id for update;
+  if v_goal.id is null then perform app_error('NOT_FOUND', 'Goal not found.'); end if;
+  if v_goal.status <> 'active' then perform app_error('CONFLICT', 'Reopen this goal to log progress.'); end if;
+  v_date := coalesce(goal_date_internal(p ->> 'checkin_date', 'The check-in date'), business_today());
+  if v_date > business_today() then perform app_error('VALIDATION', 'The check-in date cannot be in the future.'); end if;
+  if v_date < v_goal.start_date then perform app_error('VALIDATION', 'The check-in date cannot be before the goal started.'); end if;
+  v_value := goal_numeric_internal(p ->> 'value', 'The value');
+  if v_value is null then perform app_error('VALIDATION', 'Enter a value.'); end if;
+  if v_goal.goal_type = 'weight' and (v_value < 20 or v_value > 300) then
+    perform app_error('VALIDATION', 'Weight must be between 20 and 300 kg.');
+  elsif v_goal.goal_type = 'attendance' and (v_value <> trunc(v_value) or v_value > 14) then
+    perform app_error('VALIDATION', 'Enter the number of workouts this week (0 to 14).');
+  elsif v_value > 1000000 then
+    perform app_error('VALIDATION', 'The value can be at most 1,000,000.');
+  end if;
+  v_note := nullif(trim(coalesce(p ->> 'note', '')), '');
+  if v_note is not null and length(v_note) > 300 then perform app_error('VALIDATION', 'The note can be at most 300 characters.'); end if;
+  if (select count(*) from member_goal_checkins where goal_id = v_goal.id) >= 1000
+     and not exists (select 1 from member_goal_checkins where goal_id = v_goal.id and checkin_date = v_date) then
+    perform app_error('CONFLICT', 'This goal already has 1,000 check-ins.');
+  end if;
+  insert into member_goal_checkins (gym_id, goal_id, member_id, checkin_date, value, note, created_by)
+  values (v_goal.gym_id, v_goal.id, v_member.id, v_date, v_value, v_note, auth.uid())
+  on conflict (goal_id, checkin_date) do update set value = excluded.value, note = excluded.note, updated_at = now();
+  perform goal_refresh_current_internal(v_goal.id);
+  return goal_json_internal(v_goal.id, 60);
+end;
+$$;
+
+create or replace function public.goal_checkin_delete(p_checkin_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goal_id uuid;
+begin
+  v_member := require_current_member();
+  select c.goal_id into v_goal_id from member_goal_checkins c
+  join member_goals g on g.id = c.goal_id
+  where c.id = p_checkin_id and g.member_id = v_member.id
+  for update of c;
+  if v_goal_id is null then perform app_error('NOT_FOUND', 'Check-in not found.'); end if;
+  delete from member_goal_checkins where id = p_checkin_id;
+  perform goal_refresh_current_internal(v_goal_id);
+  return goal_json_internal(v_goal_id, 60);
+end;
+$$;
+
+-- In-app goal reminders for the signed-in member (last 90 days, newest first).
+create or replace function public.goal_notifications_my()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+begin
+  v_member := require_current_member();
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', n.id, 'goal_id', n.goal_id, 'kind', n.kind, 'title', n.title,
+      'body', n.body, 'goal_title', n.goal_title, 'due_at', n.due_at, 'channels', n.channels) order by n.due_at desc)
+    from (select * from member_goal_notifications n0
+          where n0.member_id = v_member.id and n0.due_at <= now() and n0.due_at > now() - interval '90 days'
+          order by n0.due_at desc limit 100) n), '[]'::jsonb);
+end;
+$$;
+
+-- 11.11.4 Staff / admin: read-only view of a member's goals
+create or replace function public.goal_list_for_member(p_member_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_health boolean;
+  v_hidden integer := 0;
+  v_goals jsonb;
+begin
+  perform assert_staff_or_admin();
+  select * into v_member from members where id = p_member_id and gym_id = current_gym_id() and merged_into_member_id is null;
+  if v_member.id is null then perform app_error('NOT_FOUND', 'Member record not found.'); end if;
+  v_health := coalesce(has_health_access(), false);
+  select coalesce(jsonb_agg(goal_json_internal(g.id, 30)
+           order by case g.status when 'active' then 0 when 'achieved' then 1 else 2 end, g.created_at desc), '[]'::jsonb)
+    into v_goals
+  from member_goals g where g.member_id = p_member_id and (g.goal_type <> 'weight' or v_health);
+  if not v_health then
+    select count(*) into v_hidden from member_goals g where g.member_id = p_member_id and g.goal_type = 'weight';
+  elsif exists (select 1 from member_goals g where g.member_id = p_member_id and g.goal_type = 'weight') then
+    perform log_health_access(p_member_id, 'history_view');
+  end if;
+  return jsonb_build_object('goals', v_goals, 'health_restricted', v_hidden > 0, 'hidden_count', v_hidden);
+end;
+$$;
+
+-- 11.11.5 Scheduler: goal_reminders_due(). Service role only (the cron wrapper
+-- sets it). p_now lets tests run it at a fixed time; default now().
+create or replace function public.goal_reminders_due(p_now timestamptz default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_now timestamptz := coalesce(p_now, now());
+  v_local timestamp := coalesce(p_now, now()) at time zone 'Asia/Kolkata';
+  v_today date := (coalesce(p_now, now()) at time zone 'Asia/Kolkata')::date;
+  g record;
+  v_kind text;
+  v_slot text;
+  v_due timestamptz;
+  v_last date;
+  v_gap integer;
+  v_target_txt text;
+  v_title text;
+  v_body text;
+  v_pct integer;
+  v_id uuid;
+  v_channels jsonb;
+  v_prefs notification_preferences;
+  v_block text;
+  v_cycle text;
+  v_out uuid;
+  v_channel text;
+  v_state text;
+  v_checked integer := 0;
+  v_in_app integer := 0;
+  v_whatsapp integer := 0;
+  v_email integer := 0;
+begin
+  if not is_service_role() then perform app_error('FORBIDDEN', 'Only the scheduler can send goal reminders.'); end if;
+  -- One run at a time; the unique constraints make a repeat run a no-op anyway.
+  perform pg_advisory_xact_lock(hashtext('rangade.goal_reminders_due'));
+  perform goal_reminder_templates_ensure_internal(null);
+
+  for g in
+    select mg.*, m.phone as m_phone, m.email as m_email
+    from member_goals mg
+    join members m on m.id = mg.member_id and m.gym_id = mg.gym_id
+    where mg.status = 'active'
+      and mg.start_date <= v_today
+      and m.status <> 'cancelled' and m.merged_into_member_id is null
+      and (mg.reminder_frequency <> 'off' or mg.deadline_nudges or mg.stale_after_days > 0)
+      and v_local::time >= mg.reminder_time
+      and not exists (select 1 from member_goal_notifications n where n.goal_id = mg.id and n.local_date = v_today)
+    order by mg.id
+  loop
+    v_checked := v_checked + 1;
+    v_kind := null;
+    v_slot := null;
+    v_due := (v_today + g.reminder_time) at time zone 'Asia/Kolkata';
+
+    -- 1. Target date near
+    if g.deadline_nudges and g.target_date is not null then
+      if v_today = g.target_date - 1 then
+        v_kind := 'deadline_1d'; v_slot := g.target_date::text;
+      elsif v_today = g.target_date - 7 then
+        v_kind := 'deadline_7d'; v_slot := g.target_date::text;
+      end if;
+      if v_kind is not null and exists (select 1 from member_goal_notifications n
+          where n.goal_id = g.id and n.kind = v_kind and n.slot_key = v_slot) then
+        v_kind := null;
+      end if;
+    end if;
+
+    -- 2. No check-in for stale_after_days days
+    if v_kind is null and g.stale_after_days > 0 and (g.target_date is null or v_today <= g.target_date) then
+      v_last := greatest(coalesce(g.last_checkin_date, g.start_date), g.start_date, (g.created_at at time zone 'Asia/Kolkata')::date);
+      v_gap := v_today - v_last;
+      if v_gap >= g.stale_after_days then
+        v_slot := v_last::text || ':' || (v_gap / g.stale_after_days)::text;
+        if not exists (select 1 from member_goal_notifications n where n.goal_id = g.id and n.kind = 'stale' and n.slot_key = v_slot) then
+          v_kind := 'stale';
+        end if;
+      end if;
+    end if;
+
+    -- 3. The member's own schedule
+    if v_kind is null and g.reminder_frequency <> 'off'
+       and (g.target_date is null or v_today <= g.target_date)
+       and (g.reminder_frequency = 'daily' or extract(dow from v_today)::smallint = any (g.reminder_weekdays))
+       and v_now < v_due + interval '6 hours'
+       and v_due >= g.reminders_updated_at then
+      v_kind := 'scheduled'; v_slot := v_today::text;
+    end if;
+
+    continue when v_kind is null;
+
+    v_pct := goal_progress_internal(g.direction, g.start_value, g.target_value, g.current_value);
+    v_target_txt := goal_num_text_internal(g.target_value)
+      || case when g.goal_type = 'attendance' then ' workouts a week' else ' ' || g.unit end;
+    if v_kind = 'scheduled' then
+      v_title := case g.goal_type when 'weight' then 'Time to log your weight'
+                                  when 'attendance' then 'Workout check-in' else 'Goal reminder' end;
+      v_body := case g.goal_type
+        when 'weight' then format('%s: log today''s weight to track your progress towards %s.', g.title, v_target_txt)
+        when 'attendance' then format('%s: how many workouts have you done this week? Your target is %s.', g.title, v_target_txt)
+        else format('%s: log your progress towards %s.', g.title, v_target_txt) end;
+    elsif v_kind = 'deadline_7d' then
+      v_title := 'One week to go';
+      v_body := format('%s: your target date is %s and you are %s%% of the way there. Keep going!',
+        g.title, to_char(g.target_date, 'DD Mon YYYY'), v_pct);
+    elsif v_kind = 'deadline_1d' then
+      v_title := 'Target date tomorrow';
+      v_body := format('%s: your target date is tomorrow (%s). You are %s%% of the way there. Log your latest progress.',
+        g.title, to_char(g.target_date, 'DD Mon YYYY'), v_pct);
+    else
+      v_title := 'Keep your goal on track';
+      v_body := format('%s: nothing logged for %s days. Add a quick check-in to stay on track.', g.title, v_gap);
+    end if;
+
+    v_id := null;
+    insert into member_goal_notifications (gym_id, member_id, goal_id, kind, slot_key, local_date, goal_title, title, body, due_at, channels)
+    values (g.gym_id, g.member_id, g.id, v_kind, v_slot, v_today, g.title, v_title, v_body,
+      least(v_now, greatest(v_due, v_now - interval '6 hours')), jsonb_build_object('in_app', true))
+    on conflict do nothing
+    returning id into v_id;
+    continue when v_id is null;
+    v_in_app := v_in_app + 1;
+
+    -- Optional WhatsApp / email copy (member preferences decide)
+    v_channels := jsonb_build_object('in_app', true);
+    if g.remind_whatsapp or g.remind_email then
+      select * into v_prefs from notification_preferences where member_id = g.member_id;
+      v_block := case
+        when v_prefs.member_id is null then 'no_preferences'
+        when not v_prefs.service_updates then 'service_updates_off'
+        when v_prefs.paused_until is not null and v_prefs.paused_until >= v_today then 'paused'
+        else null end;
+      v_cycle := 'goal:' || g.id::text || ':' || v_kind || ':' || v_slot;
+      foreach v_channel in array array['whatsapp', 'email'] loop
+        continue when (v_channel = 'whatsapp' and not g.remind_whatsapp) or (v_channel = 'email' and not g.remind_email);
+        v_state := coalesce(v_block, case
+          when v_channel = 'whatsapp' and not v_prefs.whatsapp_enabled then 'whatsapp_off'
+          when v_channel = 'email' and not v_prefs.email_enabled then 'email_off'
+          when v_channel = 'whatsapp' and g.m_phone is null then 'no_phone'
+          when v_channel = 'email' and g.m_email is null then 'no_email'
+          when not exists (select 1 from notification_templates t where t.gym_id = g.gym_id and t.channel::text = v_channel
+                             and t.template_key::text = 'goal_reminder' and t.is_active) then 'template_inactive'
+          else null end);
+        if v_state is null then
+          v_out := queue_notification(g.member_id, null, 'goal_reminder'::notification_category,
+            v_channel::notification_channel, v_now, v_cycle);
+          v_state := case when v_out is null then 'not_queued' else 'queued' end;
+          if v_out is not null and v_channel = 'whatsapp' then v_whatsapp := v_whatsapp + 1; end if;
+          if v_out is not null and v_channel = 'email' then v_email := v_email + 1; end if;
+        end if;
+        v_channels := v_channels || jsonb_build_object(v_channel, v_state);
+      end loop;
+      update member_goal_notifications set channels = v_channels where id = v_id;
+    end if;
+  end loop;
+
+  return jsonb_build_object('run_at', v_now, 'local_date', v_today, 'checked', v_checked,
+    'in_app', v_in_app, 'whatsapp', v_whatsapp, 'email', v_email);
+end;
+$$;
+
+create or replace function public.cron_goal_reminders()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  perform cron_as_service();
+  return goal_reminders_due(null);
+end;
+$$;
+
+-- 11.11.6 Privileges: helpers, the trigger function and the scheduler are
+-- server-only; the RPCs are for signed-in users (each checks role and owner).
+revoke all on function public.goal_num_text_internal(numeric) from public, anon, authenticated;
+revoke all on function public.goal_progress_internal(text, numeric, numeric, numeric) from public, anon, authenticated;
+revoke all on function public.goal_reached_internal(text, numeric, numeric) from public, anon, authenticated;
+revoke all on function public.goal_numeric_internal(text, text) from public, anon, authenticated;
+revoke all on function public.goal_date_internal(text, text) from public, anon, authenticated;
+revoke all on function public.goal_bool_internal(jsonb, text) from public, anon, authenticated;
+revoke all on function public.goal_json_internal(uuid, integer) from public, anon, authenticated;
+revoke all on function public.goal_refresh_current_internal(uuid) from public, anon, authenticated;
+revoke all on function public.goal_cancel_outbox_internal(uuid, text, text) from public, anon, authenticated;
+revoke all on function public.goal_reminder_templates_ensure_internal(uuid) from public, anon, authenticated;
+revoke all on function public.member_goals_follow_merge() from public, anon, authenticated;
+revoke all on function public.goal_reminders_due(timestamptz) from public, anon, authenticated;
+revoke all on function public.cron_goal_reminders() from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant execute on function public.goal_reminders_due(timestamptz) to service_role';
+    execute 'revoke all on function public.cron_goal_reminders() from service_role';
+  end if;
+end;
+$$;
+
+revoke all on function public.goal_my_list() from public, anon;
+revoke all on function public.goal_save(uuid, jsonb) from public, anon;
+revoke all on function public.goal_set_status(uuid, text) from public, anon;
+revoke all on function public.goal_delete(uuid) from public, anon;
+revoke all on function public.goal_checkin_save(uuid, jsonb) from public, anon;
+revoke all on function public.goal_checkin_delete(uuid) from public, anon;
+revoke all on function public.goal_notifications_my() from public, anon;
+revoke all on function public.goal_list_for_member(uuid) from public, anon;
+
+grant execute on function public.goal_my_list() to authenticated;
+grant execute on function public.goal_save(uuid, jsonb) to authenticated;
+grant execute on function public.goal_set_status(uuid, text) to authenticated;
+grant execute on function public.goal_delete(uuid) to authenticated;
+grant execute on function public.goal_checkin_save(uuid, jsonb) to authenticated;
+grant execute on function public.goal_checkin_delete(uuid) to authenticated;
+grant execute on function public.goal_notifications_my() to authenticated;
+grant execute on function public.goal_list_for_member(uuid) to authenticated;
+
+-- 11.11.7 pg_cron job (guarded like section 8): every 15 minutes.
+do $$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'pg_cron not installed; goal reminders are not scheduled. Enable it and re-run section 11.11';
+    return;
+  end if;
+  if exists (select 1 from cron.job where jobname = 'rangade-goal-reminders') then
+    perform cron.unschedule('rangade-goal-reminders');
+  end if;
+  perform cron.schedule('rangade-goal-reminders', '*/15 * * * *', 'select public.cron_goal_reminders()');
+end;
+$$;
+-- end 11.11
+
+-- =============================================================================
+-- 11.12 Preferred language (owner, 2026-12-06)
+-- -----------------------------------------------------------------------------
+-- "Add 2 languages in the app, Hindi and Marathi, that the user can change
+-- from settings." English stays the default. The app's own text lives in the
+-- app (apps/web/src/lib/i18n); the server only remembers each user's choice so
+-- it follows them to every device and can later pick message templates:
+--   * profiles.preferred_language: 'en' | 'hi' | 'mr'; null = never chosen
+--     (treated as English). Per-language WhatsApp/email templates are a
+--     follow-up; senders should read this column (coalesce(..., 'en')).
+--   * profile_set_language(text): a signed-in, active account sets its OWN
+--     language. There is no user-id argument, so nobody can set another
+--     user's language (admins included). Not audited: it is a display choice.
+--   * app_bootstrap(): body of section 4 plus user.preferred_language, so the
+--     app applies the saved language at sign-in.
+-- =============================================================================
+
+-- 11.12.1 Column
+alter table public.profiles add column if not exists preferred_language text;
+alter table public.profiles drop constraint if exists profiles_preferred_language_check;
+alter table public.profiles add constraint profiles_preferred_language_check
+  check (preferred_language is null or preferred_language in ('en', 'hi', 'mr'));
+
+-- 11.12.2 profile_set_language: own profile only.
+create or replace function public.profile_set_language(p_language text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_language text := lower(btrim(coalesce(p_language, '')));
+  v_profile profiles;
+begin
+  if auth.uid() is null then
+    perform app_error('UNAUTHENTICATED', 'Sign in to change your language.');
+  end if;
+  select * into v_profile from profiles where id = auth.uid();
+  if v_profile.id is null or v_profile.account_status <> 'active' then
+    perform app_error('FORBIDDEN', 'This account is not active. Contact the gym owner.');
+  end if;
+  if v_language not in ('en', 'hi', 'mr') then
+    perform app_error('VALIDATION', 'Choose English, Hindi or Marathi.');
+  end if;
+  if v_profile.preferred_language is distinct from v_language then
+    update profiles set preferred_language = v_language where id = v_profile.id;
+  end if;
+  return jsonb_build_object('preferred_language', v_language);
+end;
+$$;
+
+-- 11.12.3 app_bootstrap: section 4 body plus user.preferred_language.
+create or replace function public.app_bootstrap()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile profiles;
+  v_role user_role;
+  v_permissions jsonb;
+  v_member members;
+  v_staff staff_profiles;
+  v_gym gyms;
+begin
+  select * into v_profile from profiles where id = auth.uid();
+  if v_profile.id is null then return jsonb_build_object('user', null, 'gym', null, 'member', null, 'staff', null); end if;
+  if v_profile.account_status <> 'active' then
+    perform app_error('FORBIDDEN', 'This account is not active. Contact the gym owner.');
+  end if;
+  select role into v_role from user_roles where user_id = auth.uid();
+  select permissions into v_permissions from user_roles where user_id = auth.uid();
+  select * into v_gym from gyms where id = v_profile.gym_id;
+  select * into v_member from members where auth_user_id = auth.uid() and status <> 'cancelled';
+  select * into v_staff from staff_profiles where user_id = auth.uid();
+  return jsonb_build_object(
+    'user', jsonb_build_object(
+      'id', v_profile.id,
+      'email', v_profile.email,
+      'display_name', v_profile.display_name,
+      'role', v_role,
+      'account_status', v_profile.account_status,
+      'gym_id', v_profile.gym_id,
+      'member_id', v_member.id,
+      'staff_id', v_staff.id,
+      'permissions', coalesce(v_permissions, '{}'::jsonb),
+      'preferred_language', v_profile.preferred_language
+    ),
+    'gym', to_jsonb(v_gym),
+    'member', case when v_member.id is null then null else to_jsonb(v_member) end,
+    'staff', case when v_staff.id is null then null else to_jsonb(v_staff) end
+  );
+end;
+$$;
+
+-- 11.12.4 Privileges: signed-in users only (the function checks the account).
+revoke all on function public.profile_set_language(text) from public, anon;
+grant execute on function public.profile_set_language(text) to authenticated;
+revoke all on function public.app_bootstrap() from public, anon;
+grant execute on function public.app_bootstrap() to authenticated;
+-- end 11.12

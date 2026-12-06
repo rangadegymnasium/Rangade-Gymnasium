@@ -9,6 +9,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday } from '@/lib/dates';
 import { displayPhone, normaliseIndianPhone } from '@/lib/phone';
+import { useT } from '@/lib/i18n';
 import {
   Button,
   Checkbox,
@@ -29,6 +30,7 @@ import { detailsSchema, type DetailsValues } from './registration-details';
 import { useInvalidateMember } from './detail-memberships';
 
 export function EditProfileDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
   const invalidate = useInvalidateMember(member.id);
   const { register, handleSubmit, formState: { errors } } = useForm<DetailsValues>({
     resolver: zodResolver(detailsSchema),
@@ -62,7 +64,7 @@ export function EditProfileDialog({ member, open, onOpenChange }: { member: Memb
       }),
     onSuccess: () => {
       invalidate();
-      toast.success('Profile updated');
+      toast.success(t('adminMembers.actions.profileUpdated'));
       onOpenChange(false);
     },
   });
@@ -74,39 +76,39 @@ export function EditProfileDialog({ member, open, onOpenChange }: { member: Memb
       onOpenChange={onOpenChange}
       dismissible={!save.isPending}
       size="lg"
-      title="Edit profile"
+      title={t('adminMembers.actions.editTitle')}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="edit-profile" loading={save.isPending} loadingText="Saving…">Save changes</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="edit-profile" loading={save.isPending} loadingText={t('common.saving')}>{t('adminMembers.actions.saveChanges')}</Button>
         </>
       }
     >
       <form id="edit-profile" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="grid gap-4 pb-2 sm:grid-cols-2">
-        <Input label="Full name" required {...register('full_name')} error={errors.full_name?.message} />
-        <Input label="Mobile number" required type="tel" inputMode="numeric" className="tabular" {...register('phone')} error={errors.phone?.message} />
-        <Input label="Email" optional type="email" {...register('email')} error={errors.email?.message} />
-        <DateInput label="Date of birth" optional max={gymToday()} {...register('date_of_birth')} error={errors.date_of_birth?.message} />
-        <Textarea label="Address" optional rows={2} containerClassName="sm:col-span-2" {...register('address')} />
-        <Input label="Emergency contact name" required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
-        <Input label="Emergency contact mobile" required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
-        <DateInput label="Joined on" required max={gymToday()} hint="Shown as “Member since”. The member ID does not change." {...register('joined_on')} error={errors.joined_on?.message} />
+        <Input label={t('adminMembers.profileForm.fullName')} required {...register('full_name')} error={errors.full_name?.message} />
+        <Input label={t('adminMembers.profileForm.mobile')} required type="tel" inputMode="numeric" className="tabular" {...register('phone')} error={errors.phone?.message} />
+        <Input label={t('adminMembers.profileForm.email')} optional type="email" {...register('email')} error={errors.email?.message} />
+        <DateInput label={t('adminMembers.profileForm.dateOfBirth')} optional max={gymToday()} {...register('date_of_birth')} error={errors.date_of_birth?.message} />
+        <Textarea label={t('adminMembers.profileForm.address')} optional rows={2} containerClassName="sm:col-span-2" {...register('address')} />
+        <Input label={t('adminMembers.profileForm.emergencyName')} required {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
+        <Input label={t('adminMembers.profileForm.emergencyMobile')} required type="tel" inputMode="numeric" className="tabular" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
+        <DateInput label={t('adminMembers.profileForm.joinedOn')} required max={gymToday()} hint={t('adminMembers.profileForm.joinedOnHint')} {...register('joined_on')} error={errors.joined_on?.message} />
         <Select
-          label="Preferred contact channel"
+          label={t('adminMembers.profileForm.channel')}
           required
           options={[
             { value: 'whatsapp', label: 'WhatsApp' },
-            { value: 'email', label: 'Email' },
+            { value: 'email', label: t('adminMembers.profileForm.email') },
             { value: 'sms', label: 'SMS' },
-            { value: 'none', label: 'No automated messages' },
+            { value: 'none', label: t('adminMembers.profileForm.channelNone') },
           ]}
           {...register('preferred_channel')}
           error={errors.preferred_channel?.message}
         />
-        <Textarea label="Internal note" optional rows={2} containerClassName="sm:col-span-2" hint="Admins only. Never record health information here." {...register('notes')} />
+        <Textarea label={t('adminMembers.profileForm.internalNote')} optional rows={2} containerClassName="sm:col-span-2" hint={t('adminMembers.profileForm.internalNoteHint')} {...register('notes')} />
         {save.isError && (
-          <Notice tone="danger" className="sm:col-span-2" title={dupError ? 'Mobile number already in use' : 'Changes were not saved'}>
-            {dupError ? 'Another member uses this mobile number. Review the duplicate and merge the records if they are the same person.' : userMessageForError(save.error)}
+          <Notice tone="danger" className="sm:col-span-2" title={dupError ? t('adminMembers.actions.duplicateTitle') : t('adminMembers.actions.notSaved')}>
+            {dupError ? t('adminMembers.actions.duplicateBody') : userMessageForError(save.error)}
           </Notice>
         )}
       </form>
@@ -115,23 +117,24 @@ export function EditProfileDialog({ member, open, onOpenChange }: { member: Memb
 }
 
 export function DeactivateDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
   const invalidate = useInvalidateMember(member.id);
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       destructive
-      title={`Deactivate ${member.full_name}?`}
-      description="The member is marked Cancelled and pending reminders stop. History, invoices and payments are kept, and the member ID is never reused."
-      confirmLabel="Deactivate member"
-      reasonLabel="Reason for deactivation"
+      title={t('adminMembers.actions.deactivateTitle', { name: member.full_name })}
+      description={t('adminMembers.actions.deactivateDescription')}
+      confirmLabel={t('adminMembers.actions.deactivateConfirm')}
+      reasonLabel={t('adminMembers.actions.deactivateReason')}
       onConfirm={async (reason) => {
         try {
           await api.members.deactivate(member.id, reason);
           invalidate();
-          toast.success('Member deactivated');
+          toast.success(t('adminMembers.actions.deactivated'));
         } catch (e) {
-          toast.error('Couldn’t deactivate the member', { description: userMessageForError(e) });
+          toast.error(t('adminMembers.actions.deactivateFailed'), { description: userMessageForError(e) });
           throw e;
         }
       }}
@@ -144,6 +147,7 @@ export function DeactivateDialog({ member, open, onOpenChange }: { member: Membe
  * Source history moves to the target; the source is retained as a merged stub for audit.
  */
 export function MergeDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const invalidate = useInvalidateMember(member.id);
@@ -176,7 +180,7 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
       for (const key of ['member', 'member-notes', 'member-preferences', 'member-duplicates', 'health', 'health-access-log', 'notifications', 'privacy-requests', 'audit']) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
-      toast.success('Records merged', { description: `History moved to ${target!.member_code}` });
+      toast.success(t('adminMembers.actions.merged'), { description: t('adminMembers.actions.mergedDescription', { code: target!.member_code }) });
       onOpenChange(false);
       navigate(`/admin/members/${target!.id}`);
     },
@@ -201,15 +205,15 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
       onOpenChange={close}
       dismissible={!merge.isPending}
       size="lg"
-      title="Merge duplicate record"
-      description={`Move ${member.full_name} (${member.member_code}) into another member record.`}
+      title={t('adminMembers.actions.mergeTitle')}
+      description={t('adminMembers.actions.mergeDescription', { name: member.full_name, code: member.member_code })}
       footer={
         <>
-          <Button variant="secondary" onClick={() => close(false)} disabled={merge.isPending}>Cancel</Button>
+          <Button variant="secondary" onClick={() => close(false)} disabled={merge.isPending}>{t('common.cancel')}</Button>
           <Button
             variant="danger"
             loading={merge.isPending}
-            loadingText="Merging…"
+            loadingText={t('adminMembers.actions.merging')}
             disabled={!target}
             onClick={() => {
               setTouched(true);
@@ -217,58 +221,58 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
               merge.mutate();
             }}
           >
-            Merge records
+            {t('adminMembers.actions.mergeConfirm')}
           </Button>
         </>
       }
     >
       <div className="space-y-4 pb-2">
         <Notice tone="warn" icon={<AlertTriangle />}>
-          Memberships, payments, invoices, declarations and notes move to the record you keep. This record is kept as a merged stub and its member ID is not reused. This cannot be undone from the app.
+          {t('adminMembers.actions.mergeWarning')}
         </Notice>
         {!target ? (
           <>
-            <SearchInput value={search} onChange={setSearch} label="Find the record to keep" placeholder="Name, mobile or member ID" />
-            <p className="text-xs text-muted">{term.length >= 2 ? 'Search results' : 'Records with the same mobile number'}</p>
+            <SearchInput value={search} onChange={setSearch} label={t('adminMembers.actions.findRecord')} placeholder={t('adminMembers.actions.searchPlaceholder')} />
+            <p className="text-xs text-muted">{term.length >= 2 ? t('adminMembers.actions.searchResults') : t('adminMembers.actions.sameMobile')}</p>
             <ul className="max-h-64 divide-y divide-line overflow-auto rounded-xl border border-line">
-              {(suggestions.isPending || results.isFetching) && <li className="p-3 text-sm text-muted">Searching…</li>}
+              {(suggestions.isPending || results.isFetching) && <li className="p-3 text-sm text-muted">{t('adminMembers.actions.searching')}</li>}
               {candidates.map((c) => (
                 <li key={c.id}>
-                  <ListItem onClick={() => setTarget(c)} title={c.full_name} subtitle={<span className="tabular">{c.member_code} · {displayPhone(c.phone)} · joined {formatDate(c.joined_on)}</span>} trailing={<StatusChip status={c.status} kind="member" />} />
+                  <ListItem onClick={() => setTarget(c)} title={c.full_name} subtitle={<span className="tabular">{c.member_code} · {displayPhone(c.phone)} · {t('adminMembers.actions.joinedOn', { date: formatDate(c.joined_on) })}</span>} trailing={<StatusChip status={c.status} kind="member" />} />
                 </li>
               ))}
-              {!suggestions.isPending && !results.isFetching && candidates.length === 0 && <li className="p-3 text-sm text-muted">No matching records. Search by name or member ID.</li>}
+              {!suggestions.isPending && !results.isFetching && candidates.length === 0 && <li className="p-3 text-sm text-muted">{t('adminMembers.actions.noMatches')}</li>}
             </ul>
           </>
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-line p-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Merged away</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.actions.mergedAway')}</p>
                 <p className="mt-1 font-semibold">{member.full_name}</p>
                 <p className="text-xs tabular text-muted">{member.member_code} · {displayPhone(member.phone)}</p>
               </div>
               <div className="rounded-xl border border-brand bg-brand/10 p-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Record kept</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.actions.recordKept')}</p>
                 <p className="mt-1 font-semibold">{target.full_name}</p>
                 <p className="text-xs tabular text-muted">{target.member_code} · {displayPhone(target.phone)}</p>
               </div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setTarget(null)}>Choose a different record</Button>
+            <Button size="sm" variant="ghost" onClick={() => setTarget(null)}>{t('adminMembers.actions.chooseDifferent')}</Button>
             <Checkbox
-              label="I have checked both records and they belong to the same person"
+              label={t('adminMembers.actions.confirmSame')}
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
-              error={touched && !confirmed ? 'Please confirm before merging.' : undefined}
+              error={touched && !confirmed ? t('adminMembers.actions.confirmFirst') : undefined}
             />
             <Textarea
-              label="Reason for merging"
+              label={t('adminMembers.actions.mergeReason')}
               required
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               onBlur={() => setTouched(true)}
-              error={touched && reasonInvalid ? 'Enter a reason of at least 10 characters.' : undefined}
+              error={touched && reasonInvalid ? t('adminMembers.actions.reasonMin10') : undefined}
             />
           </>
         )}

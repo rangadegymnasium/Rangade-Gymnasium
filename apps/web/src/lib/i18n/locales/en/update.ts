@@ -1,0 +1,32 @@
+/** App version row, account-menu update items and the "Update required" screen. */
+export const update = {
+  appVersion: 'App version',
+  build: 'build',
+  checkForUpdates: 'Check for updates',
+  checking: 'Checking…',
+  checkingForUpdates: 'Checking for updates…',
+  upToDate: 'You’re on the latest version ({version})',
+  versionAvailable: 'Version {version} is available',
+  newerAvailable: 'A newer version is available',
+  pending: 'Version {version} is being published. Check again in a few minutes.',
+  error: 'Couldn’t check for updates. Check your connection and try again.',
+  download: 'Download update',
+  reload: 'Reload to update',
+  updating: 'Updating…',
+  updateNow: 'Update now',
+  requiredTitle: 'Update required',
+  requiredAndroid:
+    'A new version of the Rangade Gymnasium app ({version}) is available. Download and install it to keep using the app. Your membership and payments are safe — they are stored with the gym, not on this phone.',
+  requiredWeb: 'A new version of Rangade Gymnasium is available. Update now to keep using the app — it only takes a moment.',
+  installed: 'Installed {version}.',
+  steps: {
+    label: 'How to install the update',
+    download: 'Tap {button}. Your browser downloads {file}.',
+    open: 'Open the downloaded file (from the notification or the Downloads folder) and tap {button}.',
+    openButton: 'Update',
+    unknownApps: 'If Android blocks it, allow {setting} for your browser, then go back and try again.',
+    unknownAppsSetting: 'Install unknown apps',
+    playProtect: 'If Play Protect warns, tap {button}.',
+    playProtectButton: 'More details → Install anyway',
+  },
+} as const;

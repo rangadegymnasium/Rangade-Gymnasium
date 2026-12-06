@@ -31,31 +31,26 @@ import {
   type MembershipAction,
 } from './finance/MembershipDialogs';
 import { ChangeDatesDialog } from './finance/ChangeDatesDialog';
+import { translate, useT } from '@/lib/i18n';
 
 const PAGE_SIZE = 25;
 
-const STATUS_OPTIONS: Array<{ value: MembershipStatus; label: string }> = [
-  { value: 'active', label: 'Active' },
-  { value: 'expiring_soon', label: 'Expiring soon' },
-  { value: 'expired', label: 'Expired' },
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: 'frozen', label: 'Frozen' },
-  { value: 'on_hold', label: 'On hold' },
-  { value: 'cancelled', label: 'Cancelled' },
-];
+const STATUS_VALUES: Array<MembershipStatus & ('active' | 'expiring_soon' | 'expired' | 'upcoming' | 'frozen' | 'on_hold' | 'cancelled')> = ['active', 'expiring_soon', 'expired', 'upcoming', 'frozen', 'on_hold', 'cancelled'];
+const statusOptions = () => STATUS_VALUES.map((value) => ({ value, label: translate(`status.${value}`) }));
 
 function daysLabel(m: Membership) {
   const s = m.effective_status ?? m.status;
   if (m.days_remaining === null || s === 'cancelled') return null;
-  if (m.days_remaining < 0) return `${Math.abs(m.days_remaining)} day(s) ago`;
-  if (m.days_remaining === 0) return 'Ends today';
-  return `${m.days_remaining} day(s) left`;
+  if (m.days_remaining < 0) return translate('adminFinance.membershipsPage.daysAgo', { count: Math.abs(m.days_remaining) });
+  if (m.days_remaining === 0) return translate('adminFinance.membershipsPage.endsToday');
+  return translate('adminFinance.labels.daysLeft', { count: m.days_remaining });
 }
 
 const TAB_ALIASES: Record<string, string> = { 'follow-ups': 'followups', follow_ups: 'followups' };
 const OPEN_TASK_STATUSES = new Set<Task['status']>(['open', 'in_progress', 'escalated']);
 
 export default function AdminMemberships() {
+  const t = useT();
   const perms = usePermissions();
   const { values, set } = useUrlFilters({ tab: 'periods', q: '', status: 'all', plan: '', end_from: '', end_to: '', page: '1', new: '', action: '' });
   const [search, setSearch] = useDebouncedUrlSearch(values.q, (q) => set({ q }));
@@ -92,12 +87,12 @@ export default function AdminMemberships() {
   const plans = useQuery({ queryKey: ['plans', 'catalogue', true], queryFn: () => api.plans.list(true), staleTime: 60_000 });
 
   if (!perms.isAdmin) {
-    return <PermissionDenied description="Memberships and plans are managed by the gym administrator." backTo="/" />;
+    return <PermissionDenied description={t('adminFinance.membershipsPage.denied')} backTo="/" />;
   }
 
   const columns: DataTableColumn<Membership>[] = [
     {
-      id: 'member', header: 'Member',
+      id: 'member', header: t('adminFinance.labels.member'),
       cell: (m) => (
         <div className="min-w-0">
           <Link to={`/admin/members/${m.member_id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-fg hover:underline">{m.member_name ?? '—'}</Link>
@@ -105,11 +100,11 @@ export default function AdminMemberships() {
         </div>
       ),
     },
-    { id: 'plan', header: 'Plan', hideBelow: 'md', cell: (m) => m.plan_name },
-    { id: 'period', header: 'Period', cell: (m) => <span className="whitespace-nowrap tabular">{formatDate(m.start_date)} – {formatDate(m.end_date)}</span> },
-    { id: 'due', header: 'Fee due', hideBelow: 'lg', cell: (m) => <span className="tabular">{formatDate(m.due_date)}</span> },
+    { id: 'plan', header: t('adminFinance.labels.plan'), hideBelow: 'md', cell: (m) => m.plan_name },
+    { id: 'period', header: t('adminFinance.labels.period'), cell: (m) => <span className="whitespace-nowrap tabular">{formatDate(m.start_date)} – {formatDate(m.end_date)}</span> },
+    { id: 'due', header: t('adminFinance.membership.feeDue'), hideBelow: 'lg', cell: (m) => <span className="tabular">{formatDate(m.due_date)}</span> },
     {
-      id: 'status', header: 'Status',
+      id: 'status', header: t('adminFinance.labels.status'),
       cell: (m) => (
         <div className="flex flex-col items-start gap-1">
           <StatusChip status={m.effective_status ?? m.status} kind="membership" />
@@ -117,18 +112,18 @@ export default function AdminMemberships() {
         </div>
       ),
     },
-    { id: 'total', header: 'Total', numeric: true, hideBelow: 'lg', cell: (m) => formatINR(m.total_minor) },
-    { id: 'paid', header: 'Paid', numeric: true, hideBelow: 'xl', cell: (m) => formatINR(m.paid_minor) },
+    { id: 'total', header: t('adminFinance.labels.total'), numeric: true, hideBelow: 'lg', cell: (m) => formatINR(m.total_minor) },
+    { id: 'paid', header: t('adminFinance.labels.paid'), numeric: true, hideBelow: 'xl', cell: (m) => formatINR(m.paid_minor) },
     {
-      id: 'balance', header: 'Balance', numeric: true,
+      id: 'balance', header: t('adminFinance.labels.balance'), numeric: true,
       cell: (m) => m.outstanding_minor > 0
         ? <span className="font-semibold text-warn-fg">{formatINR(m.outstanding_minor)}</span>
         : <StatusChip status="paid" kind="payment" />,
     },
     {
-      id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right',
+      id: 'actions', header: <span className="sr-only">{t('common.actions')}</span>, align: 'right',
       cell: (m) => (
-        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setSelected(m); }} aria-label={`Manage membership for ${m.member_name ?? ''}`}>Manage</Button>
+        <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setSelected(m); }} aria-label={t('adminFinance.membershipsPage.manageOf', { name: m.member_name ?? '' })}>{t('adminFinance.membershipsPage.manage')}</Button>
       ),
     },
   ];
@@ -138,20 +133,20 @@ export default function AdminMemberships() {
   return (
     <div>
       <PageHeader
-        title="Memberships"
-        description="Plans, membership periods, renewals and approved exceptions"
+        title={t('adminFinance.membershipsPage.title')}
+        description={t('adminFinance.membershipsPage.description')}
         actions={tab === 'periods'
-          ? <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => set({ new: '1' })}>New membership</Button>
+          ? <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => set({ new: '1' })}>{t('adminFinance.membership.newTitle')}</Button>
           : undefined}
       />
       <Tabs
-        label="Membership sections"
+        label={t('adminFinance.membershipsPage.sections')}
         value={tab}
         onValueChange={(next) => set({ tab: next })}
         items={[
-          { value: 'periods', label: 'Membership periods' },
-          { value: 'followups', label: 'Renewal follow-ups' },
-          { value: 'plans', label: 'Plan catalogue' },
+          { value: 'periods', label: t('adminFinance.membershipsPage.periods') },
+          { value: 'followups', label: t('adminFinance.membershipsPage.followUps') },
+          { value: 'plans', label: t('adminFinance.membershipsPage.catalogue') },
         ]}
         className="mb-4"
       />
@@ -163,19 +158,19 @@ export default function AdminMemberships() {
       ) : (
         <div className="space-y-4">
           <FilterBar
-            search={{ value: search, onChange: setSearch, placeholder: 'Member name, mobile or ID', label: 'Search memberships' }}
+            search={{ value: search, onChange: setSearch, placeholder: t('adminFinance.membershipsPage.searchPlaceholder'), label: t('adminFinance.membershipsPage.searchLabel') }}
             activeCount={activeCount}
             onClear={() => { reset(); setSearch(''); }}
           >
-            <Select aria-label="Membership status" value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-48"
-              options={[{ value: 'all', label: 'All statuses' }, ...STATUS_OPTIONS]} />
-            <Select aria-label="Plan" value={values.plan} onChange={(e) => set({ plan: e.target.value })} className="sm:w-48"
-              options={[{ value: '', label: 'All plans' }, ...(plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : `${p.name} (inactive)` }))]} />
-            <DateInput aria-label="Ends on or after" value={values.end_from} max={values.end_to || undefined} onChange={(e) => set({ end_from: e.target.value })} className="sm:w-40" />
-            <DateInput aria-label="Ends on or before" value={values.end_to} min={values.end_from || undefined} onChange={(e) => set({ end_to: e.target.value })} className="sm:w-40" />
+            <Select aria-label={t('adminFinance.membershipsPage.statusLabel')} value={values.status} onChange={(e) => set({ status: e.target.value })} className="sm:w-48"
+              options={[{ value: 'all', label: t('adminFinance.labels.allStatuses') }, ...statusOptions()]} />
+            <Select aria-label={t('adminFinance.labels.plan')} value={values.plan} onChange={(e) => set({ plan: e.target.value })} className="sm:w-48"
+              options={[{ value: '', label: t('adminFinance.labels.allPlans') }, ...(plans.data ?? []).map((p) => ({ value: p.id, label: p.is_active ? p.name : t('adminFinance.membershipsPage.inactivePlan', { name: p.name }) }))]} />
+            <DateInput aria-label={t('adminFinance.membershipsPage.endsFrom')} value={values.end_from} max={values.end_to || undefined} onChange={(e) => set({ end_from: e.target.value })} className="sm:w-40" />
+            <DateInput aria-label={t('adminFinance.membershipsPage.endsTo')} value={values.end_to} min={values.end_from || undefined} onChange={(e) => set({ end_to: e.target.value })} className="sm:w-40" />
           </FilterBar>
           <DataTable
-            caption="Membership periods"
+            caption={t('adminFinance.membershipsPage.periods')}
             columns={columns}
             rows={list.data?.rows}
             getRowId={(m) => m.id}
@@ -183,14 +178,16 @@ export default function AdminMemberships() {
             error={list.error}
             onRetry={() => void list.refetch()}
             onRowClick={(m) => setSelected(m)}
-            emptyTitle={activeCount > 0 ? 'No memberships match these filters' : 'No memberships yet'}
-            emptyDescription={activeCount > 0 ? 'Try clearing the filters.' : 'Assign a plan to a member to start their first membership period.'}
-            emptyAction={activeCount > 0 ? <Button variant="secondary" onClick={() => { reset(); setSearch(''); }}>Clear filters</Button> : <Button onClick={() => set({ new: '1' })}>New membership</Button>}
+            emptyTitle={t(activeCount > 0 ? 'adminFinance.membershipsPage.emptyFiltered' : 'adminFinance.membershipsPage.emptyTitle')}
+            emptyDescription={t(activeCount > 0 ? 'adminFinance.labels.tryClearing' : 'adminFinance.membershipsPage.emptyHint')}
+            emptyAction={activeCount > 0 ? <Button variant="secondary" onClick={() => { reset(); setSearch(''); }}>{t('common.clearFilters')}</Button> : <Button onClick={() => set({ new: '1' })}>{t('adminFinance.membership.newTitle')}</Button>}
             pagination={{ page, pageSize: PAGE_SIZE, total: list.data?.total ?? 0, onPageChange: (p) => set({ page: String(p) }) }}
             renderMobileRow={(m) => (
               <ListItem
                 title={m.member_name ?? '—'}
-                subtitle={<span className="tabular">{m.plan_name} · ends {formatDate(m.end_date)}{m.outstanding_minor > 0 ? ` · due ${formatINR(m.outstanding_minor)}` : ''}</span>}
+                subtitle={<span className="tabular">{m.outstanding_minor > 0
+                  ? t('adminFinance.membershipsPage.mobileSubtitleDue', { plan: m.plan_name, date: formatDate(m.end_date), amount: formatINR(m.outstanding_minor) })
+                  : t('adminFinance.membershipsPage.mobileSubtitle', { plan: m.plan_name, date: formatDate(m.end_date) })}</span>}
                 trailing={<StatusChip status={m.effective_status ?? m.status} kind="membership" />}
                 onClick={() => setSelected(m)}
               />
@@ -220,6 +217,7 @@ export default function AdminMemberships() {
 
 /** Open renewal follow-up tasks (created by the scheduler for expiring/expired members). */
 function RenewalFollowUps() {
+  const tr = useT();
   const qc = useQueryClient();
   const today = gymToday();
   const tasks = useQuery({
@@ -231,17 +229,17 @@ function RenewalFollowUps() {
     mutationFn: (id: string) => api.tasks.updateStatus(id, 'completed'),
     meta: { silentError: true },
     onSuccess: () => {
-      notify.success('Follow-up marked done');
+      notify.success(translate('adminFinance.membershipsPage.followUpDone'));
       void qc.invalidateQueries({ queryKey: ['tasks'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
-    onError: (error) => notify.error('Couldn’t update the follow-up', errorText(error)),
+    onError: (error) => notify.error(translate('adminFinance.membershipsPage.followUpFailed'), errorText(error)),
   });
   const rows = (tasks.data ?? []).filter((t) => OPEN_TASK_STATUSES.has(t.status)).sort((a, b) => a.due_date.localeCompare(b.due_date));
 
   const columns: DataTableColumn<Task>[] = [
     {
-      id: 'member', header: 'Member',
+      id: 'member', header: tr('adminFinance.labels.member'),
       cell: (t) => (
         <div className="min-w-0">
           <Link to={`/admin/members/${t.member_id}`} className="font-medium text-fg hover:underline">{t.member_name ?? '—'}</Link>
@@ -249,38 +247,38 @@ function RenewalFollowUps() {
         </div>
       ),
     },
-    { id: 'title', header: 'Follow-up', hideBelow: 'md', cell: (t) => <span className="line-clamp-2">{t.title}</span> },
+    { id: 'title', header: tr('adminFinance.membershipsPage.followUp'), hideBelow: 'md', cell: (t) => <span className="line-clamp-2">{t.title}</span> },
     {
-      id: 'due', header: 'Due',
+      id: 'due', header: tr('adminFinance.membershipsPage.due'),
       cell: (t) => <span className={t.due_date < today ? 'tabular font-semibold text-danger-fg' : 'tabular'}>{formatDate(t.due_date)}</span>,
     },
-    { id: 'assignee', header: 'Assigned to', hideBelow: 'lg', cell: (t) => <span className="text-muted">{t.assignee_name ?? 'Unassigned'}</span> },
-    { id: 'status', header: 'Status', cell: (t) => <StatusChip status={t.status} kind="task" /> },
+    { id: 'assignee', header: tr('adminFinance.membershipsPage.assignedTo'), hideBelow: 'lg', cell: (t) => <span className="text-muted">{t.assignee_name ?? tr('adminFinance.membershipsPage.unassigned')}</span> },
+    { id: 'status', header: tr('adminFinance.labels.status'), cell: (t) => <StatusChip status={t.status} kind="task" /> },
     {
-      id: 'actions', header: <span className="sr-only">Actions</span>, align: 'right',
+      id: 'actions', header: <span className="sr-only">{tr('common.actions')}</span>, align: 'right',
       cell: (t) => (
         <Button size="sm" variant="secondary" loading={complete.isPending && complete.variables === t.id} disabled={complete.isPending}
-          onClick={() => complete.mutate(t.id)}>Mark done</Button>
+          onClick={() => complete.mutate(t.id)}>{tr('adminFinance.membershipsPage.markDone')}</Button>
       ),
     },
   ];
 
   return (
     <DataTable
-      caption="Renewal follow-ups"
+      caption={tr('adminFinance.membershipsPage.followUps')}
       columns={columns}
       rows={tasks.data ? rows : undefined}
       getRowId={(t) => t.id}
       loading={tasks.isPending}
       error={tasks.error}
       onRetry={() => void tasks.refetch()}
-      emptyTitle="No renewal follow-ups"
-      emptyDescription="Follow-ups appear here when a membership is about to expire or has expired."
+      emptyTitle={tr('adminFinance.membershipsPage.noFollowUps')}
+      emptyDescription={tr('adminFinance.membershipsPage.noFollowUpsHint')}
       pageSize={PAGE_SIZE}
       renderMobileRow={(t) => (
         <ListItem
           title={t.member_name ?? '—'}
-          subtitle={<span className="tabular">{t.title} · due {formatDate(t.due_date)}</span>}
+          subtitle={<span className="tabular">{tr('adminFinance.membershipsPage.followUpSubtitle', { title: t.title, date: formatDate(t.due_date) })}</span>}
           trailing={<StatusChip status={t.status} kind="task" />}
         />
       )}

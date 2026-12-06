@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, ClipboardList, Info, ListChecks, Search, Users } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, ClipboardList, Info, ListChecks, Search, Users } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatDate, gymToday, daysUntil, relativeDaysLabel } from '@/lib/dates';
@@ -25,9 +25,11 @@ import {
 } from '@/components/ui';
 import { StaffUpiLink } from '@/components/upi/staff-upi-link';
 import { WhatsappQueueMetric } from '@/components/whatsapp/queue-summary';
-import { AttendanceHeroCard, OPEN_TASK_STATUSES, TASK_TYPE_LABEL, firstName, staffKeys, todayLine, useAttendanceHistory } from './shared';
+import { useT } from '@/lib/i18n';
+import { AttendanceHeroCard, OPEN_TASK_STATUSES, firstName, staffKeys, taskTypeLabel, todayLine, useAttendanceHistory } from './shared';
 
 export default function StaffHome() {
+  const t = useT();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [term, setTerm] = useState('');
@@ -36,11 +38,11 @@ export default function StaffHome() {
   const today = gymToday();
 
   const openTasks = useMemo(
-    () => (tasksQuery.data ?? []).filter((t) => OPEN_TASK_STATUSES.includes(t.status)).sort((a, b) => a.due_date.localeCompare(b.due_date)),
+    () => (tasksQuery.data ?? []).filter((task) => OPEN_TASK_STATUSES.includes(task.status)).sort((a, b) => a.due_date.localeCompare(b.due_date)),
     [tasksQuery.data],
   );
-  const overdue = openTasks.filter((t) => t.due_date < today).length;
-  const dueToday = openTasks.filter((t) => t.due_date === today).length;
+  const overdue = openTasks.filter((task) => task.due_date < today).length;
+  const dueToday = openTasks.filter((task) => task.due_date === today).length;
   const missedCheckouts = (history.data ?? []).filter((r) => r.check_in_at && !r.check_out_at && r.attendance_date < today);
 
   const notices: Array<{ id: string; tone: 'warn' | 'info' | 'danger'; title: string; body: string; icon: React.ReactNode; to?: string; cta?: string }> = [];
@@ -48,29 +50,29 @@ export default function StaffHome() {
     notices.push({
       id: 'missed-checkout',
       tone: 'warn',
-      title: 'Missed check-out',
-      body: `You didn’t check out on ${formatDate(missedCheckouts[0]!.attendance_date)}. Ask the admin to correct it; they will record a reason.`,
+      title: t('staff.home.missedTitle'),
+      body: t('staff.home.missedBody', { date: formatDate(missedCheckouts[0]!.attendance_date) }),
       icon: <AlertTriangle className="text-warn-fg" />,
       to: '/staff/attendance',
-      cta: 'View',
+      cta: t('staff.home.view'),
     });
   }
   if (overdue > 0) {
     notices.push({
       id: 'overdue',
       tone: 'danger',
-      title: overdue === 1 ? '1 follow-up is overdue' : `${overdue} follow-ups are overdue`,
-      body: 'Complete, reschedule or escalate them so members are not missed.',
+      title: t('staff.home.overdueTitle', { count: overdue }),
+      body: t('staff.home.overdueBody'),
       icon: <CalendarClock className="text-danger-fg" />,
       to: '/staff/tasks',
-      cta: 'Open',
+      cta: t('staff.home.open'),
     });
   }
   notices.push({
     id: 'access-policy',
     tone: 'info',
-    title: 'Before granting gym access',
-    body: 'Search the member and check the membership status chip. Expired or on-hold members follow the gym’s manual exception policy.',
+    title: t('staff.home.accessTitle'),
+    body: t('staff.home.accessBody'),
     icon: <Info className="text-info-fg" />,
   });
 
@@ -91,26 +93,27 @@ export default function StaffHome() {
 
       <section aria-labelledby="quick-search-title">
         <h2 id="quick-search-title" className="sr-only">
-          Quick member search
+          {t('staff.home.quickSearch')}
         </h2>
         <form role="search" onSubmit={submitSearch} className="flex gap-2">
           <SearchInput
             className="flex-1"
             value={term}
             onChange={setTerm}
-            label="Search members"
-            placeholder="Name, mobile or member ID"
+            label={t('staff.home.searchLabel')}
+            placeholder={t('staff.home.searchPlaceholder')}
           />
-          <Button type="submit" variant="secondary" aria-label="Find members" leftIcon={<Search aria-hidden className="size-4" />}>
-            Find
+          <Button type="submit" variant="secondary" aria-label={t('staff.home.findMembers')} leftIcon={<Search aria-hidden className="size-4" />}>
+            {t('staff.home.find')}
           </Button>
         </form>
       </section>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-3">
-        <QuickAction to="/staff/members" icon={<Users />} label="Members" tone="info" />
-        <QuickAction to="/staff/tasks" icon={<ListChecks />} label="Tasks" tone="positive" />
-        <QuickAction to="/staff/attendance" icon={<ClipboardList />} label="History" />
+        <QuickAction to="/staff/members" icon={<Users />} label={t('staff.home.quickMembers')} tone="info" />
+        <QuickAction to="/staff/tasks" icon={<ListChecks />} label={t('staff.home.quickTasks')} tone="positive" />
+        <QuickAction to="/staff/attendance" icon={<ClipboardList />} label={t('staff.home.quickHistory')} />
+        <QuickAction to="/staff/timetable" icon={<CalendarDays />} label={t('staff.home.quickTimetable')} tone="accent" />
       </div>
       <StaffUpiLink />
       <WhatsappQueueMetric to="/staff/whatsapp" />
@@ -119,12 +122,10 @@ export default function StaffHome() {
 
       <section aria-labelledby="tasks-title">
         <SectionHeader
-          title={<span id="tasks-title">My follow-ups</span>}
+          title={<span id="tasks-title">{t('staff.home.followUps')}</span>}
           description={
             tasksQuery.isSuccess ? (
-              <span className="tabular">
-                {openTasks.length} open · {dueToday} due today
-              </span>
+              <span className="tabular">{t('staff.home.followUpsSummary', { open: openTasks.length, today: dueToday })}</span>
             ) : undefined
           }
           to="/staff/tasks"
@@ -138,29 +139,29 @@ export default function StaffHome() {
         ) : tasksQuery.isError ? (
           <ErrorState compact error={tasksQuery.error} onRetry={() => void tasksQuery.refetch()} retrying={tasksQuery.isRefetching} />
         ) : openTasks.length === 0 ? (
-          <EmptyState compact title="No follow-ups assigned" description="You’re all caught up. New tasks from the admin appear here." icon={<ListChecks />} />
+          <EmptyState compact title={t('staff.home.noFollowUps')} description={t('staff.home.noFollowUpsBody')} icon={<ListChecks />} />
         ) : (
           <Card padding="none" className="overflow-hidden rounded-3xl">
             <ul className="divide-y divide-line">
-              {openTasks.slice(0, 4).map((t) => {
-                const days = daysUntil(t.due_date, today);
+              {openTasks.slice(0, 4).map((task) => {
+                const days = daysUntil(task.due_date, today);
                 return (
-                  <li key={t.id}>
+                  <li key={task.id}>
                     <ListItem
                       to="/staff/tasks"
                       leading={
-                        <IconBubble tone={days !== null && days < 0 ? 'danger' : t.status === 'escalated' ? 'accent' : 'info'}>
+                        <IconBubble tone={days !== null && days < 0 ? 'danger' : task.status === 'escalated' ? 'accent' : 'info'}>
                           <CalendarClock />
                         </IconBubble>
                       }
-                      title={t.member_name ?? t.title}
+                      title={task.member_name ?? task.title}
                       subtitle={
                         <span className="flex items-center gap-1.5">
-                          <Chip tone="neutral">{TASK_TYPE_LABEL[t.task_type]}</Chip>
+                          <Chip tone="neutral">{taskTypeLabel(task.task_type)}</Chip>
                           <span className={days !== null && days < 0 ? 'font-semibold text-danger-fg' : ''}>{relativeDaysLabel(days)}</span>
                         </span>
                       }
-                      trailing={<StatusChip status={t.status} kind="task" />}
+                      trailing={<StatusChip status={task.status} kind="task" />}
                     />
                   </li>
                 );
@@ -171,7 +172,7 @@ export default function StaffHome() {
       </section>
 
       <section aria-labelledby="notices-title" className="space-y-2">
-        <SectionHeader title={<span id="notices-title">Notices</span>} />
+        <SectionHeader title={<span id="notices-title">{t('staff.home.notices')}</span>} />
         {notices.map((n) => (
           <Notice
             key={n.id}

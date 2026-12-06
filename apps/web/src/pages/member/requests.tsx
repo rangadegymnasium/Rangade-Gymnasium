@@ -7,13 +7,14 @@ import { LifeBuoy, RefreshCcw } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, timeAgo } from '@/lib/dates';
+import { T, translate, useT } from '@/lib/i18n';
 import { Button, EmptyState, ErrorState, ListItem, IconBubble, Notice, Sheet, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
 import type { Task } from '@/types/domain';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { memberKeys, requestStatusLabel, requestTypeLabel, useMemberRequests } from './shared';
 
 export const renewalSchema = z.object({
-  message: z.string().trim().min(3, 'Tell us which plan you are interested in').max(1000, 'Keep it under 1000 characters'),
+  message: z.string().trim().min(3, { error: () => translate('member.requests.messageTooShort') }).max(1000, { error: () => translate('member.requests.messageTooLong') }),
 });
 type RenewalValues = z.infer<typeof renewalSchema>;
 
@@ -23,11 +24,12 @@ export function hasOpenRenewal(tasks: Task[] | undefined): Task | undefined {
 
 export function useRenewalRequest(onDone?: () => void) {
   const qc = useQueryClient();
+  const t = useT();
   return useMutation({
     mutationFn: (message: string) => api.memberPortal.requestRenewal(message),
     meta: { silentError: true },
     onSuccess: () => {
-      toast.success('Renewal request sent', { description: 'The gym team will contact you to confirm the plan and payment.' });
+      toast.success(t('member.requests.renewalSent'), { description: t('member.requests.renewalSentHint') });
       void qc.invalidateQueries({ queryKey: memberKeys.requests });
       void qc.invalidateQueries({ queryKey: memberKeys.summary });
       void qc.invalidateQueries({ queryKey: memberKeys.notifications });
@@ -38,6 +40,7 @@ export function useRenewalRequest(onDone?: () => void) {
 
 /** Bottom sheet with the renewal request form (no online payment — the gym follows up). */
 export function RenewalRequestSheet({ open, onOpenChange, context }: { open: boolean; onOpenChange: (open: boolean) => void; context?: React.ReactNode }) {
+  const t = useT();
   const { register, handleSubmit, reset, formState: { errors } } = useForm<RenewalValues>({
     resolver: zodResolver(renewalSchema),
     defaultValues: { message: '' },
@@ -52,27 +55,27 @@ export function RenewalRequestSheet({ open, onOpenChange, context }: { open: boo
       open={open}
       onOpenChange={onOpenChange}
       side="bottom"
-      title="Request renewal"
-      description="Send a request and the gym team will confirm your plan, dates and fee. Payment is made at the gym."
+      title={t('member.membership.requestRenewal')}
+      description={t('member.requests.sheetDescription')}
       dismissible={!renewal.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={renewal.isPending}>Cancel</Button>
-          <Button type="submit" form="renewal-form" loading={renewal.isPending} loadingText="Sending…">Send request</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={renewal.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="renewal-form" loading={renewal.isPending} loadingText={t('member.requests.sending')}>{t('member.requests.send')}</Button>
         </>
       }
     >
       <form id="renewal-form" noValidate onSubmit={handleSubmit((v) => once(() => renewal.mutateAsync(v.message.trim())))} className="space-y-4 pb-2">
         {context}
         <Textarea
-          label="Message to the gym"
+          label={t('member.requests.messageLabel')}
           required
           rows={4}
-          placeholder="e.g. I’d like to renew the quarterly plan from next month."
+          placeholder={t('member.requests.messagePlaceholder')}
           {...register('message')}
           error={errors.message?.message}
         />
-        {renewal.isError && <Notice tone="danger" title="Request not sent">{userMessageForError(renewal.error)}</Notice>}
+        {renewal.isError && <Notice tone="danger" title={t('member.requests.notSent')}>{userMessageForError(renewal.error)}</Notice>}
       </form>
     </Sheet>
   );
@@ -80,17 +83,18 @@ export function RenewalRequestSheet({ open, onOpenChange, context }: { open: boo
 
 /** Member's renewal/support requests with status. */
 export function RequestList({ limit }: { limit?: number }) {
+  const t = useT();
   const requests = useMemberRequests();
   if (requests.isPending) {
     return (
-      <div className="space-y-3 p-4" role="status" aria-label="Loading requests">
+      <div className="space-y-3 p-4" role="status" aria-label={t('member.requests.loading')}>
         {[0, 1].map((i) => <Skeleton key={i} className="h-12" />)}
       </div>
     );
   }
-  if (requests.isError) return <ErrorState compact error={requests.error} title="Couldn’t load your requests" onRetry={() => void requests.refetch()} retrying={requests.isRefetching} />;
+  if (requests.isError) return <ErrorState compact error={requests.error} title={t('member.requests.loadError')} onRetry={() => void requests.refetch()} retrying={requests.isRefetching} />;
   const rows = [...requests.data].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit);
-  if (rows.length === 0) return <EmptyState compact title="No requests yet" description="Renewal and help requests you send will show here with their status." icon={<LifeBuoy />} />;
+  if (rows.length === 0) return <EmptyState compact title={t('member.requests.empty')} description={t('member.requests.emptyHint')} icon={<LifeBuoy />} />;
   return (
     <ul className="divide-y divide-line">
       {rows.map((task) => (
@@ -100,8 +104,8 @@ export function RequestList({ limit }: { limit?: number }) {
             title={requestTypeLabel(task.task_type)}
             subtitle={
               <>
-                Sent {timeAgo(task.created_at)}
-                {task.completed_at ? <> · resolved <span className="tabular">{formatDate(task.completed_at)}</span></> : null}
+                {t('member.requests.sentAgo', { ago: timeAgo(task.created_at) })}
+                {task.completed_at ? <> · <T k="member.requests.resolvedOn" values={{ date: <span className="tabular">{formatDate(task.completed_at)}</span> }} /></> : null}
               </>
             }
             trailing={<StatusChip status={task.status} kind="request" label={requestStatusLabel(task.status)} />}

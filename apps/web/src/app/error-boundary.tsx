@@ -6,6 +6,7 @@ import { cn } from '@/components/cn';
 import { formatErrorDetails, safeErrorDetails } from '@/app/error-scrub';
 import { isChunkLoadError, reloadOnceForStaleChunk } from '@/app/chunk-reload';
 import { reportError } from '@/app/monitoring';
+import { translate } from '@/lib/i18n/store';
 
 /** Copies a PII-free summary of the error (version, screen, error type, scrubbed message/stack). */
 export function CopyErrorDetails({ error }: { error: unknown }) {
@@ -31,7 +32,7 @@ export function CopyErrorDetails({ error }: { error: unknown }) {
   };
   return (
     <Button variant="ghost" size="sm" onClick={() => void copy()} leftIcon={copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}>
-      <span aria-live="polite">{copied ? 'Copied' : 'Copy error details'}</span>
+      <span aria-live="polite">{copied ? translate('shared.errorScreen.copied') : translate('shared.errorScreen.copyDetails')}</span>
     </Button>
   );
 }
@@ -45,10 +46,10 @@ export interface ErrorFallbackProps {
 
 export function ErrorFallback({ error, variant, onRetry }: ErrorFallbackProps) {
   const chunk = isChunkLoadError(error);
-  const title = chunk ? 'A new version is available' : 'Something went wrong';
+  const title = chunk ? translate('shared.errorScreen.newVersionTitle') : translate('shared.errorScreen.title');
   const message = chunk
-    ? 'This screen could not be loaded, usually because the app was just updated. Reload to continue.'
-    : 'This screen ran into a problem. Nothing you saved earlier was lost. Try again, and if it keeps happening, copy the error details and send them to the gym.';
+    ? translate('shared.errorScreen.newVersion')
+    : translate('shared.errorScreen.message');
   const reload = () => window.location.reload();
   return (
     <div
@@ -65,11 +66,11 @@ export function ErrorFallback({ error, variant, onRetry }: ErrorFallbackProps) {
       <p className="mt-1 max-w-md text-sm text-muted">{message}</p>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
         {chunk || variant === 'app' ? (
-          <Button onClick={reload} leftIcon={<RefreshCw aria-hidden className="size-4" />}>Reload app</Button>
+          <Button onClick={reload} leftIcon={<RefreshCw aria-hidden className="size-4" />}>{translate('shared.errorScreen.reload')}</Button>
         ) : (
           <>
-            <Button onClick={onRetry} leftIcon={<RefreshCw aria-hidden className="size-4" />}>Try again</Button>
-            <Button variant="secondary" onClick={reload}>Reload app</Button>
+            <Button onClick={onRetry} leftIcon={<RefreshCw aria-hidden className="size-4" />}>{translate('shared.errorScreen.tryAgain')}</Button>
+            <Button variant="secondary" onClick={reload}>{translate('shared.errorScreen.reload')}</Button>
           </>
         )}
         <CopyErrorDetails error={error} />

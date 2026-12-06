@@ -10,6 +10,7 @@ import { can } from '@/lib/permissions';
 import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
+import { useT } from '@/lib/i18n';
 import {
   Avatar,
   Button,
@@ -30,6 +31,8 @@ import type { MemberDetail } from '@/types/domain';
 import { MembershipsTab } from './members/detail-memberships';
 import { InvoicesTab, PaymentsTab } from './members/detail-billing';
 import { HealthTab } from './members/detail-health';
+import { BodyTab } from './members/detail-body';
+import { MemberGoalsPanel } from '@/components/goals/MemberGoalsPanel';
 import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms';
 import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
@@ -37,10 +40,11 @@ import { canImportData } from '@/lib/imports/csv';
 import { LoginPasswordDialog } from './ops/LoginCredentials';
 import { ChangeDatesDialog } from './finance/ChangeDatesDialog';
 
-const TABS = ['overview', 'memberships', 'health', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
+const TABS = ['overview', 'memberships', 'health', 'body', 'goals', 'payments', 'invoices', 'notifications', 'notes', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AdminMemberDetail() {
+  const t = useT();
   const { id = '' } = useParams();
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -55,14 +59,14 @@ export default function AdminMemberDetail() {
     void qc.invalidateQueries({ queryKey: ['members'] });
   };
 
-  if (member.isPending) return <LoadingState variant="detail" label="Loading member" />;
+  if (member.isPending) return <LoadingState variant="detail" label={t('adminMembers.detail.loading')} />;
   if (member.isError) {
     const code = (member.error as { code?: string }).code;
-    if (code === 'FORBIDDEN') return <PermissionDenied backTo="/admin/members" backLabel="Back to members" />;
+    if (code === 'FORBIDDEN') return <PermissionDenied backTo="/admin/members" backLabel={t('adminMembers.detail.backToMembers')} />;
     if (code === 'NOT_FOUND') {
-      return <ErrorState title="Member not found" message="This member record does not exist or has been removed." />;
+      return <ErrorState title={t('adminMembers.detail.notFound')} message={t('adminMembers.detail.notFoundDescription')} />;
     }
-    return <ErrorState title="Couldn’t load this member" error={member.error} onRetry={() => void member.refetch()} retrying={member.isRefetching} />;
+    return <ErrorState title={t('adminMembers.detail.loadFailed')} error={member.error} onRetry={() => void member.refetch()} retrying={member.isRefetching} />;
   }
 
   const m = member.data;
@@ -89,6 +93,8 @@ export default function AdminMemberDetail() {
     overview: <Overview member={m} onOpenTab={setTab} onChangeDates={isAdmin && !merged && !cancelled ? () => setDialog('change-dates') : undefined} />,
     memberships: <MembershipsTab member={m} />,
     health: <HealthTab member={m} />,
+    body: <BodyTab member={m} />,
+    goals: <MemberGoalsPanel memberId={m.id} />,
     payments: <PaymentsTab member={m} />,
     invoices: <InvoicesTab member={m} />,
     notifications: <NotificationsTab member={m} />,
@@ -100,7 +106,7 @@ export default function AdminMemberDetail() {
     <div>
       <PageHeader
         backTo="/admin/members"
-        backLabel="Members"
+        backLabel={t('adminMembers.common.members')}
         title={
           <span className="flex items-center gap-3">
             <Avatar name={m.full_name} size="lg" src={m.photo_url ?? undefined} />
@@ -114,21 +120,21 @@ export default function AdminMemberDetail() {
           <>
             <StatusChip status={m.status} kind="member" size="md" />
             {m.current_membership && <StatusChip status={m.current_membership.effective_status} kind="membership" label={`${m.current_membership.plan_name} · ${relativeDaysLabel(m.current_membership.days_remaining)}`} />}
-            {m.auth_user_id && <StatusChip status="active" kind="account" label="Member app access" icon={<ShieldCheck aria-hidden className="size-3.5" />} tone="info" />}
+            {m.auth_user_id && <StatusChip status="active" kind="account" label={t('adminMembers.detail.appAccess')} icon={<ShieldCheck aria-hidden className="size-3.5" />} tone="info" />}
           </>
         }
         actions={
           !merged && (
             <>
               <Button variant="secondary" leftIcon={<Pencil aria-hidden className="size-4" />} onClick={() => setDialog('edit')} disabled={cancelled}>
-                Edit
+                {t('adminMembers.detail.edit')}
               </Button>
               <Button leftIcon={<RefreshCw aria-hidden className="size-4" />} onClick={() => setTab('memberships')} disabled={cancelled}>
-                {m.current_membership ? 'Renew / manage' : 'Assign plan'}
+                {m.current_membership ? t('adminMembers.detail.renewManage') : t('adminMembers.detail.assignPlan')}
               </Button>
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
-                  <button type="button" aria-label="More actions" className={buttonStyles({ variant: 'ghost' })}>
+                  <button type="button" aria-label={t('common.moreActions')} className={buttonStyles({ variant: 'ghost' })}>
                     <MoreHorizontal aria-hidden className="size-5" />
                   </button>
                 </DropdownMenu.Trigger>
@@ -138,29 +144,29 @@ export default function AdminMemberDetail() {
                       <DropdownMenu.Item onSelect={() => setDialog('create-login')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <KeyRound aria-hidden className="size-4" />
                         <span>
-                          Create member login
-                          <span className="block text-xs text-muted">Mobile number + a password you set</span>
+                          {t('adminMembers.detail.menu.createLogin')}
+                          <span className="block text-xs text-muted">{t('adminMembers.detail.menu.createLoginHint')}</span>
                         </span>
                       </DropdownMenu.Item>
                     )}
                     {canResetPassword && (
                       <DropdownMenu.Item onSelect={() => setDialog('reset-password')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
-                        <KeyRound aria-hidden className="size-4" /> Reset login password
+                        <KeyRound aria-hidden className="size-4" /> {t('adminMembers.detail.menu.resetPassword')}
                       </DropdownMenu.Item>
                     )}
                     {canAddExisting && (
                       <DropdownMenu.Item onSelect={() => setDialog('existing-membership')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
-                        <History aria-hidden className="size-4" /> Add existing membership
+                        <History aria-hidden className="size-4" /> {t('adminMembers.detail.menu.addExistingMembership')}
                       </DropdownMenu.Item>
                     )}
                     {canAddExisting && (
                       <DropdownMenu.Item onSelect={() => setDialog('existing-invoice')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
-                        <FilePlus2 aria-hidden className="size-4" /> Add existing invoice / payment
+                        <FilePlus2 aria-hidden className="size-4" /> {t('adminMembers.detail.menu.addExistingInvoice')}
                       </DropdownMenu.Item>
                     )}
                     {canMerge && (
                       <DropdownMenu.Item onSelect={() => setDialog('merge')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
-                        <GitMerge aria-hidden className="size-4" /> Merge duplicate record
+                        <GitMerge aria-hidden className="size-4" /> {t('adminMembers.detail.menu.merge')}
                       </DropdownMenu.Item>
                     )}
                     <DropdownMenu.Item
@@ -168,7 +174,7 @@ export default function AdminMemberDetail() {
                       onSelect={() => setDialog('deactivate')}
                       className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm text-danger-fg outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
                     >
-                      <Ban aria-hidden className="size-4" /> Deactivate member
+                      <Ban aria-hidden className="size-4" /> {t('adminMembers.detail.menu.deactivate')}
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
@@ -179,32 +185,34 @@ export default function AdminMemberDetail() {
       />
 
       {merged && (
-        <Notice tone="warn" className="mb-4" title="This record was merged" action={<Link className={buttonStyles({ variant: 'secondary', size: 'sm' })} to={`/admin/members/${m.merged_into_member_id}`}>Open kept record</Link>}>
-          Its history now lives on the kept record. This page is read-only.
+        <Notice tone="warn" className="mb-4" title={t('adminMembers.detail.merged.title')} action={<Link className={buttonStyles({ variant: 'secondary', size: 'sm' })} to={`/admin/members/${m.merged_into_member_id}`}>{t('adminMembers.detail.merged.open')}</Link>}>
+          {t('adminMembers.detail.merged.body')}
         </Notice>
       )}
       {cancelled && !merged && (
-        <Notice tone="info" className="mb-4" title={`Deactivated ${m.deactivated_at ? formatDate(m.deactivated_at) : ''}`}>
-          History is kept for records and audit. Reminders are stopped.
+        <Notice tone="info" className="mb-4" title={t('adminMembers.detail.deactivated.title', { date: m.deactivated_at ? formatDate(m.deactivated_at) : '' }).trim()}>
+          {t('adminMembers.detail.deactivated.body')}
         </Notice>
       )}
 
       <Tabs
-        label="Member sections"
+        label={t('adminMembers.detail.tabsLabel')}
         value={tab}
         onValueChange={setTab}
         items={[
-          { value: 'overview', label: 'Overview' },
-          { value: 'memberships', label: 'Memberships', count: m.memberships.length },
-          { value: 'health', label: 'Health' },
-          { value: 'payments', label: 'Payments', count: m.payments.length },
-          { value: 'invoices', label: 'Invoices', count: m.invoices.length },
-          { value: 'notifications', label: 'Notifications' },
-          { value: 'notes', label: 'Notes' },
-          { value: 'activity', label: 'Activity' },
+          { value: 'overview', label: t('adminMembers.detail.tabs.overview') },
+          { value: 'memberships', label: t('adminMembers.detail.tabs.memberships'), count: m.memberships.length },
+          { value: 'health', label: t('adminMembers.detail.tabs.health') },
+          { value: 'body', label: t('adminMembers.detail.tabs.body') },
+          { value: 'goals', label: t('adminMembers.detail.tabs.goals') },
+          { value: 'payments', label: t('adminMembers.detail.tabs.payments'), count: m.payments.length },
+          { value: 'invoices', label: t('adminMembers.detail.tabs.invoices'), count: m.invoices.length },
+          { value: 'notifications', label: t('adminMembers.detail.tabs.notifications') },
+          { value: 'notes', label: t('adminMembers.detail.tabs.notes') },
+          { value: 'activity', label: t('adminMembers.detail.tabs.activity') },
         ]}
       />
-      <div role="tabpanel" aria-label={tab} className="mt-4">
+      <div role="tabpanel" aria-label={t(`adminMembers.detail.tabs.${tab}`)} className="mt-4">
         {panel[tab]}
       </div>
 
@@ -224,7 +232,7 @@ export default function AdminMemberDetail() {
           memberMobileDefault
           onSave={(password, { useMobile }) => api.members.createLogin(m.id, useMobile ? undefined : password)}
           onSaved={() => {
-            toast.success('Member login created', { description: `${m.full_name} signs in with their full name and the password you chose.` });
+            toast.success(t('adminMembers.detail.loginCreated'), { description: t('adminMembers.detail.loginCreatedDescription', { name: m.full_name }) });
             refreshMember();
           }}
         />
@@ -238,7 +246,7 @@ export default function AdminMemberDetail() {
           phone={m.phone}
           memberMobileDefault
           onSave={(password, { useMobile }) => api.members.setLoginPassword(m.auth_user_id!, useMobile ? undefined : password)}
-          onSaved={() => toast.success('Password reset', { description: `${m.full_name} was signed out on all devices.` })}
+          onSaved={() => toast.success(t('adminMembers.detail.passwordReset'), { description: t('adminMembers.detail.passwordResetDescription', { name: m.full_name }) })}
         />
       )}
       {canMerge && <MergeDialog member={m} open={dialog === 'merge'} onOpenChange={(o) => setDialog(o ? 'merge' : null)} />}
@@ -254,32 +262,33 @@ export default function AdminMemberDetail() {
 
 /** Overview never shows health data (it lives only in the restricted Health tab). */
 function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetail; onOpenTab: (tab: string) => void; onChangeDates?: () => void }) {
+  const t = useT();
   const cm = m.current_membership;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="Days remaining" value={cm?.days_remaining ?? '—'} unit={cm ? 'days' : undefined} tone={cm && cm.days_remaining !== null && cm.days_remaining <= 4 ? 'warn' : 'positive'} hint={cm ? `Ends ${formatDate(cm.end_date)}` : 'No current membership'} />
-        <MetricCard label="Outstanding" value={formatINR(m.outstanding_minor)} tone={m.outstanding_minor > 0 ? 'danger' : 'default'} hint={cm && cm.outstanding_minor > 0 ? `Due ${formatDate(cm.due_date)}` : undefined} />
-        <MetricCard label="Total paid" value={formatINR(m.total_paid_minor)} tone="positive" />
-        <MetricCard label="Member since" value={formatDate(m.joined_on, 'MMM yyyy')} hint={formatDate(m.joined_on)} />
+        <MetricCard label={t('adminMembers.detail.overview.daysRemaining')} value={cm?.days_remaining ?? '—'} unit={cm ? t('adminMembers.detail.overview.days') : undefined} tone={cm && cm.days_remaining !== null && cm.days_remaining <= 4 ? 'warn' : 'positive'} hint={cm ? t('adminMembers.detail.overview.endsOn', { date: formatDate(cm.end_date) }) : t('adminMembers.detail.overview.noCurrent')} />
+        <MetricCard label={t('adminMembers.detail.overview.outstanding')} value={formatINR(m.outstanding_minor)} tone={m.outstanding_minor > 0 ? 'danger' : 'default'} hint={cm && cm.outstanding_minor > 0 ? t('adminMembers.detail.overview.dueOn', { date: formatDate(cm.due_date) }) : undefined} />
+        <MetricCard label={t('adminMembers.detail.overview.totalPaid')} value={formatINR(m.total_paid_minor)} tone="positive" />
+        <MetricCard label={t('adminMembers.detail.overview.memberSince')} value={formatDate(m.joined_on, 'MMM yyyy')} hint={formatDate(m.joined_on)} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card as="section" aria-labelledby="ov-profile" className="min-w-0">
-          <h2 id="ov-profile" className="mb-3 font-display text-lg font-semibold">Profile</h2>
+          <h2 id="ov-profile" className="mb-3 font-display text-lg font-semibold">{t('adminMembers.detail.overview.profile')}</h2>
           <DescriptionList
             items={[
-              { label: 'Mobile', value: <a className="tabular hover:underline" href={`tel:${m.phone}`}>{displayPhone(m.phone)}</a> },
-              { label: 'Email', value: m.email ?? 'Not provided' },
-              { label: 'Date of birth', value: m.date_of_birth ? formatDate(m.date_of_birth) : 'Not provided' },
-              { label: 'Preferred channel', value: preferredChannelLabel(m.preferred_channel) },
-              { label: 'Address', value: m.address ?? 'Not provided' },
-              { label: 'Emergency contact', value: <span>{m.emergency_contact_name}<span className="block tabular text-muted">{displayPhone(m.emergency_contact_phone)}</span></span> },
+              { label: t('adminMembers.detail.overview.mobile'), value: <a className="tabular hover:underline" href={`tel:${m.phone}`}>{displayPhone(m.phone)}</a> },
+              { label: t('adminMembers.common.email'), value: m.email ?? t('adminMembers.common.notProvided') },
+              { label: t('adminMembers.detail.overview.dateOfBirth'), value: m.date_of_birth ? formatDate(m.date_of_birth) : t('adminMembers.common.notProvided') },
+              { label: t('adminMembers.detail.overview.preferredChannel'), value: preferredChannelLabel(m.preferred_channel) },
+              { label: t('adminMembers.detail.overview.address'), value: m.address ?? t('adminMembers.common.notProvided') },
+              { label: t('adminMembers.detail.overview.emergencyContact'), value: <span>{m.emergency_contact_name}<span className="block tabular text-muted">{displayPhone(m.emergency_contact_phone)}</span></span> },
             ]}
           />
           {m.notes && (
             <div className="mt-4 rounded-xl bg-surface-sunken p-3 text-sm">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Internal note</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.detail.overview.internalNote')}</p>
               <p className="mt-1 whitespace-pre-wrap">{m.notes}</p>
             </div>
           )}
@@ -287,32 +296,32 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
 
         <Card as="section" aria-labelledby="ov-ms" className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h2 id="ov-ms" className="font-display text-lg font-semibold">Current membership</h2>
+            <h2 id="ov-ms" className="font-display text-lg font-semibold">{t('adminMembers.detail.overview.currentMembership')}</h2>
             <div className="-mr-2 flex flex-wrap gap-1">
-              {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>Change dates</Button>}
-              <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>Manage</Button>
+              {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>{t('adminMembers.detail.overview.changeDates')}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>{t('adminMembers.detail.overview.manage')}</Button>
             </div>
           </div>
           {cm ? (
             <DescriptionList
               items={[
-                { label: 'Plan', value: cm.plan_name },
-                { label: 'Status', value: <StatusChip status={cm.effective_status} kind="membership" /> },
-                { label: 'Period', value: <span className="tabular">{formatDate(cm.start_date)} – {formatDate(cm.end_date)}</span> },
-                { label: 'Fee due date', value: <span className="tabular">{formatDate(cm.due_date)}</span> },
-                { label: 'Total', value: <span className="tabular">{formatINR(cm.total_minor)}</span> },
-                { label: 'Paid / balance', value: <span className="tabular">{formatINR(cm.paid_minor)} / {formatINR(cm.outstanding_minor)}</span> },
+                { label: t('adminMembers.detail.overview.plan'), value: cm.plan_name },
+                { label: t('adminMembers.detail.overview.status'), value: <StatusChip status={cm.effective_status} kind="membership" /> },
+                { label: t('adminMembers.detail.overview.period'), value: <span className="tabular">{formatDate(cm.start_date)} – {formatDate(cm.end_date)}</span> },
+                { label: t('adminMembers.detail.overview.feeDueDate'), value: <span className="tabular">{formatDate(cm.due_date)}</span> },
+                { label: t('adminMembers.detail.overview.total'), value: <span className="tabular">{formatINR(cm.total_minor)}</span> },
+                { label: t('adminMembers.detail.overview.paidBalance'), value: <span className="tabular">{formatINR(cm.paid_minor)} / {formatINR(cm.outstanding_minor)}</span> },
               ]}
             />
           ) : (
-            <p className="text-sm text-muted">No current membership. Assign or renew a plan from the Memberships tab.</p>
+            <p className="text-sm text-muted">{t('adminMembers.detail.overview.noCurrentHint')}</p>
           )}
         </Card>
       </div>
 
-      {m.tasks.some((t) => t.status === 'open' || t.status === 'in_progress') && (
-        <Notice tone="info" title="Open follow-ups" action={<Button size="sm" variant="secondary" onClick={() => onOpenTab('activity')}>View</Button>}>
-          {m.tasks.filter((t) => t.status === 'open' || t.status === 'in_progress').map((t) => t.title).join(' · ')}
+      {m.tasks.some((task) => task.status === 'open' || task.status === 'in_progress') && (
+        <Notice tone="info" title={t('adminMembers.detail.overview.openFollowUps')} action={<Button size="sm" variant="secondary" onClick={() => onOpenTab('activity')}>{t('common.view')}</Button>}>
+          {m.tasks.filter((task) => task.status === 'open' || task.status === 'in_progress').map((task) => task.title).join(' · ')}
         </Notice>
       )}
     </div>

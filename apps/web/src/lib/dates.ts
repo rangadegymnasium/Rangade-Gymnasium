@@ -8,8 +8,48 @@ import {
   startOfMonth,
   subMonths,
 } from 'date-fns';
+import { getLanguage, intlLocale, translate } from '@/lib/i18n/store';
 
 export const GYM_TIMEZONE = 'Asia/Kolkata';
+
+/*
+ * Language: English keeps the date-fns patterns exactly ("05 Dec 2026"). Hindi/Marathi format the same pattern
+ * with Intl ("05 दिस॰ 2026", "05 डिसें, 2026") with Western digits. Machine formats (yyyy-MM-dd, ...) never change.
+ */
+const INTL_TOKENS: Record<string, Intl.DateTimeFormatOptions> = {
+  d: { day: 'numeric' },
+  dd: { day: '2-digit' },
+  MMM: { month: 'short' },
+  MMMM: { month: 'long' },
+  yy: { year: '2-digit' },
+  yyyy: { year: 'numeric' },
+  EEE: { weekday: 'short' },
+  EEEE: { weekday: 'long' },
+};
+const intlDateFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+/** Intl formatter for a display pattern in the current language, or null to use date-fns (English / machine formats). */
+function localisedFormat(pattern: string): Intl.DateTimeFormat | null {
+  const language = getLanguage();
+  if (language === 'en') return null;
+  const cacheKey = `${language}|${pattern}`;
+  const cached = intlDateFormats.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const tokens = pattern.split(/[\s,]+/).filter(Boolean);
+  const known = tokens.length > 0 && tokens.every((token) => token in INTL_TOKENS);
+  const formatter = known
+    ? new Intl.DateTimeFormat(intlLocale(language), Object.assign({ timeZone: 'UTC' }, ...tokens.map((token) => INTL_TOKENS[token])))
+    : null;
+  intlDateFormats.set(cacheKey, formatter);
+  return formatter;
+}
+
+/** date-fns format for English; the Intl equivalent for hi/mr (the date is a local calendar date). */
+function formatCalendarDate(date: Date, pattern: string): string {
+  const intl = localisedFormat(pattern);
+  if (!intl) return format(date, pattern);
+  return intl.format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())));
+}
 
 const istDateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: GYM_TIMEZONE,
@@ -42,12 +82,12 @@ export function formatDate(value: string | null | undefined, pattern = 'dd MMM y
   if (!value) return '—';
   if (value.length <= 10) {
     const date = parseISO(`${value}T00:00:00`);
-    return isValid(date) ? format(date, pattern) : '—';
+    return isValid(date) ? formatCalendarDate(date, pattern) : '—';
   }
   // A timestamp: show its calendar date in the gym's timezone, not the device's (a 01:30 IST payment showed as the
   // previous day on a browser set to a US/UTC timezone).
   const instant = new Date(value);
-  return isValid(instant) ? format(parseISO(`${gymToday(instant)}T00:00:00`), pattern) : '—';
+  return isValid(instant) ? formatCalendarDate(parseISO(`${gymToday(instant)}T00:00:00`), pattern) : '—';
 }
 
 export function formatDateShort(value: string | null | undefined): string {
@@ -58,7 +98,7 @@ export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
   if (!isValid(date)) return '—';
-  return new Intl.DateTimeFormat('en-IN', {
+  return new Intl.DateTimeFormat(intlLocale(), {
     timeZone: GYM_TIMEZONE,
     day: '2-digit',
     month: 'short',
@@ -73,7 +113,7 @@ export function formatTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
   if (!isValid(date)) return '—';
-  return new Intl.DateTimeFormat('en-IN', {
+  return new Intl.DateTimeFormat(intlLocale(), {
     timeZone: GYM_TIMEZONE,
     hour: '2-digit',
     minute: '2-digit',
@@ -109,7 +149,7 @@ export function monthKey(value: string | Date): string {
 }
 
 export function monthLabel(value: string): string {
-  return format(parseISO(`${value}-01T00:00:00`), 'MMM yy');
+  return formatCalendarDate(parseISO(`${value}-01T00:00:00`), 'MMM yy');
 }
 
 export function startOfMonthString(value: string = gymToday()): string {
@@ -137,23 +177,23 @@ export function financialYearStart(value: string = gymToday()): string {
 
 export function relativeDaysLabel(days: number | null): string {
   if (days === null) return '—';
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  if (days === -1) return 'Yesterday';
-  if (days > 0) return `In ${days} days`;
-  return `${Math.abs(days)} days ago`;
+  if (days === 0) return translate('common.time.today');
+  if (days === 1) return translate('common.time.tomorrow');
+  if (days === -1) return translate('common.time.yesterday');
+  if (days > 0) return translate('common.time.inDays', { count: days });
+  return translate('common.time.daysAgo', { count: Math.abs(days) });
 }
 
 export function timeAgo(value: string): string {
   const date = new Date(value);
   const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-  if (seconds < 60) return 'just now';
+  if (seconds < 60) return translate('common.time.justNow');
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return translate('common.time.minutesAgo', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return translate('common.time.hoursAgo', { count: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days < 30) return translate('common.time.daysAgoShort', { count: days });
   return formatDate(value);
 }
 

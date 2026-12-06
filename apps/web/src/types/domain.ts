@@ -52,7 +52,9 @@ export type NotificationCategory =
   | 'payment_receipt'
   | 'invoice_ready'
   | 'renewal_confirmed'
-  | 'renewal_request';
+  | 'renewal_request'
+  /** Optional WhatsApp/email copy of a member's own goal reminder (section 11.11). */
+  | 'goal_reminder';
 
 export type TaskStatus = 'open' | 'in_progress' | 'completed' | 'cancelled' | 'escalated';
 export type TaskType = 'renewal_follow_up' | 'support_request' | 'payment_follow_up' | 'general';
@@ -137,6 +139,8 @@ export interface AuthUser {
   member_id: string | null;
   staff_id: string | null;
   permissions: RolePermissions;
+  /** App language chosen by this user (11.12); null/absent = never chosen (English). */
+  preferred_language?: 'en' | 'hi' | 'mr' | null;
 }
 
 export interface RolePermissions {
@@ -158,6 +162,11 @@ export interface RolePermissions {
    * ignores it for staff, so it is never offered as a staff toggle).
    */
   verify_upi_payments?: boolean;
+  /**
+   * Manage the exercise timetable (SQL 11.9). Admins always may. Staff: when unset, trainers (designation contains
+   * "trainer") may; the admin can switch it on for anyone or off for a trainer.
+   */
+  manage_timetable?: boolean;
 }
 
 export interface Member {
@@ -1061,7 +1070,7 @@ export interface HealthAccessLogEntry {
   accessed_by: string | null;
   accessed_by_name: string | null;
   actor_role: UserRole | null;
-  access_kind: 'profile_view' | 'history_view' | 'export';
+  access_kind: 'profile_view' | 'history_view' | 'export' | 'flag' | 'review' | 'body_view' | 'body_record';
   accessed_at: string;
 }
 

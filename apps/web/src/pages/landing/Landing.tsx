@@ -9,7 +9,8 @@ import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
-import { GYM_FACTS, mapsLink, telLink, whatsappLink } from '@/lib/gym-facts';
+import { GYM_FACTS, SECOND_BRANCH, mapsLink, telLink, whatsappLink } from '@/lib/gym-facts';
+import { AREAS_SERVED, LANDING_FAQ } from '@/lib/seo';
 import { Button, Dialog, cn } from '@/components/ui';
 import { PrivacyText } from '@/pages/auth/AuthShell';
 import type { PublicSiteProfile } from '@/types/public-site';
@@ -65,6 +66,7 @@ function Header({ showPlans }: { showPlans: boolean }) {
     ...(showPlans ? [{ href: '#plans', label: 'Plans' }] : []),
     { href: '#app', label: 'Member app' },
     { href: '#download', label: 'Download' },
+    { href: '#faq', label: 'FAQ' },
     { href: '#contact', label: 'Contact' },
   ];
   const account = user
@@ -131,14 +133,15 @@ function Hero({ phone }: { phone: string }) {
         <div className="motion-safe:animate-fade-up">
           <BrandLogo eager className="mb-6 size-24 drop-shadow-[0_18px_40px_rgba(0,0,0,0.6)] sm:size-32" />
           <p className="mb-5 inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted">
-            <MapPin aria-hidden className="size-3.5 text-brand" /> Damodar Nagar · Nalasopara East
+            <MapPin aria-hidden className="size-3.5 shrink-0 text-brand" /> 2 branches · Damodar Nagar &amp; Achole Road, Nalasopara East
           </p>
           <h1 id="hero-title" className="break-words font-display text-[2.6rem] font-bold leading-[1.02] tracking-tight text-fg sm:text-6xl lg:text-[4.25rem]">
             Train stronger, <span className="text-brand">right here</span> in Nalasopara East.
           </h1>
           <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
-            Rangade Gymnasium is your neighbourhood gym in Vasai-Virar. Walk in, call us to join, and keep your membership,
-            payments and receipts in the Rangade app.
+            Two neighbourhood gyms in Nalasopara East, Vasai-Virar: <strong className="font-semibold text-fg">Rangade Gymnasium</strong> in
+            Damodar Nagar and <strong className="font-semibold text-fg">Rangade Fitness Point</strong> on Achole Road, Oswal Nagari. Walk in,
+            call us to join, and keep your membership, payments and receipts in the Rangade app.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <a href={telLink(phone)} className={buttonClass('primary', 'whitespace-nowrap px-6 py-3 text-base')}>
@@ -274,6 +277,28 @@ function AppSection() {
   );
 }
 
+/* FAQ ---------------------------------------------------------------- */
+
+/** Same questions and answers as the FAQPage JSON-LD (lib/seo.ts): structured data must match visible text. */
+function FaqSection() {
+  return (
+    <Section id="faq" labelledBy="faq-title">
+      <SectionHeading id="faq-title" eyebrow="Questions" title="Gym in Nalasopara East: common questions" intro={`Serving ${AREAS_SERVED.slice(0, -1).join(', ')} and ${AREAS_SERVED[AREAS_SERVED.length - 1]}.`} />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+        {LANDING_FAQ.map(({ q, a }) => (
+          <details key={q} className="group min-w-0 rounded-[20px] border border-white/[0.06] bg-surface px-5 py-1 open:border-white/15">
+            <summary className="focus-ring flex min-h-touch cursor-pointer list-none items-center justify-between gap-4 rounded-lg py-3 font-display text-base font-semibold text-fg [&::-webkit-details-marker]:hidden">
+              <h3 className="min-w-0 text-base font-semibold">{q}</h3>
+              <ArrowRight aria-hidden className="size-4 shrink-0 text-brand transition-transform group-open:rotate-90" />
+            </summary>
+            <p className="pb-4 text-[15px] leading-relaxed text-muted">{a}</p>
+          </details>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 /* Contact ------------------------------------------------------------ */
 
 function ContactSection({ profile }: { profile: PublicSiteProfile | undefined }) {
@@ -288,6 +313,7 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
     <Section id="contact" labelledBy="contact-title" className="bg-ink-900/60">
       <SectionHeading id="contact-title" eyebrow="Visit us" title="Come say hello" intro="Drop in, call or message — we’ll help you choose a plan and get started." />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="flex min-w-0 flex-col gap-4">
         <Reveal className="min-w-0">
           <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6 not-italic">
             <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand text-ink"><MapPin className="size-6" /></span>
@@ -304,6 +330,25 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
             </a>
           </address>
         </Reveal>
+        <Reveal className="min-w-0" delay={80}>
+          <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6 not-italic">
+            <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand text-ink"><MapPin className="size-6" /></span>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Second branch</p>
+            <p className="font-display text-xl font-bold text-fg">{SECOND_BRANCH.name}</p>
+            <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              {[...SECOND_BRANCH.lines, `${SECOND_BRANCH.city} ${SECOND_BRANCH.postalCode}`, SECOND_BRANCH.state].map((part) => <span key={part} className="block">{part}</span>)}
+            </p>
+            <a
+              href={mapsLink([...SECOND_BRANCH.lines, SECOND_BRANCH.city, `${SECOND_BRANCH.state} ${SECOND_BRANCH.postalCode}`], SECOND_BRANCH.name)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonClass('secondary', 'mt-6 self-start')}
+            >
+              Open in Maps<span className="sr-only">: {SECOND_BRANCH.name}</span> <ArrowRight aria-hidden className="size-4" />
+            </a>
+          </address>
+        </Reveal>
+        </div>
         <ul className="grid min-w-0 grid-cols-1 gap-4">
           {tiles.map((tile, index) => (
             <li key={tile.label} className="min-w-0">
@@ -356,6 +401,10 @@ function Footer({ contact }: { contact: ReturnType<typeof contactFrom> }) {
             <span className="font-display text-base font-bold text-fg">{contact.name}</span>
           </div>
           <p className="mt-3 max-w-xs text-sm text-muted">{[contact.line1, contact.line2, contact.city].filter(Boolean).join(', ')}, {contact.state} {contact.postal}</p>
+          <p className="mt-3 max-w-xs text-sm text-muted">
+            <span className="font-semibold text-fg">{SECOND_BRANCH.name}</span>
+            <span className="block">{SECOND_BRANCH.lines.join(', ')}, {SECOND_BRANCH.city} {SECOND_BRANCH.postalCode}, {SECOND_BRANCH.state}</span>
+          </p>
         </div>
         {/* min-h-touch: footer links are stand-alone tap targets on phones (44px). */}
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -416,6 +465,7 @@ export default function Landing() {
         <PlansSection profile={data} loading={profile.isPending} />
         <AppSection />
         <DownloadsSection profile={data} />
+        <FaqSection />
         <ContactSection profile={data} />
       </main>
       <Footer contact={contact} />

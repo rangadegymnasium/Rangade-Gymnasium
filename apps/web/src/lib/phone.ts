@@ -1,4 +1,5 @@
 import type { PreferredChannel } from '@/types/domain';
+import { translate } from '@/lib/i18n/store';
 
 export interface NormalisedPhone {
   e164: string;
@@ -49,12 +50,12 @@ export function maskPhone(input: string | null | undefined): string {
 export function preferredChannelLabel(channel: PreferredChannel): string {
   switch (channel) {
     case 'whatsapp':
-      return 'WhatsApp';
+      return translate('shared.channel.whatsapp');
     case 'email':
-      return 'Email';
+      return translate('shared.channel.email');
     case 'sms':
-      return 'SMS';
+      return translate('shared.channel.sms');
     default:
-      return 'No automated messages';
+      return translate('shared.channel.none');
   }
 }

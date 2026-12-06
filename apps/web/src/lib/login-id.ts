@@ -4,6 +4,8 @@
  * (RFC 2606) that can never receive mail. The owner/admin keeps signing in with a real email.
  * Keep in sync with supabase/functions/_shared/logins.ts.
  */
+import { translate } from '@/lib/i18n/store';
+
 export const LOGIN_EMAIL_DOMAIN = 'login.rangade.invalid';
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 72;
@@ -60,9 +62,9 @@ export function normaliseFullName(value: string): string {
 /** Problem with a typed member full name, or null when it can be sent to the server. */
 export function memberNameProblem(value: string): string | null {
   const trimmed = value.trim();
-  if (!trimmed) return 'Enter your full name';
-  if (trimmed.length > NAME_MAX) return 'That name is too long';
-  return isNameIdentifier(trimmed) ? null : 'Enter your full name as registered with the gym';
+  if (!trimmed) return translate('shared.login.nameEmpty');
+  if (trimmed.length > NAME_MAX) return translate('shared.login.nameTooLong');
+  return isNameIdentifier(trimmed) ? null : translate('shared.login.nameNotRegistered');
 }
 
 /** How to show a login to people: "98765 43210" for mobile logins, the email otherwise. */
@@ -75,9 +77,9 @@ export function displayLoginId(email: string | null | undefined): string {
 
 /** Problem with a new password, or null when it is acceptable (same rule as the server). */
 export function passwordProblem(password: string): string | null {
-  if (password.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
-  if (password.length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return 'Use letters and numbers.';
+  if (password.length < PASSWORD_MIN) return translate('shared.login.passwordMin', { min: PASSWORD_MIN });
+  if (password.length > PASSWORD_MAX) return translate('shared.login.passwordMax', { max: PASSWORD_MAX });
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return translate('shared.login.passwordMix');
   return null;
 }
 

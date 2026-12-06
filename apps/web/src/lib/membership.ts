@@ -1,5 +1,6 @@
 import { addDaysToDate, addMonthsToDate, daysBetween, daysUntil, gymToday, subtractDaysFromDate } from '@/lib/dates';
 import { computeInvoiceTotals } from '@/lib/money';
+import { translate } from '@/lib/i18n/store';
 import type { MemberStatus, Membership, MembershipPlan, MembershipStatus } from '@/types/domain';
 
 export interface PlanDuration {
@@ -211,16 +212,16 @@ export function changeDatesProblem(
   newEnd: string,
   today = gymToday(),
 ): string | null {
-  if (membership.status === 'cancelled') return 'A cancelled membership cannot be changed.';
+  if (membership.status === 'cancelled') return translate('shared.membership.cancelled');
   if (membership.freeze_start || membership.freeze_end) {
-    return 'This membership has a freeze recorded, so its dates cannot be moved. Use Extend to adjust the end date instead.';
+    return translate('shared.membership.frozen');
   }
   if (newStart < subtractDaysFromDate(today, CHANGE_DATES_PAST_DAYS) || newStart > addDaysToDate(today, CHANGE_DATES_FUTURE_DAYS)) {
-    return 'The start date must be within the last 2 years or the next 12 months.';
+    return translate('shared.membership.startWindow');
   }
-  if (newEnd < newStart) return 'The end date must be on or after the start date.';
-  if (newEnd > addMonthsToDate(newStart, 60)) return 'A membership period cannot be longer than 5 years.';
-  if (newStart === membership.start_date && newEnd === membership.end_date) return 'The new dates are the same as the current ones.';
+  if (newEnd < newStart) return translate('shared.membership.endBeforeStart');
+  if (newEnd > addMonthsToDate(newStart, 60)) return translate('shared.membership.tooLong');
+  if (newStart === membership.start_date && newEnd === membership.end_date) return translate('shared.membership.unchanged');
   return null;
 }
 

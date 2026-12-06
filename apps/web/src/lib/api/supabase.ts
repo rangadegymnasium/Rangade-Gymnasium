@@ -8,6 +8,9 @@ import { createSupabaseCouponsApi } from '@/lib/api/modules/coupons';
 import { createSupabaseImportsApi } from '@/lib/api/modules/imports';
 import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
 import { createSupabasePayrollApi } from '@/lib/api/modules/payroll';
+import { createSupabaseTimetableApi } from '@/lib/api/modules/timetable';
+import { createSupabaseBodyApi } from '@/lib/api/modules/body';
+import { createSupabaseGoalsApi } from '@/lib/api/modules/goals';
 import { createSupabasePublicSiteApi } from '@/lib/api/modules/public-site';
 import { createSupabaseInvoiceShareApi, createSupabaseWhatsappApi } from '@/lib/api/modules/whatsapp';
 import type { AdjustmentFilters, AppApi, DispatchResult, PrivacyRequestFilters, SecurityEventFilters, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
@@ -243,6 +246,9 @@ export const supabaseApi: AppApi = {
       const { error } = await getClient().auth.updateUser({ password: newPassword });
       if (error) throw toAuthApiError(error);
       await getClient().auth.signOut({ scope: 'others' }).catch(() => undefined);
+    },
+    async setPreferredLanguage(language) {
+      await rpc('profile_set_language', { p_language: language });
     },
     async refreshSession() {
       const { error } = await getClient().auth.refreshSession();
@@ -550,4 +556,7 @@ export const supabaseApi: AppApi = {
   invoiceShare: createSupabaseInvoiceShareApi(rpc),
   imports: createSupabaseImportsApi(rpc),
   payroll: createSupabasePayrollApi(rpc, async () => (await bootstrapSession()).gym),
+  timetable: createSupabaseTimetableApi(rpc),
+  body: createSupabaseBodyApi(rpc),
+  goals: createSupabaseGoalsApi(rpc),
 };

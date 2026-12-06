@@ -9,16 +9,17 @@ import { daysBetween, formatDate } from '@/lib/dates';
 import { changeDatesProblem, planEndDateForStart, shiftedDueDate } from '@/lib/membership';
 import { Button, DateInput, DescriptionList, Dialog, Notice, Textarea, toast } from '@/components/ui';
 import type { Membership } from '@/types/domain';
+import { T, translate, useT } from '@/lib/i18n';
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
 const changeDatesSchema = z
   .object({
-    start_date: z.string().regex(isoDate, 'Choose the new start date'),
-    end_date: z.string().regex(isoDate, 'Choose the new end date'),
-    reason: z.string().trim().min(5, 'Enter a reason for the date change (at least 5 characters)').max(500),
+    start_date: z.string().regex(isoDate, { error: () => translate('adminFinance.changeDates.chooseStart') }),
+    end_date: z.string().regex(isoDate, { error: () => translate('adminFinance.changeDates.chooseEnd') }),
+    reason: z.string().trim().min(5, { error: () => translate('adminFinance.changeDates.reasonMin') }).max(500),
   })
-  .refine((v) => v.end_date >= v.start_date, { path: ['end_date'], message: 'End date must be on or after the start date' });
+  .refine((v) => v.end_date >= v.start_date, { path: ['end_date'], error: () => translate('adminFinance.changeDates.endAfterStart') });
 type ChangeDatesForm = z.infer<typeof changeDatesSchema>;
 
 /** Query keys whose data shows membership dates, status or reminders. */
@@ -37,6 +38,7 @@ export interface ChangeDatesDialogProps {
  * and can then be edited. Issued invoices are never edited; reminders are rescheduled by the server.
  */
 export function ChangeDatesDialog({ membership, open, onOpenChange, onDone }: ChangeDatesDialogProps) {
+  const t = useT();
   const qc = useQueryClient();
   const plans = useQuery({ queryKey: ['plans', 'catalogue', true], queryFn: () => api.plans.list(true), staleTime: 60_000, enabled: open });
   const plan = plans.data?.find((p) => p.id === membership.plan_id);
@@ -58,7 +60,7 @@ export function ChangeDatesDialog({ membership, open, onOpenChange, onDone }: Ch
       }),
     onSuccess: (updated) => {
       for (const key of AFFECTED_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
-      toast.success('Membership dates changed', { description: `${formatDate(updated.start_date)} – ${formatDate(updated.end_date)}` });
+      toast.success(translate('adminFinance.changeDates.changed'), { description: `${formatDate(updated.start_date)} – ${formatDate(updated.end_date)}` });
       onDone?.(updated);
       onOpenChange(false);
     },
@@ -91,13 +93,13 @@ export function ChangeDatesDialog({ membership, open, onOpenChange, onDone }: Ch
       open={open}
       onOpenChange={onOpenChange}
       dismissible={!save.isPending}
-      title="Change membership dates"
-      description={`${membership.member_name ? `${membership.member_name} · ` : ''}${membership.plan_name} · now ${formatDate(membership.start_date)} – ${formatDate(membership.end_date)}`}
+      title={t('adminFinance.changeDates.title')}
+      description={`${membership.member_name ? `${membership.member_name} · ` : ''}${t('adminFinance.changeDates.description', { plan: membership.plan_name, start: formatDate(membership.start_date), end: formatDate(membership.end_date) })}`}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="change-dates-form" loading={save.isPending} loadingText="Saving…" disabled={blocked || Boolean(problem)}>
-            Save dates
+          <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="change-dates-form" loading={save.isPending} loadingText={t('common.saving')} disabled={blocked || Boolean(problem)}>
+            {t('adminFinance.changeDates.save')}
           </Button>
         </>
       }
@@ -105,27 +107,29 @@ export function ChangeDatesDialog({ membership, open, onOpenChange, onDone }: Ch
       <form id="change-dates-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
         {blocked && <Notice tone="warn">{changeDatesProblem(membership, membership.start_date, membership.end_date)}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <DateInput label="Start date" required {...startField} error={errors.start_date?.message} disabled={blocked} />
+          <DateInput label={t('adminFinance.labels.startDate')} required {...startField} error={errors.start_date?.message} disabled={blocked} />
           <DateInput
-            label="End date"
+            label={t('adminFinance.labels.endDate')}
             required
             min={isoDate.test(start) ? start : undefined}
             {...register('end_date')}
             error={errors.end_date?.message}
             hint={planEnd
-              ? `Plan length${membership.extension_days > 0 ? ` + ${membership.extension_days} extension day(s)` : ''} ends ${formatDate(planEnd)}`
+              ? (membership.extension_days > 0
+                ? t('adminFinance.changeDates.planEndsExtended', { count: membership.extension_days, date: formatDate(planEnd) })
+                : t('adminFinance.changeDates.planEnds', { date: formatDate(planEnd) }))
               : undefined}
             disabled={blocked}
           />
         </div>
         {datesValid && (
-          <section aria-label="Result" aria-live="polite">
+          <section aria-label={t('adminFinance.changeDates.result')} aria-live="polite">
             <DescriptionList
               columns={2}
               items={[
-                { label: 'New period', value: <span className="font-semibold tabular">{formatDate(start)} – {formatDate(end)}</span> },
-                { label: 'Length', value: <span className="tabular">{daysBetween(start, end) + 1} days</span> },
-                { label: 'Fee due date', value: <span className="tabular">{formatDate(shiftedDueDate(membership, start, end))}</span> },
+                { label: t('adminFinance.changeDates.newPeriod'), value: <span className="font-semibold tabular">{formatDate(start)} – {formatDate(end)}</span> },
+                { label: t('adminFinance.changeDates.length'), value: <span className="tabular">{t('adminFinance.labels.days', { count: daysBetween(start, end) + 1 })}</span> },
+                { label: t('adminFinance.labels.feeDueDate'), value: <span className="tabular">{formatDate(shiftedDueDate(membership, start, end))}</span> },
               ]}
             />
           </section>
@@ -133,12 +137,12 @@ export function ChangeDatesDialog({ membership, open, onOpenChange, onDone }: Ch
         {!blocked && problem && <Notice tone="warn">{problem}</Notice>}
         {issuedInvoice && !blocked && (
           <Notice tone="info">
-            Invoice <span className="tabular">{issuedInvoice.invoice_no}</span> is not changed: an issued invoice keeps its printed dates and amounts.
+            <T k="adminFinance.changeDates.invoiceKept" values={{ invoiceNo: <span className="tabular">{issuedInvoice.invoice_no}</span> }} />
           </Notice>
         )}
-        <Textarea label="Reason" required rows={2} {...register('reason')} error={errors.reason?.message} placeholder="e.g. Start date entered wrong at registration – saved to the audit log" disabled={blocked} />
-        <p className="text-xs text-muted">Pending fee and expiry reminders are rescheduled from the new dates.</p>
-        {save.isError && <Notice tone="danger" title="Couldn’t change the dates">{userMessageForError(save.error)}</Notice>}
+        <Textarea label={t('common.reason')} required rows={2} {...register('reason')} error={errors.reason?.message} placeholder={t('adminFinance.changeDates.reasonPlaceholder')} disabled={blocked} />
+        <p className="text-xs text-muted">{t('adminFinance.changeDates.remindersRescheduled')}</p>
+        {save.isError && <Notice tone="danger" title={t('adminFinance.changeDates.failed')}>{userMessageForError(save.error)}</Notice>}
       </form>
     </Dialog>
   );

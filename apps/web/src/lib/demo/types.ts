@@ -40,6 +40,8 @@ export interface DemoProfile {
   staff_id: string | null;
   /** Overrides on top of the role defaults (e.g. a restricted admin). */
   permissions?: Partial<RolePermissions>;
+  /** App language (profiles.preferred_language); absent = never chosen. */
+  preferred_language?: 'en' | 'hi' | 'mr' | null;
 }
 
 export interface AttendanceCorrection {

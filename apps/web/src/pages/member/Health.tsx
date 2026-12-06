@@ -6,6 +6,7 @@ import { ChevronDown, FileClock, HeartPulse, Lock, ShieldCheck } from 'lucide-re
 import { api } from '@/lib/api/client';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { formatDateTime } from '@/lib/dates';
+import { T, useT } from '@/lib/i18n';
 import { displayPhone } from '@/lib/phone';
 import { healthDeclarationSchema, type HealthDeclarationFormValues } from '@/lib/validation';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
@@ -31,11 +32,11 @@ import type { HealthDeclaration } from '@/types/domain';
 import { memberKeys, usePortalSummary } from './shared';
 
 const fields = [
-  { name: 'injuries', label: 'Injuries', hint: 'Recent or recurring injuries, e.g. knee ligament, lower back.' },
-  { name: 'physical_limitations', label: 'Physical limitations', hint: 'Movements you have been told to avoid.' },
-  { name: 'allergies', label: 'Allergies', hint: 'Only if relevant to training, e.g. bee stings, latex.' },
-  { name: 'ongoing_conditions', label: 'Ongoing conditions', hint: 'e.g. asthma, diabetes, blood pressure.' },
-  { name: 'medical_clearance_note', label: 'Doctor’s clearance note', hint: 'If your doctor has given advice about exercise.' },
+  { name: 'injuries', label: 'member.health.fields.injuries', hint: 'member.health.fields.injuriesHint' },
+  { name: 'physical_limitations', label: 'member.health.fields.limitations', hint: 'member.health.fields.limitationsHint' },
+  { name: 'allergies', label: 'member.health.fields.allergies', hint: 'member.health.fields.allergiesHint' },
+  { name: 'ongoing_conditions', label: 'member.health.fields.conditions', hint: 'member.health.fields.conditionsHint' },
+  { name: 'medical_clearance_note', label: 'member.health.fields.clearance', hint: 'member.health.fields.clearanceHint' },
 ] as const;
 
 function defaults(current: HealthDeclaration | null, fallback: { name: string; phone: string }): HealthDeclarationFormValues {
@@ -53,6 +54,7 @@ function defaults(current: HealthDeclaration | null, fallback: { name: string; p
 }
 
 export default function MemberHealth() {
+  const t = useT();
   const summary = usePortalSummary();
   const memberId = summary.data?.member.id;
   const history = useQuery({
@@ -64,13 +66,13 @@ export default function MemberHealth() {
     staleTime: 0,
   });
 
-  const header = <PageHeader title="Health declaration" description="Private · only you and authorised gym staff can see this" />;
+  const header = <PageHeader title={t('member.health.title')} description={t('member.health.description')} />;
 
   if (summary.isPending || (memberId && history.isPending)) {
     return (
       <>
         {header}
-        <div role="status" aria-label="Loading declaration" className="space-y-4">
+        <div role="status" aria-label={t('member.health.loading')} className="space-y-4">
           <Skeleton className="h-40 rounded-[28px]" />
           <Skeleton className="h-96 rounded-[28px]" />
         </div>
@@ -83,9 +85,9 @@ export default function MemberHealth() {
       <>
         {header}
         {isApiError(error) && error.code === 'FORBIDDEN' ? (
-          <PermissionDenied description="Your health declaration can only be opened from your own account." />
+          <PermissionDenied description={t('member.health.forbidden')} />
         ) : (
-          <ErrorState error={error} title="We couldn’t load your declaration" onRetry={() => { void summary.refetch(); void history.refetch(); }} />
+          <ErrorState error={error} title={t('member.health.loadError')} onRetry={() => { void summary.refetch(); void history.refetch(); }} />
         )}
       </>
     );
@@ -116,17 +118,18 @@ export default function MemberHealth() {
 }
 
 function PrivacyNotice() {
+  const t = useT();
   return (
     <section aria-labelledby="health-notice" className="relative overflow-hidden rounded-[28px] border border-teal/25 bg-teal/10 p-5">
       <div className="flex items-start gap-3">
         <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-teal/20 text-info-fg"><ShieldCheck className="size-6" /></span>
         <div className="min-w-0 text-sm">
-          <h2 id="health-notice" className="font-display text-lg font-semibold">Why we ask</h2>
-          <p className="mt-1 text-muted">So trainers can keep you safe. Share only what is relevant to exercise — every field is optional.</p>
+          <h2 id="health-notice" className="font-display text-lg font-semibold">{t('member.health.whyTitle')}</h2>
+          <p className="mt-1 text-muted">{t('member.health.whyBody')}</p>
           <ul className="mt-3 space-y-1.5 text-muted">
-            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> Seen only by the owner and specifically authorised staff. Each view is logged.</li>
-            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> Never shown in messages, invoices, attendance or your home screen.</li>
-            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> You can update it any time, or ask for correction or deletion from Profile → Privacy &amp; data.</li>
+            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> {t('member.health.privacy1')}</li>
+            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> {t('member.health.privacy2')}</li>
+            <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> {t('member.health.privacy3')}</li>
           </ul>
         </div>
       </div>
@@ -135,19 +138,21 @@ function PrivacyNotice() {
 }
 
 function CurrentVersion({ declaration: d }: { declaration: HealthDeclaration }) {
+  const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-[24px] border border-white/5 bg-surface p-4">
       <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mint/20 text-positive-fg"><HeartPulse className="size-6" /></span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Current declaration · version <span className="tabular">{d.version}</span></p>
-        <p className="text-xs text-muted">Submitted <span className="tabular">{formatDateTime(d.submitted_at)}</span></p>
+        <p className="text-sm font-semibold"><T k="member.health.currentVersion" values={{ version: <span className="tabular">{d.version}</span> }} /></p>
+        <p className="text-xs text-muted"><T k="member.health.submittedOn" values={{ date: <span className="tabular">{formatDateTime(d.submitted_at)}</span> }} /></p>
       </div>
-      {d.privacy_acknowledged && <Chip tone="positive">Acknowledged</Chip>}
+      {d.privacy_acknowledged && <Chip tone="positive">{t('member.health.acknowledged')}</Chip>}
     </div>
   );
 }
 
 function DeclarationForm({ memberId, current, fallback }: { memberId: string; current: HealthDeclaration | null; fallback: { name: string; phone: string } }) {
+  const t = useT();
   const qc = useQueryClient();
   const once = useSingleFlight();
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useForm<HealthDeclarationFormValues>({
@@ -174,7 +179,7 @@ function DeclarationForm({ memberId, current, fallback }: { memberId: string; cu
       }),
     meta: { silentError: true },
     onSuccess: (saved) => {
-      toast.success(`Declaration saved as version ${saved.version}`, { description: 'Your previous version is kept in the history.' });
+      toast.success(t('member.health.savedAs', { version: saved.version }), { description: t('member.health.savedHint') });
       void qc.invalidateQueries({ queryKey: memberKeys.health(memberId) });
     },
   });
@@ -182,33 +187,33 @@ function DeclarationForm({ memberId, current, fallback }: { memberId: string; cu
   return (
     <section aria-labelledby="declare-heading">
       <SectionHeader
-        title={<span id="declare-heading">{current ? 'Update your declaration' : 'Your declaration'}</span>}
-        description={current ? 'Saving creates a new version. Earlier versions stay in your history.' : 'Leave anything blank that doesn’t apply.'}
+        title={<span id="declare-heading">{current ? t('member.health.updateTitle') : t('member.health.yourTitle')}</span>}
+        description={current ? t('member.health.updateHint') : t('member.health.yourHint')}
       />
       <Card className="rounded-[28px] border-white/5">
         <form noValidate onSubmit={handleSubmit((v) => once(() => submit.mutateAsync(v)))} className="space-y-5">
-          <Fieldset legend="Health and safety" description="All optional.">
+          <Fieldset legend={t('member.health.safetyLegend')} description={t('member.health.allOptional')}>
             {fields.map((f) => (
-              <Textarea key={f.name} label={f.label} optional rows={2} hint={f.hint} {...register(f.name)} error={errors[f.name]?.message} />
+              <Textarea key={f.name} label={t(f.label)} optional rows={2} hint={t(f.hint)} {...register(f.name)} error={errors[f.name]?.message} />
             ))}
           </Fieldset>
-          <Fieldset legend="Emergency contact" description="Who we should call if you need help at the gym.">
+          <Fieldset legend={t('member.health.emergency')} description={t('member.health.emergencyHint')}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="Name" required autoComplete="off" {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
-              <Input label="Mobile" required type="tel" inputMode="tel" autoComplete="off" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
+              <Input label={t('member.health.name')} required autoComplete="off" {...register('emergency_contact_name')} error={errors.emergency_contact_name?.message} />
+              <Input label={t('member.health.mobile')} required type="tel" inputMode="tel" autoComplete="off" {...register('emergency_contact_phone')} error={errors.emergency_contact_phone?.message} />
             </div>
           </Fieldset>
           <div className="rounded-2xl bg-surface-sunken px-4 py-1">
             <Checkbox
-              label="I confirm this information is accurate and I agree to the gym using it for my safety as described above."
+              label={t('member.health.confirm')}
               required
               {...register('privacy_acknowledged')}
               error={errors.privacy_acknowledged?.message}
             />
           </div>
-          {submit.isError && <Notice tone="danger" title="Not saved">{userMessageForError(submit.error)} Nothing was recorded — please try again.</Notice>}
-          <Button type="submit" size="lg" fullWidth loading={submit.isPending} loadingText="Saving…" disabled={Boolean(current) && !isDirty}>
-            {current ? 'Save new version' : 'Submit declaration'}
+          {submit.isError && <Notice tone="danger" title={t('member.health.notSaved')}>{t('member.support.nothingRecorded', { error: userMessageForError(submit.error) })}</Notice>}
+          <Button type="submit" size="lg" fullWidth loading={submit.isPending} loadingText={t('common.saving')} disabled={Boolean(current) && !isDirty}>
+            {current ? t('member.health.saveNew') : t('member.health.submit')}
           </Button>
         </form>
       </Card>
@@ -217,12 +222,13 @@ function DeclarationForm({ memberId, current, fallback }: { memberId: string; cu
 }
 
 function VersionHistory({ versions }: { versions: HealthDeclaration[] }) {
+  const t = useT();
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <section aria-labelledby="history-heading">
-      <SectionHeader title={<span id="history-heading">Version history</span>} />
+      <SectionHeader title={<span id="history-heading">{t('member.health.history')}</span>} />
       {versions.length === 0 ? (
-        <EmptyState compact icon={<FileClock />} title="No declarations yet" description="Each time you submit, a dated version is kept here." className="rounded-[28px] border border-dashed border-line" />
+        <EmptyState compact icon={<FileClock />} title={t('member.health.noHistory')} description={t('member.health.noHistoryHint')} className="rounded-[28px] border border-dashed border-line" />
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-[28px] border border-white/5 bg-surface">
           {versions.map((v) => {
@@ -238,8 +244,8 @@ function VersionHistory({ versions }: { versions: HealthDeclaration[] }) {
                 >
                   <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-raised font-display text-sm font-bold tabular">v{v.version}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-semibold">Version {v.version}{v.is_current && <span className="ml-2 align-middle"><Chip tone="positive">Current</Chip></span>}</span>
-                    <span className="block text-xs text-muted tabular">{formatDateTime(v.submitted_at)} · notice {v.acknowledgement_version}</span>
+                    <span className="block text-[15px] font-semibold">{t('member.health.version', { version: v.version })}{v.is_current && <span className="ml-2 align-middle"><Chip tone="positive">{t('member.health.current')}</Chip></span>}</span>
+                    <span className="block text-xs text-muted tabular">{formatDateTime(v.submitted_at)} · {t('member.health.notice', { version: v.acknowledgement_version })}</span>
                   </span>
                   <ChevronDown aria-hidden className={cn('size-4 shrink-0 text-subtle transition-transform', expanded && 'rotate-180')} />
                 </button>
@@ -247,15 +253,15 @@ function VersionHistory({ versions }: { versions: HealthDeclaration[] }) {
                   <dl id={`hv-${v.id}`} className="grid gap-2 px-4 pb-4 text-sm">
                     {fields.map((f) => (
                       <div key={f.name} className="rounded-xl bg-surface-sunken px-3 py-2">
-                        <dt className="text-xs text-muted">{f.label}</dt>
-                        <dd className="whitespace-pre-wrap">{v[f.name] || <span className="text-subtle">Not provided</span>}</dd>
+                        <dt className="text-xs text-muted">{t(f.label)}</dt>
+                        <dd className="whitespace-pre-wrap">{v[f.name] || <span className="text-subtle">{t('member.health.notProvided')}</span>}</dd>
                       </div>
                     ))}
                     <div className="rounded-xl bg-surface-sunken px-3 py-2">
-                      <dt className="text-xs text-muted">Emergency contact</dt>
+                      <dt className="text-xs text-muted">{t('member.health.emergency')}</dt>
                       <dd>{v.emergency_contact_name} · <span className="tabular">{displayPhone(v.emergency_contact_phone)}</span></dd>
                     </div>
-                    <p className="text-xs text-muted">{v.privacy_acknowledged ? 'Privacy notice acknowledged.' : 'Privacy notice not acknowledged.'}</p>
+                    <p className="text-xs text-muted">{v.privacy_acknowledged ? t('member.health.noticeAck') : t('member.health.noticeNotAck')}</p>
                   </dl>
                 )}
               </li>

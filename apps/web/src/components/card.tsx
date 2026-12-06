@@ -2,6 +2,7 @@ import type React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from 'lucide-react';
 import { cn } from './cn';
+import { useT } from '@/lib/i18n';
 
 type DivProps = React.HTMLAttributes<HTMLDivElement>;
 
@@ -71,7 +72,8 @@ export interface MetricCardProps {
   size?: 'md' | 'lg';
 }
 
-export function MetricCard({ label, value, unit, hint, icon, tone = 'default', trend, to, linkLabel = 'View', loading, className, size = 'md' }: MetricCardProps) {
+export function MetricCard({ label, value, unit, hint, icon, tone = 'default', trend, to, linkLabel, loading, className, size = 'md' }: MetricCardProps) {
+  const t = useT();
   const trendGood = trend ? (trend.direction === 'flat' ? null : (trend.direction === 'up') === (trend.upIsGood ?? true)) : null;
   const TrendIcon = trend?.direction === 'up' ? ArrowUpRight : trend?.direction === 'down' ? ArrowDownRight : Minus;
   const body = (
@@ -101,7 +103,7 @@ export function MetricCard({ label, value, unit, hint, icon, tone = 'default', t
       )}
       {to && (
         <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-info-fg">
-          {linkLabel} <ArrowRight aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          {linkLabel ?? t('common.view')} <ArrowRight aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
         </div>
       )}
     </>
@@ -163,7 +165,8 @@ export interface SectionHeaderProps {
   as?: 'h2' | 'h3';
 }
 
-export function SectionHeader({ title, description, action, to, toLabel = 'See all', className, as: As = 'h2' }: SectionHeaderProps) {
+export function SectionHeader({ title, description, action, to, toLabel, className, as: As = 'h2' }: SectionHeaderProps) {
+  const t = useT();
   return (
     <div className={cn('mb-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-1', className)}>
       <div className="min-w-0 flex-1">
@@ -173,7 +176,7 @@ export function SectionHeader({ title, description, action, to, toLabel = 'See a
       {action}
       {!action && to && (
         <Link to={to} className="focus-ring inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-info-fg hover:underline lg:min-h-0">
-          {toLabel} <ArrowRight aria-hidden className="size-4" />
+          {toLabel ?? t('common.seeAll')} <ArrowRight aria-hidden className="size-4" />
         </Link>
       )}
     </div>

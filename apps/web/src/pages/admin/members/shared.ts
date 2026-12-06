@@ -1,4 +1,5 @@
 import type { MemberStatus, PaymentMode, PrivacyRequestType } from '@/types/domain';
+import type { TKey } from '@/lib/i18n';
 
 /** Triggers a browser download for a Blob (PDF/CSV). Object URL is revoked after the click. */
 export function downloadBlob(blob: Blob, filename: string) {
@@ -57,6 +58,31 @@ export const PAYMENT_MODE_OPTIONS: Array<{ value: PaymentMode; label: string }> 
   { value: 'other', label: 'Other' },
 ];
 
+/** Message keys for the option lists above (labels there stay English for screens not yet translated). */
+export const MEMBER_STATUS_KEY = {
+  enquiry: 'status.enquiry',
+  active: 'status.active',
+  expiring_soon: 'status.expiring_soon',
+  expired: 'status.expired',
+  on_hold: 'status.on_hold',
+  cancelled: 'status.cancelled',
+} as const satisfies Record<MemberStatus, TKey>;
+
+export const MEMBERSHIP_STATE_KEY = {
+  active: 'adminMembers.memberStatus.membershipActive',
+  expiring: 'adminMembers.memberStatus.membershipExpiring',
+  expired: 'adminMembers.memberStatus.membershipExpired',
+  none: 'adminMembers.memberStatus.noMembership',
+} as const satisfies Record<(typeof MEMBERSHIP_STATE_OPTIONS)[number]['value'], TKey>;
+
+export const PAYMENT_MODE_KEY = {
+  cash: 'adminMembers.paymentMode.cash',
+  upi: 'adminMembers.paymentMode.upi',
+  card: 'adminMembers.paymentMode.card',
+  bank_transfer: 'adminMembers.paymentMode.bank_transfer',
+  other: 'adminMembers.paymentMode.otherMode',
+} as const satisfies Record<PaymentMode, TKey>;
+
 export function paymentModeLabel(mode: PaymentMode | string): string {
   return PAYMENT_MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;
 }
@@ -76,6 +102,15 @@ export const PRIVACY_TYPE_LABEL: Record<PrivacyRequestType, string> = {
   grievance: 'Grievance',
   other: 'Other',
 };
+
+export const PRIVACY_TYPE_KEY = {
+  access: 'adminMembers.privacyType.access',
+  correction: 'adminMembers.privacyType.correction',
+  deletion: 'adminMembers.privacyType.deletion',
+  consent_withdrawal: 'adminMembers.privacyType.consent_withdrawal',
+  grievance: 'adminMembers.privacyType.grievance',
+  other: 'adminMembers.privacyType.otherRequest',
+} as const satisfies Record<PrivacyRequestType, TKey>;
 
 /** Reason stored with an owner-review flag when staff do not type one (no health details in it). */
 export const DEFAULT_HEALTH_FLAG_REASON = 'Flagged at registration for owner review before training starts';

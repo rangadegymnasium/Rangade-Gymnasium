@@ -4,6 +4,7 @@ import { AlertTriangle, X } from 'lucide-react';
 import { cn } from './cn';
 import { Button, IconButton } from './button';
 import { Textarea } from './form';
+import { useT } from '@/lib/i18n';
 
 export interface DialogProps {
   open: boolean;
@@ -35,6 +36,7 @@ const footerClass =
  */
 export function Dialog({ open, onOpenChange, title, description, children, footer, size = 'md', dismissible = true, className }: DialogProps) {
   const theme = useThemeClass(className);
+  const t = useT();
   const returnFocus = useReturnFocus();
   const keyboard = useKeyboardInset(open);
   return (
@@ -62,12 +64,12 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               {description ? (
                 <DialogPrimitive.Description className="mt-1 text-sm text-muted">{description}</DialogPrimitive.Description>
               ) : (
-                <DialogPrimitive.Description className="sr-only">{typeof title === 'string' ? title : 'Dialog'}</DialogPrimitive.Description>
+                <DialogPrimitive.Description className="sr-only">{typeof title === 'string' ? title : t('common.dialog')}</DialogPrimitive.Description>
               )}
             </div>
             {dismissible && (
               <DialogPrimitive.Close asChild>
-                <IconButton label="Close" icon={<X aria-hidden className="size-5" />} className="-mr-2 -mt-2" />
+                <IconButton label={t('common.close')} icon={<X aria-hidden className="size-5" />} className="-mr-2 -mt-2" />
               </DialogPrimitive.Close>
             )}
           </div>
@@ -87,6 +89,7 @@ export interface SheetProps extends Omit<DialogProps, 'size'> {
 /** Side/bottom sheet (Radix dialog). */
 export function Sheet({ open, onOpenChange, title, description, children, footer, side = 'right', dismissible = true, className }: SheetProps) {
   const theme = useThemeClass(className);
+  const t = useT();
   const sideClass = {
     bottom: 'inset-x-0 bottom-[var(--kb-inset,0px)] max-h-[calc(92dvh-var(--kb-inset,0px))] rounded-t-3xl animate-slide-up',
     right: 'inset-y-0 right-0 w-full max-w-md animate-slide-in-right pt-safe pr-safe',
@@ -134,12 +137,12 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
               {description ? (
                 <DialogPrimitive.Description className="mt-1 text-sm text-muted">{description}</DialogPrimitive.Description>
               ) : (
-                <DialogPrimitive.Description className="sr-only">{typeof title === 'string' ? title : 'Panel'}</DialogPrimitive.Description>
+                <DialogPrimitive.Description className="sr-only">{typeof title === 'string' ? title : t('common.panel')}</DialogPrimitive.Description>
               )}
             </div>
             {dismissible && (
               <DialogPrimitive.Close asChild>
-                <IconButton label="Close" icon={<X aria-hidden className="size-5" />} className="-mr-2" />
+                <IconButton label={t('common.close')} icon={<X aria-hidden className="size-5" />} className="-mr-2" />
               </DialogPrimitive.Close>
             )}
           </div>
@@ -184,17 +187,18 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   destructive = false,
   requireReason,
-  reasonLabel = 'Reason',
-  reasonPlaceholder = 'Explain why — this is saved to the audit log',
+  reasonLabel,
+  reasonPlaceholder,
   minReasonLength = 5,
   onConfirm,
   children,
   loading: externalLoading,
 }: ConfirmDialogProps) {
+  const t = useT();
   const needsReason = requireReason ?? destructive;
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
@@ -238,10 +242,10 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={loading}>
-            {cancelLabel}
+            {cancelLabel ?? t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} variant={destructive ? 'danger' : 'primary'} loading={loading} disabled={touched && reasonInvalid}>
-            {confirmLabel}
+            {confirmLabel ?? t('common.confirm')}
           </Button>
         </>
       }
@@ -250,15 +254,15 @@ export function ConfirmDialog({
         {children}
         {needsReason && (
           <Textarea
-            label={reasonLabel}
+            label={reasonLabel ?? t('common.reason')}
             required
             autoFocus
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             onBlur={() => setTouched(true)}
-            placeholder={reasonPlaceholder}
+            placeholder={reasonPlaceholder ?? t('common.reasonPlaceholder')}
             maxLength={500}
-            error={touched && reasonInvalid ? `Enter a reason (at least ${minReasonLength} characters).` : undefined}
+            error={touched && reasonInvalid ? t('common.reasonTooShort', { min: minReasonLength }) : undefined}
           />
         )}
       </form>

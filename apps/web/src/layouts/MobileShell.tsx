@@ -7,10 +7,14 @@ import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Avatar, Button, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
 import { displayLoginId } from '@/lib/login-id';
+import { hasKey, translateIn, useLanguage, useT, type TKey } from '@/lib/i18n';
 
 export interface MobileTab {
   to: string;
+  /** English label; shown when there is no labelKey. */
   label: string;
+  /** Translated label (lib/i18n), e.g. 'shell.member.tabs.home'. */
+  labelKey?: TKey;
   icon: LucideIcon;
   end?: boolean;
 }
@@ -18,6 +22,7 @@ export interface MobileTab {
 export interface AccountLink {
   to: string;
   label: string;
+  labelKey?: TKey;
   icon: LucideIcon;
 }
 
@@ -68,7 +73,12 @@ export function useWebKeyboardClass() {
  */
 export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, notificationsBadge, accountLinks, topSlot }: MobileShellProps) {
   useDocumentTheme('dark');
+  const t = useT();
+  const language = useLanguage();
   const { user, gymName, signOut } = useAuth();
+  const labelOf = (item: { label: string; labelKey?: TKey }) => (item.labelKey ? translateIn(language, item.labelKey) : item.label);
+  const roleKey = `shell.roles.${user?.role ?? ''}`;
+  const role = hasKey(roleKey) ? translateIn(language, roleKey) : roleLabel;
   const navigate = useNavigate();
   const [accountOpen, setAccountOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -88,7 +98,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
   return (
     <div className="theme-dark flex min-h-dvh flex-col bg-canvas text-fg">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand focus:px-4 focus:py-2 focus:text-ink">
-        Skip to content
+        {t('shell.skipToContent')}
       </a>
       <header className="sticky top-[var(--demo-banner-h,0px)] z-30 bg-canvas/90 pt-safe backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] short:h-12 md:max-w-3xl lg:max-w-5xl">
@@ -97,12 +107,12 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
             <BrandLogo eager className="size-9" />
             <span className="leading-tight">
               <span className="block font-display text-[15px] font-bold">Rangade</span>
-              <span className="block text-[11px] text-muted">{roleLabel}<span className="sr-only"> home, {gymName}</span></span>
+              <span className="block text-[11px] text-muted">{role}<span className="sr-only"> {t('shell.homeOf', { gym: gymName })}</span></span>
             </span>
           </Link>
           <div className="flex items-center gap-1">
             {notificationsPath && (
-              <IconButton label={notificationsBadge ? `Notifications, ${notificationsBadge} unread` : 'Notifications'} badge={notificationsBadge || undefined} icon={<Bell aria-hidden className="size-5" />} onClick={() => navigate(notificationsPath)} className="bg-surface text-fg" />
+              <IconButton label={notificationsBadge ? t('shell.notificationsUnread', { count: notificationsBadge }) : t('shell.notifications')} badge={notificationsBadge || undefined} icon={<Bell aria-hidden className="size-5" />} onClick={() => navigate(notificationsPath)} className="bg-surface text-fg" />
             )}
             <button
               type="button"
@@ -111,7 +121,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
               className="focus-ring flex size-11 items-center justify-center rounded-full"
             >
               <Avatar name={user?.display_name} size="sm" />
-              <span className="sr-only">Account menu</span>
+              <span className="sr-only">{t('shell.accountMenu')}</span>
             </button>
           </div>
         </div>
@@ -130,7 +140,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
       </main>
 
       <nav
-        aria-label="Primary"
+        aria-label={t('shell.primaryNav')}
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] max-[359px]:pl-[max(0.5rem,env(safe-area-inset-left))] max-[359px]:pr-[max(0.5rem,env(safe-area-inset-right))] short:pb-[max(0.375rem,env(safe-area-inset-bottom))] [.keyboard-open_&]:hidden [.web-keyboard-open_&]:hidden"
       >
         <ul className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-full border border-white/5 bg-[#2A2E31]/95 p-1.5 shadow-dock backdrop-blur-md max-[359px]:gap-0.5 max-[359px]:p-1 short:max-w-xl short:p-1">
@@ -148,20 +158,20 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
                 }
               >
                 <tab.icon aria-hidden className="size-5" strokeWidth={2.2} />
-                <span className="max-w-full truncate leading-none">{tab.label}</span>
+                <span className="max-w-full truncate leading-none">{labelOf(tab)}</span>
               </NavLink>
             </li>
           ))}
         </ul>
       </nav>
 
-      <Sheet open={accountOpen} onOpenChange={setAccountOpen} side="bottom" title="Account">
+      <Sheet open={accountOpen} onOpenChange={setAccountOpen} side="bottom" title={t('shell.account')}>
         <div className="flex items-center gap-3 pb-4">
           <Avatar name={user?.display_name} size="lg" />
           <div className="min-w-0">
             <p className="truncate font-display text-lg font-semibold">{user?.display_name}</p>
             <p className="truncate text-sm text-muted">{displayLoginId(user?.email)}</p>
-            <p className="text-xs capitalize text-muted">{roleLabel} · {gymName}</p>
+            <p className="text-xs capitalize text-muted">{role} · {gymName}</p>
           </div>
         </div>
         <ul className="-mx-5 divide-y divide-line border-y border-line">
@@ -173,14 +183,14 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
                 className="focus-ring flex min-h-14 items-center gap-3 px-5 text-[15px] font-medium hover:bg-surface-raised"
               >
                 <link.icon aria-hidden className="size-5 text-muted" />
-                <span className="flex-1">{link.label}</span>
+                <span className="flex-1">{labelOf(link)}</span>
                 <ChevronRight aria-hidden className="size-4 text-subtle" />
               </Link>
             </li>
           ))}
         </ul>
         <Button variant="secondary" fullWidth className="mb-2 mt-5" onClick={handleSignOut} loading={signingOut} leftIcon={<LogOut aria-hidden className="size-4" />}>
-          Sign out
+          {t('shell.signOut')}
         </Button>
       </Sheet>
     </div>

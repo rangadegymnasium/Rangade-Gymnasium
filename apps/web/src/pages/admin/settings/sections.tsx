@@ -9,11 +9,15 @@ import { api } from '@/lib/api/client';
 import type { GymUpdateInput } from '@/lib/api/types';
 import { userMessageForError } from '@/lib/api/errors';
 import { financialYearFor, gymToday } from '@/lib/dates';
-import { ADMIN_PERMISSIONS, MEMBER_PERMISSIONS, STAFF_PERMISSIONS, ROLE_LABEL } from '@/lib/permissions';
+import { getLanguage, translate, translateIn, useT, type TKey } from '@/lib/i18n';
+import { ADMIN_PERMISSIONS, MEMBER_PERMISSIONS, STAFF_PERMISSIONS } from '@/lib/permissions';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { Button, Card, Checkbox, Chip, DateInput, Fieldset, Input, LoadingState, Notice, QueryState, Select, Switch, Textarea, toast } from '@/components/ui';
 import type { AttendanceSettings, Gym, PaymentMode, RolePermissions } from '@/types/domain';
-import { ALL_PAYMENT_MODES, GSTIN_RE, gymQueryKey, gymUpdateInput, readSettings } from './gym-settings';
+import { ALL_PAYMENT_MODES, GSTIN_RE, gymQueryKey, gymUpdateInput, paymentModeLabel, readSettings } from './gym-settings';
+
+const msg = (key: TKey) => ({ error: () => translateIn(getLanguage(), key) });
+const atMostDays = (count: number) => ({ error: () => translate('adminComms.shared.atMostDays', { count }) });
 
 /* Shared ------------------------------------------------------------- */
 
@@ -25,7 +29,7 @@ function useSaveGym(what: string) {
     onSuccess: (gym) => {
       qc.setQueryData(gymQueryKey, gym);
       void qc.invalidateQueries({ queryKey: gymQueryKey });
-      toast.success(`${what} saved`, { description: 'The change has been recorded in the audit log.' });
+      toast.success(translate('adminComms.settings.savedToast', { what }), { description: translate('adminComms.shared.auditRecorded') });
     },
   });
 }
@@ -50,13 +54,14 @@ function SectionCard({ title, description, children }: { title: string; descript
 
 function SaveBar({ pending, dirty, error, onReset }: { pending: boolean; dirty: boolean; error: unknown; onReset: () => void }) {
   const online = useOnlineStatus();
+  const t = useT();
   return (
     <div className="mt-4 space-y-3">
       {error ? <Notice tone="danger">{userMessageForError(error)}</Notice> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" loading={pending} loadingText="Saving…" disabled={!online || !dirty}>Save changes</Button>
-        {dirty && <Button type="button" variant="ghost" onClick={onReset} disabled={pending}>Discard changes</Button>}
-        {!online && <span className="text-xs text-muted">You’re offline — nothing will be saved.</span>}
+        <Button type="submit" loading={pending} loadingText={t('common.saving')} disabled={!online || !dirty}>{t('adminComms.shared.saveChanges')}</Button>
+        {dirty && <Button type="button" variant="ghost" onClick={onReset} disabled={pending}>{t('adminComms.shared.discardChanges')}</Button>}
+        {!online && <span className="text-xs text-muted">{t('adminComms.shared.offlineNothingSaved')}</span>}
       </div>
     </div>
   );
@@ -67,58 +72,59 @@ const phoneRe = /^(\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}$/;
 /* Gym profile ------------------------------------------------------- */
 
 const profileSchema = z.object({
-  legal_name: z.string().trim().min(2, 'Enter the legal name').max(120),
-  display_name: z.string().trim().min(2, 'Enter the display name').max(80),
-  address_line1: z.string().trim().min(3, 'Enter the address').max(160),
+  legal_name: z.string().trim().min(2, msg('adminComms.profile.legalName')).max(120),
+  display_name: z.string().trim().min(2, msg('adminComms.profile.displayName')).max(80),
+  address_line1: z.string().trim().min(3, msg('adminComms.profile.address')).max(160),
   address_line2: z.string().trim().max(160),
-  city: z.string().trim().min(2, 'Enter the city').max(60),
-  state: z.string().trim().min(2, 'Enter the state').max(60),
-  postal_code: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit PIN code'),
-  phone: z.string().trim().regex(phoneRe, 'Enter a valid Indian mobile number'),
-  email: z.string().trim().email('Enter a valid email address'),
-  support_phone: z.string().trim().refine((v) => v === '' || phoneRe.test(v), 'Enter a valid Indian mobile number'),
-  support_email: z.string().trim().refine((v) => v === '' || z.string().email().safeParse(v).success, 'Enter a valid email address'),
+  city: z.string().trim().min(2, msg('adminComms.profile.city')).max(60),
+  state: z.string().trim().min(2, msg('adminComms.profile.state')).max(60),
+  postal_code: z.string().trim().regex(/^\d{6}$/, msg('adminComms.profile.pin')),
+  phone: z.string().trim().regex(phoneRe, msg('adminComms.profile.phone')),
+  email: z.string().trim().email(msg('adminComms.profile.email')),
+  support_phone: z.string().trim().refine((v) => v === '' || phoneRe.test(v), msg('adminComms.profile.phone')),
+  support_email: z.string().trim().refine((v) => v === '' || z.string().email().safeParse(v).success, msg('adminComms.profile.email')),
 });
 type ProfileValues = z.infer<typeof profileSchema>;
 
 export function GymProfileSection({ gym }: { gym: Gym }) {
   const s = readSettings(gym);
-  const save = useSaveGym('Gym profile');
+  const t = useT();
+  const save = useSaveGym(t('adminComms.profile.saved'));
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useGymForm(profileSchema, gym, (g) => ({
     legal_name: g.legal_name, display_name: g.display_name, address_line1: g.address_line1, address_line2: g.address_line2 ?? '',
     city: g.city, state: g.state, postal_code: g.postal_code, phone: g.phone, email: g.email,
     support_phone: readSettings(g).support_phone ?? '', support_email: readSettings(g).support_email ?? '',
   }));
   return (
-    <SectionCard title="Gym profile" description="Shown on invoices, receipts and messages.">
+    <SectionCard title={t('adminComms.profile.title')} description={t('adminComms.profile.description')}>
       <form noValidate onSubmit={handleSubmit((v: ProfileValues) => save.mutate(gymUpdateInput(gym, {
         legal_name: v.legal_name, display_name: v.display_name, address_line1: v.address_line1, address_line2: v.address_line2 || undefined,
         city: v.city, state: v.state, postal_code: v.postal_code, phone: v.phone, email: v.email,
       }, { support_phone: v.support_phone, support_email: v.support_email })))}>
         <div className="mb-4 flex items-center gap-4">
           <div className="flex size-16 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-sunken">
-            {gym.logo_url ? <img src={gym.logo_url} alt={`${gym.display_name} logo`} className="size-full object-contain" /> : <ImageOff aria-hidden className="size-6 text-muted" />}
+            {gym.logo_url ? <img src={gym.logo_url} alt={t('adminComms.profile.logoAlt', { name: gym.display_name })} className="size-full object-contain" /> : <ImageOff aria-hidden className="size-6 text-muted" />}
           </div>
           <div className="text-sm">
-            <p className="font-medium text-fg">Logo</p>
-            <p className="text-muted">{gym.logo_url ? 'Used on invoices and receipts.' : 'No logo uploaded.'} Logo upload will be available once private file storage is connected.</p>
+            <p className="font-medium text-fg">{t('adminComms.profile.logo')}</p>
+            <p className="text-muted">{gym.logo_url ? t('adminComms.profile.logoUsed') : t('adminComms.profile.noLogo')} {t('adminComms.profile.logoLater')}</p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Legal name" required hint="As registered; printed on invoices" {...register('legal_name')} error={errors.legal_name?.message} />
-          <Input label="Display name" required {...register('display_name')} error={errors.display_name?.message} />
-          <Input label="Address line 1" required {...register('address_line1')} error={errors.address_line1?.message} />
-          <Input label="Address line 2" optional {...register('address_line2')} error={errors.address_line2?.message} />
-          <Input label="City" required {...register('city')} error={errors.city?.message} />
-          <Input label="State" required {...register('state')} error={errors.state?.message} />
-          <Input label="PIN code" required inputMode="numeric" {...register('postal_code')} error={errors.postal_code?.message} />
-          <Input label="Phone" required type="tel" inputMode="tel" {...register('phone')} error={errors.phone?.message} />
-          <Input label="Email" required type="email" {...register('email')} error={errors.email?.message} />
+          <Input label={t('adminComms.profile.legalNameLabel')} required hint={t('adminComms.profile.legalNameHint')} {...register('legal_name')} error={errors.legal_name?.message} />
+          <Input label={t('adminComms.profile.displayNameLabel')} required {...register('display_name')} error={errors.display_name?.message} />
+          <Input label={t('adminComms.profile.address1')} required {...register('address_line1')} error={errors.address_line1?.message} />
+          <Input label={t('adminComms.profile.address2')} optional {...register('address_line2')} error={errors.address_line2?.message} />
+          <Input label={t('adminComms.profile.cityLabel')} required {...register('city')} error={errors.city?.message} />
+          <Input label={t('adminComms.profile.stateLabel')} required {...register('state')} error={errors.state?.message} />
+          <Input label={t('adminComms.profile.pinLabel')} required inputMode="numeric" {...register('postal_code')} error={errors.postal_code?.message} />
+          <Input label={t('adminComms.profile.phoneLabel')} required type="tel" inputMode="tel" {...register('phone')} error={errors.phone?.message} />
+          <Input label={t('adminComms.profile.emailLabel')} required type="email" {...register('email')} error={errors.email?.message} />
           <div className="hidden sm:block" />
-          <Input label="Support phone for members" optional type="tel" hint="Used in reminder messages" {...register('support_phone')} error={errors.support_phone?.message} />
-          <Input label="Support email for members" optional type="email" {...register('support_email')} error={errors.support_email?.message} />
+          <Input label={t('adminComms.profile.supportPhone')} optional type="tel" hint={t('adminComms.profile.supportPhoneHint')} {...register('support_phone')} error={errors.support_phone?.message} />
+          <Input label={t('adminComms.profile.supportEmail')} optional type="email" {...register('support_email')} error={errors.support_email?.message} />
         </div>
-        <p className="mt-3 text-xs text-muted">Country {gym.country} · Currency {gym.currency} · Time zone {gym.timezone}{s.member_id_prefix ? ` · Member ID prefix ${s.member_id_prefix}` : ''}</p>
+        <p className="mt-3 text-xs text-muted">{t('adminComms.profile.facts', { country: gym.country, currency: gym.currency, tz: gym.timezone })}{s.member_id_prefix ? ` · ${t('adminComms.profile.memberPrefix', { prefix: s.member_id_prefix })}` : ''}</p>
         <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
       </form>
     </SectionCard>
@@ -129,29 +135,30 @@ export function GymProfileSection({ gym }: { gym: Gym }) {
 
 const invoiceSchema = z
   .object({
-    invoice_prefix: z.string().trim().regex(/^[A-Za-z0-9-]{1,10}$/, 'Use 1–10 letters, numbers or hyphens'),
+    invoice_prefix: z.string().trim().regex(/^[A-Za-z0-9-]{1,10}$/, msg('adminComms.invoice.prefixFormat')),
     invoice_document_type: z.enum(['receipt', 'tax_invoice']),
-    invoice_due_days: z.number({ message: 'Enter a number' }).int().min(0, 'Cannot be negative').max(60, 'At most 60 days'),
+    invoice_due_days: z.number(msg('adminComms.shared.enterNumber')).int().min(0, msg('adminComms.invoice.negative')).max(60, atMostDays(60)),
     gst_enabled: z.boolean(),
     gst_ca_confirmed: z.boolean(),
     gstin: z.string().trim(),
-    gst_rate_percent: z.number({ message: 'Enter the rate' }).min(0).max(50, 'At most 50%'),
-    payment_modes: z.array(z.enum(['cash', 'upi', 'card', 'bank_transfer', 'other'])).min(1, 'Keep at least one payment mode'),
+    gst_rate_percent: z.number(msg('adminComms.invoice.enterRate')).min(0).max(50, msg('adminComms.invoice.rateMax')),
+    payment_modes: z.array(z.enum(['cash', 'upi', 'card', 'bank_transfer', 'other'])).min(1, msg('adminComms.invoice.keepMode')),
   })
   .superRefine((v, ctx) => {
     if (v.gst_enabled) {
-      if (!v.gst_ca_confirmed) ctx.addIssue({ code: 'custom', path: ['gst_ca_confirmed'], message: 'Confirm that your CA has approved GST registration and rate' });
-      if (!GSTIN_RE.test(v.gstin.toUpperCase())) ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'Enter the 15-character GSTIN from your registration certificate' });
-      if (!(v.gst_rate_percent > 0)) ctx.addIssue({ code: 'custom', path: ['gst_rate_percent'], message: 'Enter the GST rate confirmed by your CA' });
+      if (!v.gst_ca_confirmed) ctx.addIssue({ code: 'custom', path: ['gst_ca_confirmed'], message: translate('adminComms.invoice.caConfirm') });
+      if (!GSTIN_RE.test(v.gstin.toUpperCase())) ctx.addIssue({ code: 'custom', path: ['gstin'], message: translate('adminComms.invoice.gstin') });
+      if (!(v.gst_rate_percent > 0)) ctx.addIssue({ code: 'custom', path: ['gst_rate_percent'], message: translate('adminComms.invoice.gstRate') });
     }
     if (v.invoice_document_type === 'tax_invoice' && !v.gst_enabled) {
-      ctx.addIssue({ code: 'custom', path: ['invoice_document_type'], message: 'A tax invoice needs GST to be enabled and confirmed first' });
+      ctx.addIssue({ code: 'custom', path: ['invoice_document_type'], message: translate('adminComms.invoice.taxNeedsGst') });
     }
   });
 type InvoiceValues = z.infer<typeof invoiceSchema>;
 
 export function InvoiceSection({ gym }: { gym: Gym }) {
-  const save = useSaveGym('Invoice settings');
+  const t = useT();
+  const save = useSaveGym(t('adminComms.invoice.saved'));
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useGymForm(invoiceSchema, gym, (g) => {
     const s = readSettings(g);
     return {
@@ -162,7 +169,7 @@ export function InvoiceSection({ gym }: { gym: Gym }) {
       gst_ca_confirmed: Boolean(s.gst_ca_confirmed) && g.gst_enabled,
       gstin: g.gstin ?? '',
       gst_rate_percent: g.gst_rate_bps / 100,
-      payment_modes: s.payment_modes?.length ? s.payment_modes : ALL_PAYMENT_MODES.map((m) => m.value),
+      payment_modes: s.payment_modes?.length ? s.payment_modes : [...ALL_PAYMENT_MODES],
     };
   });
   const gstEnabled = watch('gst_enabled');
@@ -176,7 +183,7 @@ export function InvoiceSection({ gym }: { gym: Gym }) {
   }
 
   return (
-    <SectionCard title="Invoices, GST and payment modes" description="Invoice numbers are sequential per financial year (April–March) and are never reused.">
+    <SectionCard title={t('adminComms.invoice.title')} description={t('adminComms.invoice.description')}>
       <form noValidate onSubmit={handleSubmit((v: InvoiceValues) => save.mutate(gymUpdateInput(gym, {
         invoice_prefix: v.invoice_prefix.toUpperCase(),
         gst_enabled: v.gst_enabled,
@@ -190,34 +197,34 @@ export function InvoiceSection({ gym }: { gym: Gym }) {
         financial_year_start_month: 4,
       })))}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Invoice number prefix" required hint={`Next numbers look like ${(prefix || 'RG').toUpperCase()}/${fy}/0001`} {...register('invoice_prefix')} error={errors.invoice_prefix?.message} />
-          <Input label="Financial year" value={`April–March (current: ${fy})`} readOnly disabled hint="Fixed to the Indian financial year" />
-          <Select label="Document issued for payments" required {...register('invoice_document_type')} error={errors.invoice_document_type?.message}
-            options={[{ value: 'receipt', label: 'Receipt / bill of supply (no GST)' }, { value: 'tax_invoice', label: 'GST tax invoice' }]} />
-          <Input label="Payment due within (days of invoice)" type="number" required {...register('invoice_due_days', { valueAsNumber: true })} error={errors.invoice_due_days?.message} />
+          <Input label={t('adminComms.invoice.prefix')} required hint={t('adminComms.invoice.prefixHint', { example: `${(prefix || 'RG').toUpperCase()}/${fy}/0001` })} {...register('invoice_prefix')} error={errors.invoice_prefix?.message} />
+          <Input label={t('adminComms.invoice.fy')} value={t('adminComms.invoice.fyValue', { fy })} readOnly disabled hint={t('adminComms.invoice.fyHint')} />
+          <Select label={t('adminComms.invoice.docType')} required {...register('invoice_document_type')} error={errors.invoice_document_type?.message}
+            options={[{ value: 'receipt', label: t('adminComms.invoice.receipt') }, { value: 'tax_invoice', label: t('adminComms.invoice.taxInvoice') }]} />
+          <Input label={t('adminComms.invoice.dueDays')} type="number" required {...register('invoice_due_days', { valueAsNumber: true })} error={errors.invoice_due_days?.message} />
         </div>
 
-        <Fieldset legend="GST" description="Off by default. Turn on only after your CA confirms GST registration, rate and invoice obligations." className="mt-6">
-          <Switch label="Charge GST on invoices" description="Changes how new invoices are calculated. Existing invoices are not changed." {...register('gst_enabled', {
+        <Fieldset legend={t('adminComms.invoice.gst')} description={t('adminComms.invoice.gstIntro')} className="mt-6">
+          <Switch label={t('adminComms.invoice.chargeGst')} description={t('adminComms.invoice.chargeGstHint')} {...register('gst_enabled', {
             onChange: (e: React.ChangeEvent<HTMLInputElement>) => { if (!e.target.checked) setValue('gst_ca_confirmed', false); },
           })} />
           {gstEnabled ? (
             <div className="mt-3 space-y-4 rounded-2xl border border-line p-4">
-              <Checkbox required label="My CA has confirmed the GST registration, rate and invoice format" description="This app does not provide tax advice. Do not enter a GSTIN that has not been issued to this gym." {...register('gst_ca_confirmed')} error={errors.gst_ca_confirmed?.message} />
+              <Checkbox required label={t('adminComms.invoice.caCheck')} description={t('adminComms.invoice.caCheckHint')} {...register('gst_ca_confirmed')} error={errors.gst_ca_confirmed?.message} />
               <div className="grid gap-4 sm:grid-cols-2">
-                <Input label="GSTIN" required autoComplete="off" spellCheck={false} className="uppercase" hint="15 characters, from the GST registration certificate" {...register('gstin')} error={errors.gstin?.message} />
-                <Input label="GST rate (%)" required type="number" step="0.01" inputMode="decimal" {...register('gst_rate_percent', { valueAsNumber: true })} error={errors.gst_rate_percent?.message} />
+                <Input label={t('adminComms.invoice.gstinLabel')} required autoComplete="off" spellCheck={false} className="uppercase" hint={t('adminComms.invoice.gstinHint')} {...register('gstin')} error={errors.gstin?.message} />
+                <Input label={t('adminComms.invoice.rateLabel')} required type="number" step="0.01" inputMode="decimal" {...register('gst_rate_percent', { valueAsNumber: true })} error={errors.gst_rate_percent?.message} />
               </div>
             </div>
           ) : (
-            <p className="mt-2 text-sm text-muted">GST is off. Invoices show no GSTIN and no tax amount.</p>
+            <p className="mt-2 text-sm text-muted">{t('adminComms.invoice.gstOff')}</p>
           )}
         </Fieldset>
 
-        <Fieldset legend="Payment modes accepted" description="Only these appear when recording a payment." className="mt-6">
+        <Fieldset legend={t('adminComms.invoice.modes')} description={t('adminComms.invoice.modesHint')} className="mt-6">
           <div className="grid gap-1 sm:grid-cols-3">
             {ALL_PAYMENT_MODES.map((m) => (
-              <Checkbox key={m.value} label={m.label} checked={modes.includes(m.value)} onChange={(e) => toggleMode(m.value, e.target.checked)} />
+              <Checkbox key={m} label={paymentModeLabel(m)} checked={modes.includes(m)} onChange={(e) => toggleMode(m, e.target.checked)} />
             ))}
           </div>
           {errors.payment_modes?.message && <p role="alert" className="mt-1 text-sm text-danger-fg">{errors.payment_modes.message}</p>}
@@ -231,24 +238,24 @@ export function InvoiceSection({ gym }: { gym: Gym }) {
 /* Attendance policy -------------------------------------------------- */
 
 const timeRe = /^\d{2}:\d{2}$/;
-const optionalTime = z.string().refine((v) => v === '' || timeRe.test(v), 'Choose a time');
+const optionalTime = z.string().refine((v) => v === '' || timeRe.test(v), msg('adminComms.shared.chooseTime'));
 const attendanceSchema = z
   .object({
-    shift_start: z.string().regex(timeRe, 'Choose a time'),
-    late_after: z.string().regex(timeRe, 'Choose a time'),
-    half_day_hours: z.number({ message: 'Enter hours' }).min(1, 'At least 1 hour').max(12, 'At most 12 hours'),
+    shift_start: z.string().regex(timeRe, msg('adminComms.shared.chooseTime')),
+    late_after: z.string().regex(timeRe, msg('adminComms.shared.chooseTime')),
+    half_day_hours: z.number(msg('adminComms.attendance.enterHours')).min(1, msg('adminComms.attendance.minHours')).max(12, msg('adminComms.attendance.maxHours')),
     weekly_off_day: z.number().int().min(-1).max(6),
     split_shifts_enabled: z.boolean(),
     second_shift_start: optionalTime,
     second_shift_late_after: optionalTime,
   })
-  .refine((v) => v.late_after >= v.shift_start, { message: 'Late mark must be at or after shift start', path: ['late_after'] })
-  .refine((v) => !v.split_shifts_enabled || v.second_shift_start !== '', { message: 'Choose when the second shift starts', path: ['second_shift_start'] })
-  .refine((v) => !v.split_shifts_enabled || !v.second_shift_start || v.second_shift_start > v.late_after, { message: 'Second shift must start after the first shift’s late mark', path: ['second_shift_start'] })
-  .refine((v) => !v.split_shifts_enabled || !v.second_shift_late_after || v.second_shift_late_after >= v.second_shift_start, { message: 'Late mark must be at or after the second shift start', path: ['second_shift_late_after'] });
+  .refine((v) => v.late_after >= v.shift_start, { ...msg('adminComms.attendance.lateAfterStart'), path: ['late_after'] })
+  .refine((v) => !v.split_shifts_enabled || v.second_shift_start !== '', { ...msg('adminComms.attendance.secondStart'), path: ['second_shift_start'] })
+  .refine((v) => !v.split_shifts_enabled || !v.second_shift_start || v.second_shift_start > v.late_after, { ...msg('adminComms.attendance.secondAfterFirst'), path: ['second_shift_start'] })
+  .refine((v) => !v.split_shifts_enabled || !v.second_shift_late_after || v.second_shift_late_after >= v.second_shift_start, { ...msg('adminComms.attendance.secondLate'), path: ['second_shift_late_after'] });
 type AttendanceValues = z.infer<typeof attendanceSchema>;
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 export const attendanceSettingsKey = ['attendance', 'settings'] as const;
 
 function toAttendanceValues(st: AttendanceSettings): AttendanceValues {
@@ -270,9 +277,10 @@ function toAttendanceValues(st: AttendanceSettings): AttendanceValues {
 export function AttendanceSection() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: attendanceSettingsKey, queryFn: () => api.attendance.settings() });
+  const t = useT();
   return (
-    <SectionCard title="Staff attendance policy" description="Used to mark Late and Half day automatically. Corrections always need a reason and keep the original entry.">
-      <QueryState query={settings} loading={<LoadingState variant="detail" label="Loading attendance policy" />}>
+    <SectionCard title={t('adminComms.attendance.title')} description={t('adminComms.attendance.description')}>
+      <QueryState query={settings} loading={<LoadingState variant="detail" label={t('adminComms.attendance.loading')} />}>
         {(st) => <AttendanceForm settings={st} onSaved={(next) => {
           qc.setQueryData(attendanceSettingsKey, next);
           for (const key of ['attendance', 'gym', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
@@ -288,6 +296,7 @@ function AttendanceForm({ settings, onSaved }: { settings: AttendanceSettings; o
     defaultValues: toAttendanceValues(settings),
   });
   useEffect(() => { reset(toAttendanceValues(settings)); }, [settings, reset]);
+  const t = useT();
   const split = watch('split_shifts_enabled');
   const save = useMutation({
     mutationFn: (v: AttendanceValues) => api.attendance.saveSettings({
@@ -298,25 +307,25 @@ function AttendanceForm({ settings, onSaved }: { settings: AttendanceSettings; o
     meta: { silentError: true },
     onSuccess: (next) => {
       onSaved(next);
-      toast.success('Attendance policy saved', { description: 'The change has been recorded in the audit log.' });
+      toast.success(t('adminComms.attendance.saved'), { description: t('adminComms.shared.auditRecorded') });
     },
   });
   return (
     <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <DateInput type="time" label="Shift starts (IST)" required {...register('shift_start')} error={errors.shift_start?.message} />
-        <DateInput type="time" label="Mark late after (IST)" required {...register('late_after')} error={errors.late_after?.message} />
-        <Input label="Half day if fewer than (hours)" type="number" step="0.5" required {...register('half_day_hours', { valueAsNumber: true })} error={errors.half_day_hours?.message} />
-        <Select label="Weekly off" required {...register('weekly_off_day', { valueAsNumber: true })} error={errors.weekly_off_day?.message}
-          options={[{ value: '-1', label: 'No fixed weekly off' }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))]} />
+        <DateInput type="time" label={t('adminComms.attendance.shiftStart')} required {...register('shift_start')} error={errors.shift_start?.message} />
+        <DateInput type="time" label={t('adminComms.attendance.lateAfter')} required {...register('late_after')} error={errors.late_after?.message} />
+        <Input label={t('adminComms.attendance.halfDay')} type="number" step="0.5" required {...register('half_day_hours', { valueAsNumber: true })} error={errors.half_day_hours?.message} />
+        <Select label={t('adminComms.attendance.weeklyOff')} required {...register('weekly_off_day', { valueAsNumber: true })} error={errors.weekly_off_day?.message}
+          options={[{ value: '-1', label: t('adminComms.attendance.noWeeklyOff') }, ...WEEKDAYS.map((d, i) => ({ value: String(i), label: t(`adminComms.attendance.weekdays.${d}`) }))]} />
       </div>
       <div className="mt-4">
-        <Switch label="Allow split shifts" description="Lets staff check in twice a day (for example morning and evening batches)." {...register('split_shifts_enabled')} />
+        <Switch label={t('adminComms.attendance.split')} description={t('adminComms.attendance.splitHint')} {...register('split_shifts_enabled')} />
       </div>
       {split && (
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <DateInput type="time" label="Second shift starts (IST)" required {...register('second_shift_start')} error={errors.second_shift_start?.message} />
-          <DateInput type="time" label="Second shift late after (IST)" optional {...register('second_shift_late_after')} error={errors.second_shift_late_after?.message} />
+          <DateInput type="time" label={t('adminComms.attendance.secondShiftStart')} required {...register('second_shift_start')} error={errors.second_shift_start?.message} />
+          <DateInput type="time" label={t('adminComms.attendance.secondShiftLate')} optional {...register('second_shift_late_after')} error={errors.second_shift_late_after?.message} />
         </div>
       )}
       <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
@@ -327,14 +336,15 @@ function AttendanceForm({ settings, onSaved }: { settings: AttendanceSettings; o
 /* Reminders, membership and session --------------------------------- */
 
 const operationsSchema = z.object({
-  reminder_send_time: z.string().regex(timeRe, 'Choose a time'),
-  expiring_soon_days: z.number({ message: 'Enter days' }).int().min(1, 'At least 1 day').max(60, 'At most 60 days'),
-  inactivity_timeout_minutes: z.number({ message: 'Enter minutes' }).int().min(5, 'At least 5 minutes').max(60, 'At most 60 minutes'),
+  reminder_send_time: z.string().regex(timeRe, msg('adminComms.shared.chooseTime')),
+  expiring_soon_days: z.number(msg('adminComms.shared.enterDays')).int().min(1, msg('adminComms.shared.atLeastDay')).max(60, atMostDays(60)),
+  inactivity_timeout_minutes: z.number(msg('adminComms.operations.enterMinutes')).int().min(5, msg('adminComms.operations.minMinutes')).max(60, msg('adminComms.operations.maxMinutes')),
 });
 type OperationsValues = z.infer<typeof operationsSchema>;
 
 export function OperationsSection({ gym }: { gym: Gym }) {
-  const save = useSaveGym('Reminder and session settings');
+  const t = useT();
+  const save = useSaveGym(t('adminComms.operations.saved'));
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useGymForm(operationsSchema, gym, (g) => {
     const s = readSettings(g);
     return {
@@ -344,15 +354,15 @@ export function OperationsSection({ gym }: { gym: Gym }) {
     };
   });
   return (
-    <SectionCard title="Reminders and sessions" description="Detailed reminder timings and templates are in the Reminder centre.">
+    <SectionCard title={t('adminComms.operations.title')} description={t('adminComms.operations.description')}>
       <form noValidate onSubmit={handleSubmit((v: OperationsValues) => save.mutate(gymUpdateInput(gym, {}, {
         ...v,
         reminder_policy: { ...(readSettings(gym).reminder_policy ?? { overdue_repeat_days: 3, overdue_max_reminders: 3, overdue_stop: 'paid_or_max', max_delivery_attempts: 3 }), reminder_send_time: v.reminder_send_time },
       })))}>
         <div className="grid gap-4 sm:grid-cols-3">
-          <DateInput type="time" label="Daily reminder send time (IST)" required {...register('reminder_send_time')} error={errors.reminder_send_time?.message} />
-          <Input label="“Expiring soon” window (days)" type="number" required {...register('expiring_soon_days', { valueAsNumber: true })} error={errors.expiring_soon_days?.message} />
-          <Input label="Admin auto sign-out after (minutes)" type="number" required hint="Inactive admin sessions are signed out" {...register('inactivity_timeout_minutes', { valueAsNumber: true })} error={errors.inactivity_timeout_minutes?.message} />
+          <DateInput type="time" label={t('adminComms.operations.sendTime')} required {...register('reminder_send_time')} error={errors.reminder_send_time?.message} />
+          <Input label={t('adminComms.operations.expiringSoon')} type="number" required {...register('expiring_soon_days', { valueAsNumber: true })} error={errors.expiring_soon_days?.message} />
+          <Input label={t('adminComms.operations.autoSignOut')} type="number" required hint={t('adminComms.operations.autoSignOutHint')} {...register('inactivity_timeout_minutes', { valueAsNumber: true })} error={errors.inactivity_timeout_minutes?.message} />
         </div>
         <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
       </form>
@@ -363,15 +373,16 @@ export function OperationsSection({ gym }: { gym: Gym }) {
 /* Privacy ------------------------------------------------------------ */
 
 const privacySchema = z.object({
-  privacy_notice_text: z.string().trim().min(50, 'The notice should explain what is collected, why, who it is shared with and how to contact you').max(5000),
-  privacy_notice_version: z.string().trim().regex(/^[0-9A-Za-z.-]{1,20}$/, 'Use a short version like 1.0 or 2026-12'),
+  privacy_notice_text: z.string().trim().min(50, msg('adminComms.privacy.noticeShort')).max(5000),
+  privacy_notice_version: z.string().trim().regex(/^[0-9A-Za-z.-]{1,20}$/, msg('adminComms.privacy.versionFormat')),
   retention_notes: z.string().trim().max(2000),
   health_access_note: z.string().trim().max(500),
 });
 type PrivacyValues = z.infer<typeof privacySchema>;
 
 export function PrivacySection({ gym }: { gym: Gym }) {
-  const save = useSaveGym('Privacy settings');
+  const t = useT();
+  const save = useSaveGym(t('adminComms.privacy.saved'));
   const current = readSettings(gym);
   const { register, handleSubmit, reset, watch, setError, formState: { errors, isDirty } } = useGymForm(privacySchema, gym, (g) => {
     const s = readSettings(g);
@@ -387,24 +398,24 @@ export function PrivacySection({ gym }: { gym: Gym }) {
 
   function submit(v: PrivacyValues) {
     if (textChanged && current.privacy_notice_text && v.privacy_notice_version === current.privacy_notice_version) {
-      setError('privacy_notice_version', { message: 'You changed the notice text — give it a new version so consents can be traced to the wording shown' });
+      setError('privacy_notice_version', { message: t('adminComms.privacy.newVersion') });
       return;
     }
     save.mutate(gymUpdateInput(gym, {}, v));
   }
 
   return (
-    <SectionCard title="Privacy notice and retention" description="Shown at registration. Members’ acknowledgements are stored with the notice version they saw.">
+    <SectionCard title={t('adminComms.privacy.title')} description={t('adminComms.privacy.description')}>
       <form noValidate onSubmit={handleSubmit(submit)}>
         <div className="grid gap-4">
-          <Textarea label="Privacy notice" required rows={8} hint="Plain language: data collected, purposes, service providers (messaging, email, hosting), privacy contact and retention approach." {...register('privacy_notice_text')} error={errors.privacy_notice_text?.message} />
+          <Textarea label={t('adminComms.privacy.notice')} required rows={8} hint={t('adminComms.privacy.noticeHint')} {...register('privacy_notice_text')} error={errors.privacy_notice_text?.message} />
           <div className="grid gap-4 sm:grid-cols-3">
-            <Input label="Notice version" required {...register('privacy_notice_version')} error={errors.privacy_notice_version?.message} hint={textChanged ? 'Text changed — update the version' : undefined} />
+            <Input label={t('adminComms.privacy.version')} required {...register('privacy_notice_version')} error={errors.privacy_notice_version?.message} hint={textChanged ? t('adminComms.privacy.versionHint') : undefined} />
           </div>
-          <Textarea label="Retention notes" optional rows={4} hint="How long member, payment and health records are kept, as advised by your CA / legal adviser." {...register('retention_notes')} error={errors.retention_notes?.message} />
-          <Textarea label="Health information access note" optional rows={2} hint="Shown to staff on restricted health screens." {...register('health_access_note')} error={errors.health_access_note?.message} />
+          <Textarea label={t('adminComms.privacy.retention')} optional rows={4} hint={t('adminComms.privacy.retentionHint')} {...register('retention_notes')} error={errors.retention_notes?.message} />
+          <Textarea label={t('adminComms.privacy.healthNote')} optional rows={2} hint={t('adminComms.privacy.healthNoteHint')} {...register('health_access_note')} error={errors.health_access_note?.message} />
         </div>
-        <Notice tone="info" className="mt-4">This is not legal advice. Review the notice against the Digital Personal Data Protection Act, 2023 and Rules with your adviser before launch.</Notice>
+        <Notice tone="info" className="mt-4">{t('adminComms.privacy.legal')}</Notice>
         <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
       </form>
     </SectionCard>
@@ -413,44 +424,46 @@ export function PrivacySection({ gym }: { gym: Gym }) {
 
 /* Roles, backups ----------------------------------------------------- */
 
-const PERMISSION_LABELS: Array<{ key: keyof RolePermissions; label: string }> = [
-  { key: 'health_access', label: 'View health declarations' },
-  { key: 'export_reports', label: 'Export reports' },
-  { key: 'manage_payments', label: 'Record payments' },
-  { key: 'reverse_payments', label: 'Reverse payments / cancel invoices' },
-  { key: 'manage_staff', label: 'Manage staff' },
-  { key: 'manage_settings', label: 'Change settings' },
-  { key: 'manage_roles', label: 'Manage roles' },
-  { key: 'manage_coupons', label: 'Manage discount coupons' },
-  { key: 'send_whatsapp', label: 'Send WhatsApp messages from the gym’s number' },
-  { key: 'import_data', label: 'Import existing data (CSV / manual entry)' },
-  { key: 'verify_upi_payments', label: 'Verify UPI payments (administrators only; checked against the gym’s UPI account)' },
-];
+const PERMISSION_KEYS = [
+  'health_access',
+  'export_reports',
+  'manage_payments',
+  'reverse_payments',
+  'manage_staff',
+  'manage_settings',
+  'manage_roles',
+  'manage_coupons',
+  'send_whatsapp',
+  'import_data',
+  'verify_upi_payments',
+] as const satisfies ReadonlyArray<keyof RolePermissions>;
 
-const ROLES: Array<{ role: 'admin' | 'staff' | 'member'; perms: RolePermissions; summary: string }> = [
-  { role: 'admin', perms: ADMIN_PERMISSIONS, summary: 'Full access, including finance, health (restricted) and settings.' },
-  { role: 'staff', perms: STAFF_PERMISSIONS, summary: 'Register and look up members, own attendance, follow-up tasks. No finance or health by default.' },
-  { role: 'member', perms: MEMBER_PERMISSIONS, summary: 'Own membership, payments, invoices, profile and health declaration only.' },
+const ROLES: Array<{ role: 'admin' | 'staff' | 'member'; perms: RolePermissions }> = [
+  { role: 'admin', perms: ADMIN_PERMISSIONS },
+  { role: 'staff', perms: STAFF_PERMISSIONS },
+  { role: 'member', perms: MEMBER_PERMISSIONS },
 ];
 
 export function RolesSection() {
+  const t = useT();
+  const roleLabel = (role: 'admin' | 'staff' | 'member') => t(`adminComms.roles.names.${role}`);
   return (
-    <SectionCard title="Roles and permissions" description="Permissions are enforced on the server for every request, not only in the app.">
+    <SectionCard title={t('adminComms.roles.title')} description={t('adminComms.roles.description')}>
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full text-left text-sm">
-          <caption className="sr-only">Default permissions by role</caption>
+          <caption className="sr-only">{t('adminComms.roles.caption')}</caption>
           <thead className="bg-surface-sunken text-xs text-muted">
-            <tr><th scope="col" className="p-3">Permission</th>{ROLES.map((r) => <th key={r.role} scope="col" className="p-3 text-center">{ROLE_LABEL[r.role]}</th>)}</tr>
+            <tr><th scope="col" className="p-3">{t('adminComms.roles.permission')}</th>{ROLES.map((r) => <th key={r.role} scope="col" className="p-3 text-center">{roleLabel(r.role)}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {PERMISSION_LABELS.map((p) => (
-              <tr key={p.key}>
-                <th scope="row" className="p-3 font-medium text-fg">{p.label}</th>
+            {PERMISSION_KEYS.map((key) => (
+              <tr key={key}>
+                <th scope="row" className="p-3 font-medium text-fg">{t(`adminComms.roles.perms.${key}`)}</th>
                 {ROLES.map((r) => (
                   <td key={r.role} className="p-3 text-center">
-                    {r.perms[p.key]
-                      ? <span className="inline-flex items-center gap-1 text-positive-fg"><CheckCircle2 aria-hidden className="size-4" /><span className="sr-only">Allowed</span></span>
-                      : <span className="inline-flex items-center gap-1 text-subtle"><Minus aria-hidden className="size-4" /><span className="sr-only">Not allowed</span></span>}
+                    {r.perms[key]
+                      ? <span className="inline-flex items-center gap-1 text-positive-fg"><CheckCircle2 aria-hidden className="size-4" /><span className="sr-only">{t('adminComms.roles.allowed')}</span></span>
+                      : <span className="inline-flex items-center gap-1 text-subtle"><Minus aria-hidden className="size-4" /><span className="sr-only">{t('adminComms.roles.notAllowed')}</span></span>}
                   </td>
                 ))}
               </tr>
@@ -459,26 +472,27 @@ export function RolesSection() {
         </table>
       </div>
       <ul className="mt-3 space-y-1 text-sm text-muted">
-        {ROLES.map((r) => <li key={r.role}><span className="font-medium text-fg">{ROLE_LABEL[r.role]}:</span> {r.summary}</li>)}
+        {ROLES.map((r) => <li key={r.role}><span className="font-medium text-fg">{roleLabel(r.role)}:</span> {t(`adminComms.roles.summaries.${r.role}`)}</li>)}
       </ul>
-      <p className="mt-3 text-xs text-muted">These are the default role permissions. Any change to a person’s role or permissions is recorded in the audit log.</p>
+      <p className="mt-3 text-xs text-muted">{t('adminComms.roles.footer')}</p>
     </SectionCard>
   );
 }
 
 export function BackupSection() {
+  const t = useT();
   return (
-    <SectionCard title="Backups and data safety">
+    <SectionCard title={t('adminComms.backup.title')}>
       <div className="flex items-start gap-3 text-sm">
         <DatabaseBackup aria-hidden className="mt-0.5 size-5 shrink-0 text-muted" />
         <div className="space-y-2 text-muted">
-          <p>Your data is stored in a managed Postgres database with automatic daily backups by the hosting provider. Backup status and restore points are viewed in the hosting dashboard by your developer; they are not shown in the app.</p>
+          <p>{t('adminComms.backup.body')}</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Invoices and member photos are kept in private storage and opened through short-lived links.</li>
-            <li>Ask your developer to test a restore at least once before launch and after major changes.</li>
-            <li>Downloaded report files are outside these backups — store them securely.</li>
+            <li>{t('adminComms.backup.private')}</li>
+            <li>{t('adminComms.backup.test')}</li>
+            <li>{t('adminComms.backup.downloads')}</li>
           </ul>
-          <div className="flex flex-wrap gap-2 pt-1"><Chip tone="info"><Building2 aria-hidden className="size-3" />Managed hosting</Chip><Chip>Status: see hosting dashboard</Chip></div>
+          <div className="flex flex-wrap gap-2 pt-1"><Chip tone="info"><Building2 aria-hidden className="size-3" />{t('adminComms.backup.managed')}</Chip><Chip>{t('adminComms.backup.status')}</Chip></div>
         </div>
       </div>
     </SectionCard>

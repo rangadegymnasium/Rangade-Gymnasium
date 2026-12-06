@@ -9,6 +9,7 @@ import { CalendarClock, Mail, MessageCircle, Phone, RefreshCcw } from 'lucide-re
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
+import { T, translate, useT } from '@/lib/i18n';
 import { displayPhone, whatsappRecipient } from '@/lib/phone';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { Button, Card, Input, Notice, PageHeader, RadioGroup, SectionHeader, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
@@ -18,17 +19,18 @@ import { memberKeys, useGymContact, useMemberRequests, usePortalSummary } from '
 const schema = z
   .object({
     kind: z.enum(['renewal', 'support']),
-    subject: z.string().trim().max(120, 'Keep the subject under 120 characters'),
-    message: z.string().trim().max(1000, 'Keep it under 1000 characters'),
+    subject: z.string().trim().max(120, { error: () => translate('member.support.subjectTooLong') }),
+    message: z.string().trim().max(1000, { error: () => translate('member.requests.messageTooLong') }),
   })
   .superRefine((v, ctx) => {
-    if (v.kind === 'support' && v.subject.length < 3) ctx.addIssue({ code: 'custom', path: ['subject'], message: 'Add a short subject' });
-    if (v.kind === 'support' && v.message.length < 10) ctx.addIssue({ code: 'custom', path: ['message'], message: 'Tell us a little more (at least 10 characters)' });
-    if (v.kind === 'renewal' && v.message.length < 3) ctx.addIssue({ code: 'custom', path: ['message'], message: 'Tell us which plan you are interested in' });
+    if (v.kind === 'support' && v.subject.length < 3) ctx.addIssue({ code: 'custom', path: ['subject'], message: translate('member.support.subjectRequired') });
+    if (v.kind === 'support' && v.message.length < 10) ctx.addIssue({ code: 'custom', path: ['message'], message: translate('member.support.messageTooShort') });
+    if (v.kind === 'renewal' && v.message.length < 3) ctx.addIssue({ code: 'custom', path: ['message'], message: translate('member.requests.messageTooShort') });
   });
 type Values = z.infer<typeof schema>;
 
 export default function MemberSupport() {
+  const t = useT();
   const [params] = useSearchParams();
   const qc = useQueryClient();
   const once = useSingleFlight();
@@ -51,7 +53,7 @@ export default function MemberSupport() {
     mutationFn: (v: Values) => (v.kind === 'renewal' ? api.memberPortal.requestRenewal(v.message.trim()) : api.memberPortal.supportRequest(v.subject.trim(), v.message.trim())),
     meta: { silentError: true },
     onSuccess: (_task, v) => {
-      toast.success(v.kind === 'renewal' ? 'Renewal request sent' : 'Message sent', { description: 'The gym team will get back to you soon.' });
+      toast.success(v.kind === 'renewal' ? t('member.requests.renewalSent') : t('member.support.messageSent'), { description: t('member.support.sentHint') });
       reset({ kind: v.kind, subject: '', message: '' });
       void qc.invalidateQueries({ queryKey: memberKeys.requests });
       void qc.invalidateQueries({ queryKey: memberKeys.notifications });
@@ -65,7 +67,7 @@ export default function MemberSupport() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Renewal & support" description="Ask the gym for a renewal or help with anything" />
+      <PageHeader title={t('member.support.title')} description={t('member.support.description')} />
 
       {/* lg+: request form on the left; plan, contact options and request status on the right. */}
       <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
@@ -78,7 +80,7 @@ export default function MemberSupport() {
           <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand/15 text-brand"><CalendarClock className="size-6" /></span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-display text-lg font-semibold">{m.plan_name}</p>
-            <p className="text-sm text-muted">{(m.days_remaining ?? 0) < 0 ? 'Ended' : 'Ends'} <span className="tabular text-fg">{formatDate(m.end_date)}</span></p>
+            <p className="text-sm text-muted"><T k={(m.days_remaining ?? 0) < 0 ? 'member.support.endedOn' : 'member.membership.endsOn'} values={{ date: <span className="tabular text-fg">{formatDate(m.end_date)}</span> }} /></p>
           </div>
           <StatusChip status={m.effective_status} kind="membership" />
         </div>
@@ -86,14 +88,14 @@ export default function MemberSupport() {
 
       {/* Contact options */}
       <section aria-labelledby="contact-gym">
-        <SectionHeader title={<span id="contact-gym">Contact the gym</span>} />
+        <SectionHeader title={<span id="contact-gym">{t('member.membership.contactGym')}</span>} />
         {gym.isPending ? (
           <Skeleton className="h-20 rounded-[24px]" />
         ) : (
           <div className="grid grid-cols-3 gap-3">
-            <ContactTile href={phone ? `tel:${phone}` : undefined} icon={<Phone />} label="Call" detail={phone ? displayPhone(phone) : 'Not listed'} />
-            <ContactTile href={wa ? `https://wa.me/${wa}` : undefined} icon={<MessageCircle />} label="WhatsApp" detail={wa ? 'Chat' : 'Not listed'} external />
-            <ContactTile href={email ? `mailto:${email}` : undefined} icon={<Mail />} label="Email" detail={email ?? 'Not listed'} />
+            <ContactTile href={phone ? `tel:${phone}` : undefined} icon={<Phone />} label={t('member.support.call')} detail={phone ? displayPhone(phone) : t('member.support.notListed')} />
+            <ContactTile href={wa ? `https://wa.me/${wa}` : undefined} icon={<MessageCircle />} label="WhatsApp" detail={wa ? t('member.support.chat') : t('member.support.notListed')} external />
+            <ContactTile href={email ? `mailto:${email}` : undefined} icon={<Mail />} label={t('member.shared.channel.email')} detail={email ?? t('member.support.notListed')} />
           </div>
         )}
       </section>
@@ -101,45 +103,45 @@ export default function MemberSupport() {
       </div>
       {/* Request form */}
       <section aria-labelledby="send-request" className="min-w-0 lg:order-1 lg:row-span-2">
-        <SectionHeader title={<span id="send-request">Send a request</span>} description="This creates a follow-up for the gym team. Payments are made at the gym." />
+        <SectionHeader title={<span id="send-request">{t('member.support.sendRequest')}</span>} description={t('member.support.sendRequestHint')} />
         <Card className="rounded-[28px] border-white/5">
           <form noValidate onSubmit={handleSubmit((v) => once(() => send.mutateAsync(v)))} className="space-y-4">
             <RadioGroup
               name="request-kind"
-              label="What do you need?"
+              label={t('member.support.whatNeed')}
               required
               value={kind}
               onChange={(v) => setValue('kind', v as Values['kind'], { shouldValidate: false })}
               options={[
-                { value: 'renewal', label: 'Renew my membership', description: 'We’ll confirm the plan and fee with you.' },
-                { value: 'support', label: 'Something else', description: 'Questions about fees, timings or your account.' },
+                { value: 'renewal', label: t('member.support.kindRenewal'), description: t('member.support.kindRenewalHint') },
+                { value: 'support', label: t('member.support.kindOther'), description: t('member.support.kindOtherHint') },
               ]}
             />
             {kind === 'renewal' && openRenewal && (
-              <Notice tone="info" icon={<RefreshCcw />} title="You already have a renewal request open">
-                Sent on <span className="tabular">{formatDate(openRenewal.created_at)}</span>. You can still add another note if something has changed.
+              <Notice tone="info" icon={<RefreshCcw />} title={t('member.support.openRenewal')}>
+                <T k="member.support.openRenewalBody" values={{ date: <span className="tabular">{formatDate(openRenewal.created_at)}</span> }} />
               </Notice>
             )}
-            {kind === 'support' && <Input label="Subject" required {...register('subject')} error={errors.subject?.message} />}
+            {kind === 'support' && <Input label={t('member.support.subject')} required {...register('subject')} error={errors.subject?.message} />}
             <Textarea
-              label={kind === 'renewal' ? 'Message to the gym' : 'How can we help?'}
+              label={kind === 'renewal' ? t('member.requests.messageLabel') : t('member.support.howHelp')}
               required
               rows={4}
-              placeholder={kind === 'renewal' ? 'e.g. I’d like to renew the quarterly plan from next month.' : 'Describe your question.'}
-              hint="Please don’t include health details here."
+              placeholder={kind === 'renewal' ? t('member.requests.messagePlaceholder') : t('member.support.describe')}
+              hint={t('member.support.noHealth')}
               {...register('message')}
               error={errors.message?.message}
             />
-            {send.isError && <Notice tone="danger" title="Not sent">{userMessageForError(send.error)} Nothing was recorded — please try again.</Notice>}
-            <Button type="submit" size="lg" fullWidth loading={send.isPending} loadingText="Sending…">
-              {kind === 'renewal' ? 'Send renewal request' : 'Send message'}
+            {send.isError && <Notice tone="danger" title={t('member.support.notSent')}>{t('member.support.nothingRecorded', { error: userMessageForError(send.error) })}</Notice>}
+            <Button type="submit" size="lg" fullWidth loading={send.isPending} loadingText={t('member.requests.sending')}>
+              {kind === 'renewal' ? t('member.support.sendRenewal') : t('member.support.sendMessage')}
             </Button>
           </form>
         </Card>
       </section>
 
       <section aria-labelledby="request-status" className="min-w-0 lg:order-3">
-        <SectionHeader title={<span id="request-status">Your requests</span>} />
+        <SectionHeader title={<span id="request-status">{t('member.membership.yourRequests')}</span>} />
         <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
           <RequestList />
         </Card>

@@ -2,12 +2,14 @@ import { useEffect } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
+import { useT } from '@/lib/i18n';
 import { Card, ErrorState, LoadingState, PageHeader, buttonStyles } from '@/components/ui';
 import { UpiOrderPanel, upiKeys } from '@/components/upi/upi-order-panel';
 import { memberKeys } from '../shared';
 
 /** /member/upi/:id: pay an order (QR / UPI app), enter the UTR, follow verification. */
 export default function MemberUpiOrder() {
+  const t = useT();
   const { id = '' } = useParams();
   const qc = useQueryClient();
   const order = useQuery({
@@ -32,9 +34,9 @@ export default function MemberUpiOrder() {
     }
   }, [status, verified, qc]);
 
-  const header = <PageHeader title="UPI payment" backTo="/member/buy" backLabel="Buy / renew" />;
-  if (order.isPending) return <>{header}<LoadingState variant="detail" label="Loading order" /></>;
-  if (order.isError) return <>{header}<ErrorState error={order.error} title="We couldn’t load this order" onRetry={() => void order.refetch()} retrying={order.isRefetching} /></>;
+  const header = <PageHeader title={t('member.upi.orderTitle')} backTo="/member/buy" backLabel={t('member.upi.buyRenew')} />;
+  if (order.isPending) return <>{header}<LoadingState variant="detail" label={t('member.upi.loadingOrder')} /></>;
+  if (order.isError) return <>{header}<ErrorState error={order.error} title={t('member.upi.orderError')} onRetry={() => void order.refetch()} retrying={order.isRefetching} /></>;
 
   const data = order.data;
   return (
@@ -50,7 +52,7 @@ export default function MemberUpiOrder() {
         />
       </Card>
       {(data.status === 'rejected' || data.status === 'expired' || data.status === 'cancelled') && (
-        <Link to="/member/buy" className={buttonStyles({ variant: 'primary', size: 'lg', fullWidth: true })}>Start a new order</Link>
+        <Link to="/member/buy" className={buttonStyles({ variant: 'primary', size: 'lg', fullWidth: true })}>{t('member.upi.newOrder')}</Link>
       )}
     </div>
   );

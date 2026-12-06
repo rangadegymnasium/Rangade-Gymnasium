@@ -11,21 +11,25 @@ import { Button, ConfirmDialog, DateInput, Dialog, Input, Notice, RadioGroup, no
 import { isMobileLoginEmail, loginEmailForMobile, normaliseMobile, passwordProblem } from '@/lib/login-id';
 import type { AccountStatus, RolePermissions, StaffProfile } from '@/types/domain';
 import { errorText } from '../finance/shared';
+import { translate, useT } from '@/lib/i18n';
+import type { TFunction, TKey } from '@/lib/i18n';
 import { CredentialsHandover, LoginPasswordDialog, LoginPasswordField, loginIdForPhone } from './LoginCredentials';
 
-export const PERMISSION_LABEL: Record<keyof RolePermissions, string> = {
-  health_access: 'Health declarations',
-  export_reports: 'Export reports',
-  manage_payments: 'Payments',
-  reverse_payments: 'Reverse payments',
-  manage_staff: 'Staff',
-  manage_settings: 'Settings',
-  manage_roles: 'Roles',
-  manage_coupons: 'Coupons',
-  send_whatsapp: 'WhatsApp queue',
-  import_data: 'Import existing data',
-  verify_upi_payments: 'Verify UPI payments',
-};
+/** Message key of each permission's label: `t(PERMISSION_LABEL[key])`. */
+export const PERMISSION_LABEL = {
+  health_access: 'adminOps.staff.permission.health_access',
+  export_reports: 'adminOps.staff.permission.export_reports',
+  manage_payments: 'adminOps.staff.permission.manage_payments',
+  reverse_payments: 'adminOps.staff.permission.reverse_payments',
+  manage_staff: 'adminOps.staff.permission.manage_staff',
+  manage_settings: 'adminOps.staff.permission.manage_settings',
+  manage_roles: 'adminOps.staff.permission.manage_roles',
+  manage_coupons: 'adminOps.staff.permission.manage_coupons',
+  send_whatsapp: 'adminOps.staff.permission.send_whatsapp',
+  import_data: 'adminOps.staff.permission.import_data',
+  verify_upi_payments: 'adminOps.staff.permission.verify_upi_payments',
+  manage_timetable: 'adminOps.staff.permission.manage_timetable',
+} as const satisfies Record<keyof RolePermissions, TKey>;
 
 /** Effective health access: staff.list returns it resolved (admins default to true). */
 export function hasHealthAccess(staff: StaffProfile): boolean | undefined {
@@ -45,11 +49,11 @@ export function invalidateStaffData(qc: ReturnType<typeof useQueryClient>) {
 }
 
 const staffSchema = z.object({
-  full_name: z.string().trim().min(2, 'Enter the staff member’s name').max(120),
-  phone: z.string().trim().refine(isValidIndianPhone, 'Enter a valid 10-digit mobile number'),
-  email: z.string().trim().email('Enter a valid email address').or(z.literal('')),
-  designation: z.string().trim().min(2, 'Enter a designation, e.g. Trainer').max(80),
-  joining_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the joining date'),
+  full_name: z.string().trim().min(2, { error: () => translate('validation.staffName') }).max(120),
+  phone: z.string().trim().refine(isValidIndianPhone, { error: () => translate('adminOps.staff.form.mobileInvalid') }),
+  email: z.string().trim().email({ error: () => translate('validation.email') }).or(z.literal('')),
+  designation: z.string().trim().min(2, { error: () => translate('adminOps.staff.form.designationRequired') }).max(80),
+  joining_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: () => translate('adminOps.staff.form.joiningDateRequired') }),
   /** Login password (create only): login ID = the staff mobile number. */
   password: z.string(),
 });
@@ -77,6 +81,7 @@ export function visibleStaffEmail(email: string | null | undefined): string {
 }
 
 export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const [created, setCreated] = useState<{ name: string; phone: string; password: string } | null>(null);
   const { register, handleSubmit, control, formState: { errors } } = useForm<StaffForm>({
@@ -102,11 +107,11 @@ export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null
     onSuccess: (s, v) => {
       invalidateStaffData(qc);
       if (staff) {
-        notify.success('Staff profile saved', s.staff_code);
+        notify.success(t('adminOps.staff.form.profileSaved'), s.staff_code);
         onClose();
         return;
       }
-      notify.success('Staff member added', `Login ID ${loginIdForPhone(v.phone)}. Hand the password over in person; it is not shown again.`);
+      notify.success(t('adminOps.staff.form.added'), t('adminOps.staff.form.addedHint', { id: loginIdForPhone(v.phone) }));
       setCreated({ name: s.full_name, phone: v.phone, password: v.password });
     },
   });
@@ -115,12 +120,12 @@ export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null
       <Dialog
         open
         onOpenChange={(o) => { if (!o) onClose(); }}
-        title="Staff member added"
+        title={t('adminOps.staff.form.added')}
         size="lg"
-        footer={<Button onClick={onClose}>Done</Button>}
+        footer={<Button onClick={onClose}>{t('adminOps.done')}</Button>}
       >
         <CredentialsHandover name={created.name} loginId={loginIdForPhone(created.phone)} password={created.password} />
-        <p className="mt-3 text-sm text-muted">Staff cannot change their own password. Reset it from the staff list if it is lost.</p>
+        <p className="mt-3 text-sm text-muted">{t('adminOps.staff.form.cannotChangeOwn')}</p>
       </Dialog>
     );
   }
@@ -128,37 +133,37 @@ export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null
     <Dialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title={staff ? `Edit ${staff.full_name}` : 'Add staff member'}
-      description={staff ? <span className="tabular">Staff ID {staff.staff_code}</span> : 'A unique staff ID is assigned automatically.'}
+      title={staff ? t('adminOps.staff.editName', { name: staff.full_name }) : t('adminOps.staff.form.addTitle')}
+      description={staff ? <span className="tabular">{t('adminOps.staff.form.staffId', { code: staff.staff_code })}</span> : t('adminOps.staff.form.autoId')}
       size="lg"
       dismissible={!save.isPending}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button type="submit" form="staff-form" loading={save.isPending}>{staff ? 'Save changes' : 'Add staff member'}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={save.isPending}>{t('common.cancel')}</Button>
+          <Button type="submit" form="staff-form" loading={save.isPending}>{staff ? t('adminOps.saveChanges') : t('adminOps.staff.form.addTitle')}</Button>
         </>
       }
     >
       <form id="staff-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Full name" required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
+          <Input label={t('adminOps.staff.form.fullName')} required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
           <Input
-            label="Mobile number"
+            label={t('adminOps.staff.form.mobileNumber')}
             required
             type="tel"
             inputMode="numeric"
             {...register('phone')}
             error={errors.phone?.message}
-            hint={staff ? '10-digit Indian mobile. Changing it does not change their login ID.' : '10-digit Indian mobile. This is their login ID.'}
+            hint={staff ? t('adminOps.staff.form.mobileHintEdit') : t('adminOps.staff.form.mobileHintNew')}
           />
-          <Input label="Email" optional type="email" autoComplete="off" {...register('email')} error={errors.email?.message} hint="For contact only; not used to sign in" />
-          <Input label="Designation / role" required {...register('designation')} error={errors.designation?.message} placeholder="Trainer, Front desk…" />
-          <DateInput label="Joining date" required {...register('joining_date')} error={errors.joining_date?.message} />
+          <Input label={t('adminOps.staff.form.email')} optional type="email" autoComplete="off" {...register('email')} error={errors.email?.message} hint={t('adminOps.staff.form.emailHint')} />
+          <Input label={t('adminOps.staff.form.designation')} required {...register('designation')} error={errors.designation?.message} placeholder={t('adminOps.staff.form.designationPlaceholder')} />
+          <DateInput label={t('adminOps.staff.form.joiningDate')} required {...register('joining_date')} error={errors.joining_date?.message} />
         </div>
         {!staff && (
           <fieldset className="space-y-2 rounded-2xl border border-line p-4">
-            <legend className="px-1 text-sm font-semibold text-fg">Sign-in</legend>
-            <p className="text-sm text-muted">They sign in with their mobile number and this password. Hand it over in person; staff cannot change it themselves.</p>
+            <legend className="px-1 text-sm font-semibold text-fg">{t('adminOps.staff.form.signIn')}</legend>
+            <p className="text-sm text-muted">{t('adminOps.staff.form.signInHelp')}</p>
             <Controller
               control={control}
               name="password"
@@ -168,21 +173,26 @@ export function StaffFormDialog({ staff, onClose }: { staff: StaffProfile | null
             />
           </fieldset>
         )}
-        {save.isError && <Notice tone="danger" title="Not saved">{errorText(save.error)}</Notice>}
+        {save.isError && <Notice tone="danger" title={t('adminOps.notSaved')}>{errorText(save.error)}</Notice>}
       </form>
     </Dialog>
   );
 }
 
-const STATUS_COPY: Record<Exclude<AccountStatus, 'invited'>, { title: string; label: string; description: string; destructive: boolean }> = {
-  active: { title: 'Activate account?', label: 'Activate', description: 'The staff member can sign in and record attendance again.', destructive: false },
-  suspended: { title: 'Suspend account?', label: 'Suspend', description: 'Sign-in is blocked and active sessions are signed out. You can reactivate later. History is kept.', destructive: true },
-  deactivated: { title: 'Deactivate staff member?', label: 'Deactivate', description: 'Use when someone has left. Sign-in is blocked and sessions are signed out. Attendance and audit history are kept; the staff ID is never reused.', destructive: true },
-};
+function statusCopy(t: TFunction, status: Exclude<AccountStatus, 'invited'>, name: string): { title: string; label: string; description: string; done: string; destructive: boolean } {
+  if (status === 'active') {
+    return { title: t('adminOps.staff.accountStatus.activeTitle'), label: t('adminOps.staff.activate'), description: t('adminOps.staff.accountStatus.activeDescription'), done: t('adminOps.staff.accountStatus.activeDone', { name }), destructive: false };
+  }
+  if (status === 'suspended') {
+    return { title: t('adminOps.staff.accountStatus.suspendedTitle'), label: t('adminOps.staff.accountStatus.suspendedLabel'), description: t('adminOps.staff.accountStatus.suspendedDescription'), done: t('adminOps.staff.accountStatus.suspendedDone', { name }), destructive: true };
+  }
+  return { title: t('adminOps.staff.accountStatus.deactivatedTitle'), label: t('adminOps.staff.accountStatus.deactivatedLabel'), description: t('adminOps.staff.accountStatus.deactivatedDescription'), done: t('adminOps.staff.accountStatus.deactivatedDone', { name }), destructive: true };
+}
 
 export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffProfile; status: Exclude<AccountStatus, 'invited'>; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
-  const copy = STATUS_COPY[status];
+  const copy = statusCopy(t, status, staff.full_name);
   return (
     <ConfirmDialog
       open
@@ -195,10 +205,10 @@ export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffPr
       onConfirm={async (reason) => {
         try {
           const result = await api.staff.setAccountStatus(staff.user_id, status, reason);
-          notify.success(`${staff.full_name}: ${copy.label.toLowerCase()}d`, result.sessions_revoked ? 'Active sessions were signed out.' : undefined);
+          notify.success(copy.done, result.sessions_revoked ? t('adminOps.staff.accountStatus.sessionsSignedOut') : undefined);
           invalidateStaffData(qc);
         } catch (error) {
-          notify.error('Couldn’t change the account status', errorText(error));
+          notify.error(t('adminOps.staff.accountStatus.failed'), errorText(error));
           throw error;
         }
       }}
@@ -209,6 +219,7 @@ export function AccountStatusDialog({ staff, status, onClose }: { staff: StaffPr
 }
 
 export function HealthAccessDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const current = hasHealthAccess(staff);
   const [grant, setGrant] = useState<'grant' | 'revoke'>(current ? 'revoke' : 'grant');
@@ -216,36 +227,36 @@ export function HealthAccessDialog({ staff, onClose }: { staff: StaffProfile; on
     <ConfirmDialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Health declaration access"
-      description="Health declarations are sensitive. Grant access only to staff who need it for member safety. Every change and every view is recorded in the audit log."
-      confirmLabel={grant === 'grant' ? 'Grant access' : 'Remove access'}
+      title={t('adminOps.staff.health.title')}
+      description={t('adminOps.staff.health.description')}
+      confirmLabel={grant === 'grant' ? t('adminOps.staff.health.grant') : t('adminOps.removeAccess')}
       destructive={grant === 'grant'}
       requireReason
-      reasonLabel="Why is this change needed?"
+      reasonLabel={t('adminOps.whyChange')}
       onConfirm={async (reason) => {
         try {
           // The reason is stored with the before/after permissions in the audit log.
           await api.staff.updatePermissions(staff.user_id, { health_access: grant === 'grant' }, reason);
-          notify.success(grant === 'grant' ? 'Health access granted' : 'Health access removed', staff.full_name);
+          notify.success(grant === 'grant' ? t('adminOps.staff.health.granted') : t('adminOps.staff.health.removed'), staff.full_name);
           invalidateStaffData(qc);
         } catch (error) {
-          notify.error('Couldn’t update the permission', errorText(error));
+          notify.error(t('adminOps.permissionUpdateFailed'), errorText(error));
           throw error;
         }
       }}
     >
       <p className="flex items-center gap-2 text-sm text-fg">
         <ShieldCheck aria-hidden className="size-4 text-muted" />
-        {staff.full_name}: currently {current === undefined ? 'unknown' : current ? 'has access' : 'no access'}
+        {t(current === undefined ? 'adminOps.staff.health.currentUnknown' : current ? 'adminOps.staff.health.currentHas' : 'adminOps.staff.health.currentNone', { name: staff.full_name })}
       </p>
       <RadioGroup
         name="health-access"
-        label="Change to"
+        label={t('adminOps.changeTo')}
         value={grant}
         onChange={(v) => setGrant(v as 'grant' | 'revoke')}
         options={[
-          { value: 'grant', label: 'Allow viewing health declarations' },
-          { value: 'revoke', label: 'No access to health declarations' },
+          { value: 'grant', label: t('adminOps.staff.health.allow') },
+          { value: 'revoke', label: t('adminOps.staff.health.deny') },
         ]}
       />
     </ConfirmDialog>
@@ -254,6 +265,7 @@ export function HealthAccessDialog({ staff, onClose }: { staff: StaffProfile; on
 
 /** Admin resets a staff login's password (staff cannot change their own). */
 export function ResetStaffPasswordDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   return (
     <LoginPasswordDialog
@@ -264,7 +276,7 @@ export function ResetStaffPasswordDialog({ staff, onClose }: { staff: StaffProfi
       phone={staff.phone}
       onSave={(password) => api.staff.setLoginPassword(staff.user_id, password)}
       onSaved={() => {
-        notify.success('Password reset', `${staff.full_name} was signed out on all devices. Hand the new password over in person.`);
+        notify.success(t('adminOps.staff.passwordReset'), t('adminOps.staff.passwordResetHint', { name: staff.full_name }));
         invalidateStaffData(qc);
       }}
     />
@@ -272,22 +284,23 @@ export function ResetStaffPasswordDialog({ staff, onClose }: { staff: StaffProfi
 }
 
 export function RevokeSessionsDialog({ staff, onClose }: { staff: StaffProfile; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   return (
     <ConfirmDialog
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
-      title="Sign out of all devices?"
-      description="Use this if a phone was lost or a password may be known to someone else. The account stays active; they need to sign in again."
-      confirmLabel="Sign out everywhere"
+      title={t('adminOps.staff.revoke.title')}
+      description={t('adminOps.staff.revoke.description')}
+      confirmLabel={t('adminOps.staff.revoke.confirm')}
       destructive
       onConfirm={async () => {
         try {
           await api.staff.revokeSessions(staff.user_id);
-          notify.success('Signed out on all devices', staff.full_name);
+          notify.success(t('adminOps.staff.revoke.done'), staff.full_name);
           invalidateStaffData(qc);
         } catch (error) {
-          notify.error('Couldn’t sign out the sessions', errorText(error));
+          notify.error(t('adminOps.staff.revoke.failed'), errorText(error));
           throw error;
         }
       }}

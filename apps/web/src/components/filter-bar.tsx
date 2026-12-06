@@ -5,6 +5,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from './cn';
 import { Button } from './button';
 import { Sheet } from './dialog';
+import { useT } from '@/lib/i18n';
 
 export interface SearchInputProps extends Omit<React.ComponentPropsWithRef<'input'>, 'onChange' | 'value' | 'type'> {
   value: string;
@@ -14,15 +15,16 @@ export interface SearchInputProps extends Omit<React.ComponentPropsWithRef<'inpu
 }
 
 /** Search box with icon and clear button. Pair with useDebouncedValue for server queries. */
-export function SearchInput({ value, onChange, label = 'Search', placeholder = 'Search…', className, ...props }: SearchInputProps) {
+export function SearchInput({ value, onChange, label, placeholder, className, ...props }: SearchInputProps) {
+  const t = useT();
   return (
     <div className={cn('relative min-w-0', className)}>
       <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
       <input
         type="search"
-        aria-label={label}
+        aria-label={label ?? t('common.search')}
         value={value}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t('common.searchPlaceholder')}
         onChange={(e) => onChange(e.target.value)}
         enterKeyHint="search"
         {...props}
@@ -32,7 +34,7 @@ export function SearchInput({ value, onChange, label = 'Search', placeholder = '
         <button
           type="button"
           onClick={() => onChange('')}
-          aria-label="Clear search"
+          aria-label={t('common.clearSearch')}
           className="focus-ring absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:text-fg lg:size-10 coarse:size-11"
         >
           <X aria-hidden className="size-4" />
@@ -80,6 +82,7 @@ export function ChipRow({ children, label, className }: { children: React.ReactN
  * collapse into a "Filters (n)" button that opens a bottom sheet.
  */
 export function FilterBar({ search, children, actions, activeCount = 0, onClear, chips, collapseOnPhone = true, className }: FilterBarProps) {
+  const t = useT();
   const isPhone = useMediaQuery('(max-width: 639.98px)');
   const [sheetOpen, setSheetOpen] = useState(false);
   if (isPhone && collapseOnPhone && children) {
@@ -88,11 +91,11 @@ export function FilterBar({ search, children, actions, activeCount = 0, onClear,
         {search && <SearchInput className="w-full" value={search.value} onChange={search.onChange} placeholder={search.placeholder} label={search.label} />}
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} leftIcon={<SlidersHorizontal aria-hidden className="size-4" />}>
-            Filters{activeCount > 0 ? ` (${activeCount})` : ''}
+            {activeCount > 0 ? t('common.filtersCount', { count: activeCount }) : t('common.filters')}
           </Button>
           {onClear && activeCount > 0 && (
             <Button variant="ghost" size="sm" onClick={onClear} leftIcon={<X aria-hidden className="size-4" />}>
-              Clear
+              {t('common.clear')}
             </Button>
           )}
           {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
@@ -102,15 +105,15 @@ export function FilterBar({ search, children, actions, activeCount = 0, onClear,
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           side="bottom"
-          title="Filters"
+          title={t('common.filters')}
           footer={
             <>
               {onClear && (
                 <Button variant="secondary" onClick={onClear} disabled={activeCount === 0}>
-                  Clear all
+                  {t('common.clearAll')}
                 </Button>
               )}
-              <Button onClick={() => setSheetOpen(false)}>Show results</Button>
+              <Button onClick={() => setSheetOpen(false)}>{t('common.showResults')}</Button>
             </>
           }
         >
@@ -126,7 +129,7 @@ export function FilterBar({ search, children, actions, activeCount = 0, onClear,
         {children}
         {onClear && activeCount > 0 && (
           <Button variant="ghost" size="sm" onClick={onClear} leftIcon={<X aria-hidden className="size-4" />}>
-            Clear filters ({activeCount})
+            {t('common.clearFiltersCount', { count: activeCount })}
           </Button>
         )}
       </div>

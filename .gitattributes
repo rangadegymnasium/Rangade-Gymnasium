@@ -1,0 +1,2 @@
+# Vendored npm packages (scripts/vendor-npm.mjs): binary, not diffed, not counted as source.
+vendor/npm-cache/** binary linguist-vendored

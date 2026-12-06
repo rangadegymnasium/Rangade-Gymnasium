@@ -2887,6 +2887,15 @@ declare
     'integration_status()',
     'membership_extend(uuid, integer, text)',
     'membership_change_dates(uuid, jsonb)',
+    -- 11.9 exercise timetable
+    'timetable_list(jsonb)', 'timetable_save(jsonb)', 'timetable_duplicate(uuid, integer)', 'timetable_delete(uuid)',
+    -- 11.12 preferred language (own profile only)
+    'profile_set_language(text)',
+    -- 11.10 BMI and body measurements (own member, or admin/staff with health access)
+    'body_measurement_list(uuid)', 'body_measurement_latest(uuid)', 'body_measurement_save(uuid, jsonb)', 'body_measurement_delete(uuid)',
+    -- 11.11 fitness goals (members: own goals; staff/admin: read-only list)
+    'goal_my_list()', 'goal_save(uuid, jsonb)', 'goal_set_status(uuid, text)', 'goal_delete(uuid)',
+    'goal_checkin_save(uuid, jsonb)', 'goal_checkin_delete(uuid)', 'goal_notifications_my()', 'goal_list_for_member(uuid)',
     -- 11.7 staff salary and payroll
     'staff_salary_list(uuid)', 'staff_salary_save(uuid, jsonb)',
     'salary_advance_list(uuid)', 'salary_advance_create(jsonb)', 'salary_advance_cancel(uuid, text)',
@@ -3939,7 +3948,11 @@ declare
     'member_portal_history()', 'member_portal_invoices()', 'member_portal_notifications()', 'member_portal_payments()',
     'member_portal_privacy_requests()', 'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)',
     'member_portal_summary()', 'member_portal_support_request(text, text)', 'member_portal_update_preferences(jsonb)',
-    'member_portal_update_profile(jsonb)'];
+    'member_portal_update_profile(jsonb)',
+    -- 11.9: members read the timetable (everyone + own personal entries)
+    'timetable_list(jsonb)',
+    -- 11.11: members list their own goals and in-app goal reminders
+    'goal_my_list()', 'goal_notifications_my()'];
   v_member_mutate text[] := array[
     'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)', 'member_portal_support_request(text, text)',
     'member_portal_update_preferences(jsonb)', 'member_portal_update_profile(jsonb)'];
@@ -3955,7 +3968,11 @@ declare
     'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_list(jsonb)', 'task_reschedule(uuid, date, text)',
     'task_update_status(uuid, task_status)', 'upi_orders_list(jsonb)', 'upi_pending_count()', 'whatsapp_queue_counts()',
     -- 11.7: a staff member lists only their own finalised/paid payslips
-    'payslip_my_list()'];
+    'payslip_my_list()',
+    -- 11.9: staff read the timetable (trainers also manage it; the catalogue's arguments never succeed in writing)
+    'timetable_list(jsonb)',
+    -- 11.11: read-only view of a member's goals (weight goals only with health access)
+    'goal_list_for_member(uuid)'];
   v_staff_mutate text[] := array[
     'attendance_check_in()', 'attendance_check_out()', 'member_create(jsonb)', 'member_note_add(uuid, text, text)',
     'member_update(uuid, jsonb)', 'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_reschedule(uuid, date, text)',
@@ -6263,5 +6280,1129 @@ begin
   if exists (select 1 from payslips where id = v_dec) then raise exception '11.7: discard'; end if;
   perform test.logout();
   raise notice '11.7 staff salary and payroll: ok';
+end $$;
+rollback;
+
+-- 11.10 BMI and body measurements: member isolation, health-access gating for
+-- staff/admin (and the access log), validation, same-day replace, last height,
+-- latest helper, merge, RLS and privileges.
+begin;
+create function pg_temp.t1110_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  return sqlerrm;
+end $f$;
+
+create function pg_temp.t1110_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t1110_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.10: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+
+do $$
+declare
+  v_gym uuid := 'fb100000-0000-0000-0000-000000000001';
+  v_other uuid := 'fb100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('fb000000-0000-0000-0000-000000000001', 'bmi.owner@example.test'),
+    ('fb000000-0000-0000-0000-000000000002', 'bmi.admin2@example.test'),
+    ('fb000000-0000-0000-0000-000000000003', 'bmi.staff@example.test'),
+    ('fb000000-0000-0000-0000-000000000004', 'bmi.staffh@example.test'),
+    ('fb000000-0000-0000-0000-000000000005', 'bmi.member1@example.test'),
+    ('fb000000-0000-0000-0000-000000000006', 'bmi.member2@example.test'),
+    ('fb000000-0000-0000-0000-000000000007', 'bmi.other@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    (v_gym, 'BMI Gym LLP', 'BMI Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'bmi@example.test'),
+    (v_other, 'Other BMI Gym LLP', 'Other BMI Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543211', 'bmi2@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('fb000000-0000-0000-0000-000000000001', v_gym, 'bmi.owner@example.test', 'Owner', 'active'),
+    ('fb000000-0000-0000-0000-000000000002', v_gym, 'bmi.admin2@example.test', 'Restricted Admin', 'active'),
+    ('fb000000-0000-0000-0000-000000000003', v_gym, 'bmi.staff@example.test', 'Desk Staff', 'active'),
+    ('fb000000-0000-0000-0000-000000000004', v_gym, 'bmi.staffh@example.test', 'Trainer With Health', 'active'),
+    ('fb000000-0000-0000-0000-000000000005', v_gym, 'bmi.member1@example.test', 'Member One', 'active'),
+    ('fb000000-0000-0000-0000-000000000006', v_gym, 'bmi.member2@example.test', 'Member Two', 'active'),
+    ('fb000000-0000-0000-0000-000000000007', v_other, 'bmi.other@example.test', 'Other Owner', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('fb000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('fb000000-0000-0000-0000-000000000002', v_gym, 'admin', '{"health_access": false}'),
+    ('fb000000-0000-0000-0000-000000000003', v_gym, 'staff', '{}'),
+    ('fb000000-0000-0000-0000-000000000004', v_gym, 'staff', '{"health_access": true}'),
+    ('fb000000-0000-0000-0000-000000000005', v_gym, 'member', '{}'),
+    ('fb000000-0000-0000-0000-000000000006', v_gym, 'member', '{}'),
+    ('fb000000-0000-0000-0000-000000000007', v_other, 'admin', '{}');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('fb200000-0000-0000-0000-000000000001', v_gym, 'BMI-0001', 'fb000000-0000-0000-0000-000000000005', 'Member One', '+919876500301', 'EC One', '+919876500311', current_date, 'active'),
+    ('fb200000-0000-0000-0000-000000000002', v_gym, 'BMI-0002', 'fb000000-0000-0000-0000-000000000006', 'Member Two', '+919876500302', 'EC Two', '+919876500312', current_date, 'active'),
+    ('fb200000-0000-0000-0000-000000000003', v_other, 'BMI-0003', null, 'Other Gym Member', '+919876500303', 'EC Three', '+919876500313', current_date, 'active');
+end $$;
+
+-- Member: own entries only; validation; same-day replace; last height remembered
+do $$
+declare
+  v jsonb;
+  v_first uuid;
+begin
+  perform test.login('fb000000-0000-0000-0000-000000000005');
+  v := body_measurement_list(null);
+  if v ->> 'member_id' <> 'fb200000-0000-0000-0000-000000000001' or jsonb_array_length(v -> 'entries') <> 0 or v -> 'latest' <> 'null'::jsonb then
+    raise exception '11.10: empty list %', v;
+  end if;
+  if body_measurement_latest(null) is not null then raise exception '11.10: latest should be null before any entry'; end if;
+
+  -- validation
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"weight_kg": 70}')$q$, 'VALIDATION', 'first entry needs a height');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170}')$q$, 'VALIDATION', 'weight required');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170, "weight_kg": 7}')$q$, 'VALIDATION', 'weight too low');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170, "weight_kg": 400}')$q$, 'VALIDATION', 'weight too high');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 30, "weight_kg": 70}')$q$, 'VALIDATION', 'height too low');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": "abc", "weight_kg": 70}')$q$, 'VALIDATION', 'height not a number');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 100, "weight_kg": 290}')$q$, 'VALIDATION', 'implausible BMI');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170, "weight_kg": 70, "waist_cm": 10}')$q$, 'VALIDATION', 'waist range');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170, "weight_kg": 70, "body_fat_pct": 90}')$q$, 'VALIDATION', 'body fat range');
+  perform pg_temp.t1110_expect(format('select body_measurement_save(null, %L)', jsonb_build_object('height_cm', 170, 'weight_kg', 70, 'measured_on', business_today() + 1)),
+    'VALIDATION', 'future date');
+  perform pg_temp.t1110_expect($q$select body_measurement_save(null, '{"height_cm": 170, "weight_kg": 70, "measured_on": "2026-02-30"}')$q$, 'VALIDATION', 'invalid date');
+  perform pg_temp.t1110_expect(format('select body_measurement_save(null, %L)', jsonb_build_object('height_cm', 170, 'weight_kg', 70, 'notes', repeat('x', 301))),
+    'VALIDATION', 'long note');
+  if exists (select 1 from body_measurements) then raise exception '11.10: a rejected entry was stored'; end if;
+
+  -- first entry: BMI 70 / 1.7^2 = 24.22 -> 24.2
+  v := body_measurement_save(null, jsonb_build_object('height_cm', 170, 'weight_kg', 70, 'waist_cm', 84.25, 'measured_on', business_today() - 10));
+  v_first := (v ->> 'id')::uuid;
+  if (v ->> 'bmi')::numeric <> 24.2 or (v ->> 'waist_cm')::numeric <> 84.3 or v ->> 'recorded_role' <> 'member' then
+    raise exception '11.10: first entry %', v;
+  end if;
+  -- next time only the weight: height comes from the last entry
+  v := body_measurement_save(null, '{"weight_kg": 68.44}');
+  if (v ->> 'height_cm')::numeric <> 170 or (v ->> 'weight_kg')::numeric <> 68.4 or (v ->> 'bmi')::numeric <> 23.7
+     or (v ->> 'measured_on')::date <> business_today() then
+    raise exception '11.10: weight-only entry %', v;
+  end if;
+  -- same date again replaces the entry
+  v := body_measurement_save(null, '{"weight_kg": 68}');
+  if (select count(*) from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000001') <> 2 or (v ->> 'weight_kg')::numeric <> 68 then
+    raise exception '11.10: same-day save did not replace';
+  end if;
+  -- edit by id; moving onto a date that already has an entry is a conflict
+  v := body_measurement_save(null, jsonb_build_object('id', v_first, 'weight_kg', 71, 'height_cm', 170));
+  if (v ->> 'weight_kg')::numeric <> 71 or (v ->> 'measured_on')::date <> business_today() - 10 then raise exception '11.10: edit %', v; end if;
+  perform pg_temp.t1110_expect(format('select body_measurement_save(null, %L)', jsonb_build_object('id', v_first, 'weight_kg', 71, 'measured_on', business_today())),
+    'CONFLICT', 'edit onto an existing date');
+
+  v := body_measurement_list(null);
+  if jsonb_array_length(v -> 'entries') <> 2 or (v -> 'latest' ->> 'weight_kg')::numeric <> 68 or (v ->> 'last_height_cm')::numeric <> 170
+     or (v -> 'entries' -> 1 ->> 'id')::uuid <> v_first then
+    raise exception '11.10: list %', v;
+  end if;
+  v := body_measurement_latest(null);
+  if (v ->> 'bmi')::numeric <> 23.5 or (v ->> 'weight_kg')::numeric <> 68 then raise exception '11.10: latest %', v; end if;
+  if (body_latest_for_member('fb200000-0000-0000-0000-000000000001') ->> 'bmi')::numeric <> 23.5 then
+    raise exception '11.10: body_latest_for_member for self';
+  end if;
+  if body_latest_for_member('fb200000-0000-0000-0000-000000000002') is not null then
+    raise exception '11.10: body_latest_for_member leaked another member';
+  end if;
+
+  -- a member's own reads and writes are not health-access-logged
+  if exists (select 1 from health_access_log where member_id = 'fb200000-0000-0000-0000-000000000001') then
+    raise exception '11.10: own access was logged';
+  end if;
+  -- the audit trail never carries the measurements
+  if exists (select 1 from audit_logs where action like 'body_measurement.%' and (context ? 'weight_kg' or context ? 'bmi' or context ? 'height_cm')) then
+    raise exception '11.10: audit context carries measurements';
+  end if;
+
+  -- isolation: another member, another gym, another member's entry
+  perform pg_temp.t1110_expect($q$select body_measurement_list('fb200000-0000-0000-0000-000000000002')$q$, 'FORBIDDEN', 'member lists another member');
+  perform pg_temp.t1110_expect($q$select body_measurement_save('fb200000-0000-0000-0000-000000000002', '{"height_cm": 160, "weight_kg": 60}')$q$, 'FORBIDDEN', 'member records for another member');
+  perform pg_temp.t1110_expect($q$select body_measurement_latest('fb200000-0000-0000-0000-000000000003')$q$, 'FORBIDDEN', 'member reads another gym');
+
+  perform test.login('fb000000-0000-0000-0000-000000000006');
+  v := body_measurement_list(null);
+  if jsonb_array_length(v -> 'entries') <> 0 then raise exception '11.10: member two sees member one entries'; end if;
+  perform pg_temp.t1110_expect(format('select body_measurement_delete(%L)', v_first), 'FORBIDDEN', 'member deletes another member entry');
+  perform pg_temp.t1110_expect(format('select body_measurement_save(null, %L)', jsonb_build_object('id', v_first, 'weight_kg', 50)), 'NOT_FOUND', 'member edits another member entry by id');
+  perform test.logout();
+end $$;
+
+-- Staff/admin: need health access; every view and entry is logged
+do $$
+declare
+  v jsonb;
+  v_entry uuid;
+  v_logs integer;
+begin
+  -- staff without health access
+  perform test.login('fb000000-0000-0000-0000-000000000003');
+  perform pg_temp.t1110_expect($q$select body_measurement_list('fb200000-0000-0000-0000-000000000001')$q$, 'FORBIDDEN', 'staff without health access lists');
+  perform pg_temp.t1110_expect($q$select body_measurement_latest('fb200000-0000-0000-0000-000000000001')$q$, 'FORBIDDEN', 'staff without health access reads latest');
+  perform pg_temp.t1110_expect($q$select body_measurement_save('fb200000-0000-0000-0000-000000000001', '{"weight_kg": 69}')$q$, 'FORBIDDEN', 'staff without health access records');
+  perform pg_temp.t1110_expect($q$select body_measurement_list(null)$q$, 'VALIDATION', 'staff must name a member');
+  select id into v_entry from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000001' order by measured_on limit 1;
+  perform pg_temp.t1110_expect(format('select body_measurement_delete(%L)', v_entry), 'FORBIDDEN', 'staff without health access deletes');
+  if body_latest_for_member('fb200000-0000-0000-0000-000000000001') is not null then
+    raise exception '11.10: body_latest_for_member leaked to staff without health access';
+  end if;
+
+  -- admin with health_access switched off
+  perform test.login('fb000000-0000-0000-0000-000000000002');
+  perform pg_temp.t1110_expect($q$select body_measurement_list('fb200000-0000-0000-0000-000000000001')$q$, 'FORBIDDEN', 'restricted admin lists');
+
+  -- other gym's owner
+  perform test.login('fb000000-0000-0000-0000-000000000007');
+  perform pg_temp.t1110_expect($q$select body_measurement_list('fb200000-0000-0000-0000-000000000001')$q$, 'NOT_FOUND', 'other gym lists');
+  perform pg_temp.t1110_expect(format('select body_measurement_delete(%L)', v_entry), 'NOT_FOUND', 'other gym deletes');
+  if body_latest_for_member('fb200000-0000-0000-0000-000000000001') is not null then
+    raise exception '11.10: body_latest_for_member crossed gyms';
+  end if;
+  if exists (select 1 from health_access_log where member_id = 'fb200000-0000-0000-0000-000000000001') then
+    raise exception '11.10: denied attempts wrote access log rows';
+  end if;
+
+  -- staff with health access: view and record, both logged
+  perform test.login('fb000000-0000-0000-0000-000000000004');
+  v := body_measurement_list('fb200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'entries') <> 2 then raise exception '11.10: authorised staff list %', v; end if;
+  if not exists (select 1 from health_access_log where member_id = 'fb200000-0000-0000-0000-000000000001'
+                   and accessed_by = 'fb000000-0000-0000-0000-000000000004' and access_kind = 'body_view') then
+    raise exception '11.10: staff view not logged';
+  end if;
+  v := body_measurement_save('fb200000-0000-0000-0000-000000000002', jsonb_build_object('height_cm', 160, 'weight_kg', 55, 'measured_on', business_today() - 1));
+  if v ->> 'recorded_role' <> 'staff' or v ->> 'recorded_by_name' <> 'Trainer With Health' or (v ->> 'bmi')::numeric <> 21.5 then
+    raise exception '11.10: staff record %', v;
+  end if;
+  if not exists (select 1 from health_access_log where member_id = 'fb200000-0000-0000-0000-000000000002' and access_kind = 'body_record') then
+    raise exception '11.10: staff entry not logged';
+  end if;
+
+  -- owner (health access by default)
+  perform test.login('fb000000-0000-0000-0000-000000000001');
+  select count(*) into v_logs from health_access_log;
+  v := body_measurement_latest('fb200000-0000-0000-0000-000000000002');
+  if (v ->> 'weight_kg')::numeric <> 55 then raise exception '11.10: owner latest %', v; end if;
+  if (select count(*) from health_access_log) <> v_logs + 1 then raise exception '11.10: owner latest view not logged'; end if;
+  v := body_measurement_delete((select id from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000002'));
+  if not (v ->> 'deleted')::boolean or exists (select 1 from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000002') then
+    raise exception '11.10: owner delete';
+  end if;
+  if not exists (select 1 from audit_logs where action = 'body_measurement.deleted' and context ->> 'member_id' = 'fb200000-0000-0000-0000-000000000002') then
+    raise exception '11.10: delete not audited';
+  end if;
+  perform pg_temp.t1110_expect($q$select body_measurement_list('fb200000-0000-0000-0000-000000000003')$q$, 'NOT_FOUND', 'owner lists another gym');
+  -- the access log lists the new kinds
+  if not exists (select 1 from jsonb_array_elements(health_access_log_list('fb200000-0000-0000-0000-000000000001')) e where e ->> 'access_kind' = 'body_view') then
+    raise exception '11.10: body_view missing from the access log list';
+  end if;
+  perform test.logout();
+  -- server context (no signed-in user) may read the latest for other sections
+  if (body_latest_for_member('fb200000-0000-0000-0000-000000000001') ->> 'weight_kg')::numeric <> 68 then
+    raise exception '11.10: body_latest_for_member in server context';
+  end if;
+end $$;
+
+-- Privileges and RLS (grants exist only inside this rolled-back transaction)
+do $$
+begin
+  if has_table_privilege('authenticated', 'public.body_measurements', 'select')
+     or has_table_privilege('anon', 'public.body_measurements', 'select') then
+    raise exception '11.10: clients must not read body_measurements directly';
+  end if;
+  if has_function_privilege('authenticated', 'public.body_latest_for_member(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.body_measurement_list(uuid)', 'execute')
+     or not has_function_privilege('authenticated', 'public.body_measurement_save(uuid, jsonb)', 'execute') then
+    raise exception '11.10: function privileges';
+  end if;
+end $$;
+grant select on body_measurements to authenticated;
+-- one entry for member two so isolation is visible both ways
+insert into body_measurements (gym_id, member_id, measured_on, height_cm, weight_kg)
+values ('fb100000-0000-0000-0000-000000000001', 'fb200000-0000-0000-0000-000000000002', current_date - 3, 165, 60);
+select test.login('fb000000-0000-0000-0000-000000000005');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from body_measurements) <> 2 or exists (select 1 from body_measurements where member_id <> 'fb200000-0000-0000-0000-000000000001') then
+    raise exception '11.10: member RLS leaks other members';
+  end if;
+end $$;
+reset role;
+select test.login('fb000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from body_measurements) <> 0 then raise exception '11.10: staff without health access sees rows'; end if;
+end $$;
+reset role;
+select test.login('fb000000-0000-0000-0000-000000000004');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from body_measurements) <> 3 then raise exception '11.10: authorised staff RLS view'; end if;
+end $$;
+reset role;
+select test.login('fb000000-0000-0000-0000-000000000007');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from body_measurements) <> 0 then raise exception '11.10: other gym sees rows'; end if;
+end $$;
+reset role;
+
+-- Merge: measurements follow the kept record; a date both have keeps the kept entry
+do $$
+begin
+  perform test.login('fb000000-0000-0000-0000-000000000001');
+  insert into body_measurements (gym_id, member_id, measured_on, height_cm, weight_kg)
+  values ('fb100000-0000-0000-0000-000000000001', 'fb200000-0000-0000-0000-000000000002', business_today(), 165, 61);
+  perform member_merge('fb200000-0000-0000-0000-000000000002', 'fb200000-0000-0000-0000-000000000001', 'Same person registered twice');
+  if exists (select 1 from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000002')
+     or (select count(*) from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000001') <> 3
+     or (select weight_kg from body_measurements where member_id = 'fb200000-0000-0000-0000-000000000001' and measured_on = business_today()) <> 68 then
+    raise exception '11.10: merge did not move measurements correctly';
+  end if;
+  perform test.logout();
+  raise notice '11.10 BMI and body measurements: ok';
+end $$;
+rollback;
+
+-- ===========================================================================
+-- 11.9 Exercise timetable (gym-wide): who manages (admin, trainer designation
+-- or manage_timetable), every member/staff/admin of the gym reads the same
+-- timetable, members see active entries only, reference links, validation,
+-- duplicate/delete, audit, tenant isolation, RLS.
+-- ===========================================================================
+begin;
+create function pg_temp.t119_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  return sqlerrm;
+end $f$;
+
+create function pg_temp.t119_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t119_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.9: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+
+do $$
+declare
+  v_gym uuid := 'f9100000-0000-0000-0000-000000000001';
+  v_other uuid := 'f9100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('f9000000-0000-0000-0000-000000000001', 'tt.owner@example.test'),
+    ('f9000000-0000-0000-0000-000000000002', 'tt.trainer@example.test'),
+    ('f9000000-0000-0000-0000-000000000003', 'tt.desk@example.test'),
+    ('f9000000-0000-0000-0000-000000000004', 'tt.desk.granted@example.test'),
+    ('f9000000-0000-0000-0000-000000000005', 'tt.trainer.revoked@example.test'),
+    ('f9000000-0000-0000-0000-000000000006', 'tt.member1@example.test'),
+    ('f9000000-0000-0000-0000-000000000007', 'tt.member2@example.test'),
+    ('f9000000-0000-0000-0000-000000000008', 'tt.other@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    (v_gym, 'Timetable Gym LLP', 'Timetable Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'tt@example.test'),
+    (v_other, 'Other TT Gym LLP', 'Other TT Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543211', 'tt2@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('f9000000-0000-0000-0000-000000000001', v_gym, 'tt.owner@example.test', 'Owner', 'active'),
+    ('f9000000-0000-0000-0000-000000000002', v_gym, 'tt.trainer@example.test', 'Tara', 'active'),
+    ('f9000000-0000-0000-0000-000000000003', v_gym, 'tt.desk@example.test', 'Dev', 'active'),
+    ('f9000000-0000-0000-0000-000000000004', v_gym, 'tt.desk.granted@example.test', 'Gita', 'active'),
+    ('f9000000-0000-0000-0000-000000000005', v_gym, 'tt.trainer.revoked@example.test', 'Ravi', 'active'),
+    ('f9000000-0000-0000-0000-000000000006', v_gym, 'tt.member1@example.test', 'Member One', 'active'),
+    ('f9000000-0000-0000-0000-000000000007', v_gym, 'tt.member2@example.test', 'Member Two', 'suspended'),
+    ('f9000000-0000-0000-0000-000000000008', v_other, 'tt.other@example.test', 'Other Owner', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('f9000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('f9000000-0000-0000-0000-000000000002', v_gym, 'staff', '{}'),
+    ('f9000000-0000-0000-0000-000000000003', v_gym, 'staff', '{}'),
+    ('f9000000-0000-0000-0000-000000000004', v_gym, 'staff', '{"manage_timetable": true}'),
+    ('f9000000-0000-0000-0000-000000000005', v_gym, 'staff', '{"manage_timetable": false}'),
+    ('f9000000-0000-0000-0000-000000000006', v_gym, 'member', '{}'),
+    ('f9000000-0000-0000-0000-000000000007', v_gym, 'member', '{}'),
+    ('f9000000-0000-0000-0000-000000000008', v_other, 'admin', '{}');
+  insert into staff_profiles (id, gym_id, user_id, staff_code, full_name, phone, email, designation, joining_date) values
+    ('f9200000-0000-0000-0000-000000000001', v_gym, 'f9000000-0000-0000-0000-000000000002', 'TT-01', 'Tara Trainer', '+919876500301', 'tt.trainer@example.test', 'Fitness Trainer', '2025-01-01'),
+    ('f9200000-0000-0000-0000-000000000002', v_gym, 'f9000000-0000-0000-0000-000000000003', 'TT-02', 'Dev Desk', '+919876500302', 'tt.desk@example.test', 'Front desk', '2025-01-01'),
+    ('f9200000-0000-0000-0000-000000000003', v_gym, 'f9000000-0000-0000-0000-000000000004', 'TT-03', 'Gita Granted', '+919876500303', 'tt.desk.granted@example.test', 'Front desk', '2025-01-01'),
+    ('f9200000-0000-0000-0000-000000000004', v_gym, 'f9000000-0000-0000-0000-000000000005', 'TT-04', 'Ravi Revoked', '+919876500304', 'tt.trainer.revoked@example.test', 'Floor trainer', '2025-01-01'),
+    ('f9200000-0000-0000-0000-000000000009', v_other, 'f9000000-0000-0000-0000-000000000008', 'OT-01', 'Other Trainer', '+919876500309', 'tt.other@example.test', 'Trainer', '2025-01-01');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('f9300000-0000-0000-0000-000000000001', v_gym, 'TT-M1', 'f9000000-0000-0000-0000-000000000006', 'Member One', '+919876510301', 'E', '+919876510302', '2026-01-01', 'active'),
+    ('f9300000-0000-0000-0000-000000000002', v_gym, 'TT-M2', 'f9000000-0000-0000-0000-000000000007', 'Member Two', '+919876510303', 'E', '+919876510304', '2026-01-01', 'active');
+end $$;
+
+do $$
+declare
+  fn text;
+  v jsonb;
+  v_chest uuid;
+  v_cardio uuid;
+  v_off uuid;
+  v_copy uuid;
+  v_ids text[];
+begin
+  foreach fn in array array['public.timetable_list(jsonb)', 'public.timetable_save(jsonb)',
+    'public.timetable_duplicate(uuid,integer)', 'public.timetable_delete(uuid)'] loop
+    if has_function_privilege('anon', fn, 'execute') or not has_function_privilege('authenticated', fn, 'execute') then
+      raise exception '11.9: % must be callable by authenticated only', fn;
+    end if;
+  end loop;
+  foreach fn in array array['public.timetable_can_manage_internal()', 'public.timetable_assert_manager_internal()',
+    'public.timetable_url_internal(text)', 'public.timetable_entry_json_internal(uuid)', 'public.timetable_clean_internal(jsonb,uuid)'] loop
+    if has_function_privilege('authenticated', fn, 'execute') or has_function_privilege('anon', fn, 'execute') then
+      raise exception '11.9: % must not be callable by clients', fn;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'public.timetable_entries', 'select')
+     or has_table_privilege('anon', 'public.timetable_entries', 'select') then
+    raise exception '11.9: clients must not read timetable_entries directly';
+  end if;
+  -- no per-member or per-branch dimension (owner: one timetable for everyone)
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'timetable_entries'
+               and column_name in ('member_id', 'branch')) then
+    raise exception '11.9: the timetable must be gym-wide';
+  end if;
+
+  -- owner creates entries with reference links; validation
+  perform test.login('f9000000-0000-0000-0000-000000000001');
+  v := timetable_save(jsonb_build_object('day_of_week', 1, 'start_time', '07:00', 'end_time', '08:00',
+    'title', 'Chest & triceps', 'focus', 'Chest', 'trainer_id', 'f9200000-0000-0000-0000-000000000001',
+    'reference_url', '  https://www.youtube.com/watch?v=abc123  ',
+    'exercises', jsonb_build_array(jsonb_build_object('name', 'Bench press', 'sets', 4, 'reps', '10', 'url', 'https://youtu.be/xyz'),
+                                   jsonb_build_object('name', '  ', 'sets', 3),
+                                   jsonb_build_object('name', 'Dips', 'reps', '30 sec', 'notes', 'Assisted if needed', 'url', ''))));
+  v_chest := (v ->> 'id')::uuid;
+  if v ->> 'start_time' <> '07:00' or v ->> 'trainer_name' <> 'Tara Trainer' or jsonb_array_length(v -> 'exercises') <> 2
+     or v -> 'exercises' -> 0 ->> 'sets' <> '4' or v -> 'exercises' -> 0 ->> 'url' <> 'https://youtu.be/xyz'
+     or v -> 'exercises' -> 1 ->> 'url' is not null
+     or v ->> 'reference_url' <> 'https://www.youtube.com/watch?v=abc123' or not (v ->> 'is_active')::boolean then
+    raise exception '11.9: created entry %', v;
+  end if;
+  v_cardio := (timetable_save(jsonb_build_object('day_of_week', 2, 'start_time', '06:30', 'end_time', '07:15',
+    'title', 'Cardio + core', 'reference_url', '')) ->> 'id')::uuid;
+  if (timetable_entry_json_internal(v_cardio) ->> 'reference_url') is not null then raise exception '11.9: empty link stored'; end if;
+  v_off := (timetable_save(jsonb_build_object('day_of_week', 2, 'start_time', '09:00', 'end_time', '10:00',
+    'title', 'Retired class', 'is_active', false)) ->> 'id')::uuid;
+
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"09:00","end_time":"08:00","title":"Legs"}')$q$, 'VALIDATION', 'end before start');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":7,"start_time":"08:00","end_time":"09:00","title":"Legs"}')$q$, 'VALIDATION', 'day 7');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"L"}')$q$, 'VALIDATION', 'short title');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"8 o clock","end_time":"09:00","title":"Legs"}')$q$, 'VALIDATION', 'bad time');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","exercises":[{"name":"Squat","sets":99}]}')$q$, 'VALIDATION', 'sets out of range');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","reference_url":"javascript:alert(1)"}')$q$, 'VALIDATION', 'javascript link');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","reference_url":"ftp://example.test/x"}')$q$, 'VALIDATION', 'ftp link');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","reference_url":"https://exa mple.test"}')$q$, 'VALIDATION', 'link with a space');
+  perform pg_temp.t119_expect(format('select timetable_save(%L)', jsonb_build_object('day_of_week', 1, 'start_time', '08:00', 'end_time', '09:00',
+    'title', 'Legs', 'reference_url', 'https://example.test/' || repeat('a', 500))), 'VALIDATION', 'link too long');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","exercises":[{"name":"Squat","url":"data:text/html,x"}]}')$q$, 'VALIDATION', 'exercise data: link');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs","trainer_id":"f9200000-0000-0000-0000-000000000009"}')$q$, 'VALIDATION', 'trainer from another gym');
+  perform pg_temp.t119_expect($q$select timetable_save('{"id":"f9900000-0000-0000-0000-000000000000","day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs"}')$q$, 'NOT_FOUND', 'update unknown id');
+  if not (timetable_list('{}') ->> 'can_manage')::boolean then raise exception '11.9: owner can_manage'; end if;
+  if not exists (select 1 from audit_logs where action = 'timetable.entry_created' and entity_id = v_chest) then
+    raise exception '11.9: create not audited';
+  end if;
+
+  -- admin/staff read every entry; inactive only on request; day filter
+  if jsonb_array_length(timetable_list('{}') -> 'entries') <> 2 then raise exception '11.9: owner list'; end if;
+  if jsonb_array_length(timetable_list('{"include_inactive": true}') -> 'entries') <> 3 then raise exception '11.9: include_inactive'; end if;
+  select array_agg(e ->> 'title') into v_ids from jsonb_array_elements(timetable_list('{"day_of_week": 2}') -> 'entries') e;
+  if v_ids is distinct from array['Cardio + core'] then raise exception '11.9: day filter %', v_ids; end if;
+
+  -- trainer (designation) manages; desk staff cannot; granted desk can; revoked trainer cannot
+  perform test.login('f9000000-0000-0000-0000-000000000002');
+  if not (timetable_list('{}') ->> 'can_manage')::boolean then raise exception '11.9: trainer can_manage'; end if;
+  v := timetable_save(jsonb_build_object('id', v_chest, 'day_of_week', 1, 'start_time', '07:00', 'end_time', '08:30',
+    'title', 'Chest & triceps', 'exercises', jsonb_build_array(jsonb_build_object('name', 'Bench press', 'sets', 5, 'reps', '5'))));
+  if v ->> 'end_time' <> '08:30' or v ->> 'updated_by_name' <> 'Tara' or v ->> 'trainer_id' is not null or v ->> 'reference_url' is not null then
+    raise exception '11.9: trainer update %', v;
+  end if;
+  if not exists (select 1 from audit_logs where action = 'timetable.entry_updated' and entity_id = v_chest
+                   and actor_id = 'f9000000-0000-0000-0000-000000000002') then
+    raise exception '11.9: update not audited';
+  end if;
+
+  perform test.login('f9000000-0000-0000-0000-000000000003');
+  if (timetable_list('{}') ->> 'can_manage')::boolean then raise exception '11.9: desk staff can_manage'; end if;
+  if jsonb_array_length(timetable_list('{}') -> 'entries') <> 2 then raise exception '11.9: desk staff reads the timetable'; end if;
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs"}')$q$, 'FORBIDDEN', 'desk staff create');
+  perform pg_temp.t119_expect(format('select timetable_duplicate(%L, 3)', v_chest), 'FORBIDDEN', 'desk staff duplicate');
+  perform pg_temp.t119_expect(format('select timetable_delete(%L)', v_chest), 'FORBIDDEN', 'desk staff delete');
+
+  perform test.login('f9000000-0000-0000-0000-000000000005');
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs"}')$q$, 'FORBIDDEN', 'trainer with manage_timetable=false');
+
+  perform test.login('f9000000-0000-0000-0000-000000000004');
+  v_copy := (timetable_duplicate(v_chest, 3) ->> 'id')::uuid;
+  v := timetable_entry_json_internal(v_copy);
+  if (v ->> 'day_of_week')::int <> 3 or v ->> 'title' <> 'Chest & triceps' or v ->> 'end_time' <> '08:30'
+     or jsonb_array_length(v -> 'exercises') <> 1 then
+    raise exception '11.9: duplicate %', v;
+  end if;
+  perform pg_temp.t119_expect(format('select timetable_duplicate(%L, 9)', v_chest), 'VALIDATION', 'duplicate to day 9');
+  perform timetable_delete(v_copy);
+  if exists (select 1 from timetable_entries where id = v_copy)
+     or not exists (select 1 from audit_logs where action = 'timetable.entry_deleted' and entity_id = v_copy) then
+    raise exception '11.9: delete';
+  end if;
+
+  -- member: the same gym-wide timetable, active entries only, read-only
+  perform test.login('f9000000-0000-0000-0000-000000000006');
+  v := timetable_list('{"include_inactive": true}');
+  select array_agg(e ->> 'title' order by e ->> 'title') into v_ids from jsonb_array_elements(v -> 'entries') e;
+  if v_ids <> array['Cardio + core', 'Chest & triceps'] or (v ->> 'can_manage')::boolean then
+    raise exception '11.9: member sees %', v_ids;
+  end if;
+  perform pg_temp.t119_expect($q$select timetable_save('{"day_of_week":1,"start_time":"08:00","end_time":"09:00","title":"Legs"}')$q$, 'FORBIDDEN', 'member create');
+  perform pg_temp.t119_expect(format('select timetable_save(%L)', jsonb_build_object('id', v_chest, 'day_of_week', 1,
+    'start_time', '08:00', 'end_time', '09:00', 'title', 'Member edit')), 'FORBIDDEN', 'member update');
+  perform pg_temp.t119_expect(format('select timetable_delete(%L)', v_chest), 'FORBIDDEN', 'member delete');
+  perform pg_temp.t119_expect(format('select timetable_duplicate(%L, 4)', v_chest), 'FORBIDDEN', 'member duplicate');
+
+  -- a suspended member cannot read
+  perform test.login('f9000000-0000-0000-0000-000000000007');
+  perform pg_temp.t119_expect($q$select timetable_list('{}')$q$, 'FORBIDDEN', 'suspended member list');
+
+  -- another gym's admin sees nothing of this gym and cannot change it
+  perform test.login('f9000000-0000-0000-0000-000000000008');
+  if jsonb_array_length(timetable_list('{"include_inactive": true}') -> 'entries') <> 0 then raise exception '11.9: other gym reads entries'; end if;
+  perform pg_temp.t119_expect(format('select timetable_delete(%L)', v_chest), 'NOT_FOUND', 'other gym delete');
+  perform pg_temp.t119_expect(format('select timetable_duplicate(%L, 2)', v_chest), 'NOT_FOUND', 'other gym duplicate');
+  perform pg_temp.t119_expect(format('select timetable_save(%L)', jsonb_build_object('id', v_chest, 'day_of_week', 1,
+    'start_time', '08:00', 'end_time', '09:00', 'title', 'Hijack')), 'NOT_FOUND', 'other gym update');
+
+  -- signed out
+  perform test.logout();
+  perform pg_temp.t119_expect($q$select timetable_list('{}')$q$, 'FORBIDDEN', 'anonymous list');
+
+  -- the admin can grant/revoke manage_timetable
+  perform test.login('f9000000-0000-0000-0000-000000000001');
+  v := user_role_update_permissions('f9000000-0000-0000-0000-000000000003'::uuid, '{"manage_timetable": true}'::jsonb);
+  if not (v -> 'permissions' ->> 'manage_timetable')::boolean then raise exception '11.9: grant manage_timetable %', v; end if;
+  perform test.login('f9000000-0000-0000-0000-000000000003');
+  if not (timetable_list('{}') ->> 'can_manage')::boolean then raise exception '11.9: granted desk staff can_manage'; end if;
+  perform test.logout();
+end $$;
+
+-- RLS defence in depth (select granted only inside this rolled-back transaction)
+grant select on timetable_entries to authenticated;
+select test.login('f9000000-0000-0000-0000-000000000006');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from timetable_entries) <> 2 or exists (select 1 from timetable_entries where not is_active) then
+    raise exception '11.9: member RLS rows';
+  end if;
+end $$;
+reset role;
+select test.login('f9000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from timetable_entries) <> 3 then raise exception '11.9: staff RLS rows'; end if;
+end $$;
+reset role;
+select test.login('f9000000-0000-0000-0000-000000000008');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from timetable_entries) <> 0 then raise exception '11.9: other gym RLS rows'; end if;
+  raise notice '11.9 exercise timetable: ok';
+end $$;
+reset role;
+select test.logout();
+rollback;
+
+-- ===========================================================================
+-- 11.11 Fitness goals and goal reminders: isolation (members see only their
+-- own goals; staff/admin read-only, weight goals only with health_access),
+-- validation, progress, scheduler idempotency, preferences / opt-outs,
+-- own_click template activation, outbox withdrawal, merge.
+-- ===========================================================================
+begin;
+create function pg_temp.t1111_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  return sqlerrm;
+end $f$;
+
+create function pg_temp.t1111_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t1111_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.11: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+
+create temp table t1111_ids (k text primary key, id uuid not null);
+
+-- IST wall-clock time on business_today() + p_days (reminders are evaluated in Asia/Kolkata).
+create function pg_temp.t1111_at(p_days integer, p_time text) returns timestamptz language sql as $f$
+  select ((business_today() + p_days) + p_time::time) at time zone 'Asia/Kolkata';
+$f$;
+
+do $$
+declare
+  v_gym uuid := 'f1100000-0000-0000-0000-000000000001';
+  v_other uuid := 'f1100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('f1000000-0000-0000-0000-000000000001', 'goal.owner@example.test'),
+    ('f1000000-0000-0000-0000-000000000002', 'goal.admin2@example.test'),
+    ('f1000000-0000-0000-0000-000000000003', 'goal.staff@example.test'),
+    ('f1000000-0000-0000-0000-000000000004', 'goal.staffh@example.test'),
+    ('f1000000-0000-0000-0000-000000000005', 'goal.m1@example.test'),
+    ('f1000000-0000-0000-0000-000000000006', 'goal.m2@example.test'),
+    ('f1000000-0000-0000-0000-000000000007', 'goal.other@example.test'),
+    ('f1000000-0000-0000-0000-000000000008', 'goal.m3@example.test');
+  -- Gym 1: own_click with the gym's own number (WhatsApp template switched on);
+  -- gym 2: no own number (templates stay off).
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email, settings) values
+    (v_gym, 'Goal Gym LLP', 'Goal Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543210', 'goal@example.test',
+      '{"whatsapp_mode": "own_click", "whatsapp_own_number": "+919876500000"}'),
+    (v_other, 'Other Goal Gym LLP', 'Other Goal Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543211', 'goal2@example.test', '{}');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('f1000000-0000-0000-0000-000000000001', v_gym, 'goal.owner@example.test', 'Owner', 'active'),
+    ('f1000000-0000-0000-0000-000000000002', v_gym, 'goal.admin2@example.test', 'Admin No Health', 'active'),
+    ('f1000000-0000-0000-0000-000000000003', v_gym, 'goal.staff@example.test', 'Trainer', 'active'),
+    ('f1000000-0000-0000-0000-000000000004', v_gym, 'goal.staffh@example.test', 'Trainer Health', 'active'),
+    ('f1000000-0000-0000-0000-000000000005', v_gym, 'goal.m1@example.test', 'Goal Member One', 'active'),
+    ('f1000000-0000-0000-0000-000000000006', v_gym, 'goal.m2@example.test', 'Goal Member Two', 'active'),
+    ('f1000000-0000-0000-0000-000000000007', v_other, 'goal.other@example.test', 'Other Owner', 'active'),
+    ('f1000000-0000-0000-0000-000000000008', v_other, 'goal.m3@example.test', 'Other Gym Member', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('f1000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('f1000000-0000-0000-0000-000000000002', v_gym, 'admin', '{"health_access": false}'),
+    ('f1000000-0000-0000-0000-000000000003', v_gym, 'staff', '{}'),
+    ('f1000000-0000-0000-0000-000000000004', v_gym, 'staff', '{"health_access": true}'),
+    ('f1000000-0000-0000-0000-000000000005', v_gym, 'member', '{}'),
+    ('f1000000-0000-0000-0000-000000000006', v_gym, 'member', '{}'),
+    ('f1000000-0000-0000-0000-000000000007', v_other, 'admin', '{}'),
+    ('f1000000-0000-0000-0000-000000000008', v_other, 'member', '{}');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, email, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('f1200000-0000-0000-0000-000000000001', v_gym, 'RG-GOAL-0001', 'f1000000-0000-0000-0000-000000000005', 'Goal Member One', '+919811000001', null, 'EC', '+919811000091', current_date, 'active'),
+    ('f1200000-0000-0000-0000-000000000002', v_gym, 'RG-GOAL-0002', 'f1000000-0000-0000-0000-000000000006', 'Goal Member Two', '+919811000002', 'goal.m2@example.test', 'EC', '+919811000092', current_date, 'active'),
+    ('f1200000-0000-0000-0000-000000000003', v_other, 'RG-GOAL-0003', 'f1000000-0000-0000-0000-000000000008', 'Other Gym Member', '+919811000003', 'goal.m3@example.test', 'EC', '+919811000093', current_date, 'active');
+  -- member 1: WhatsApp + service updates on; member 2: everything on; member 3: WhatsApp on.
+  insert into notification_preferences (member_id, gym_id, whatsapp_enabled, email_enabled, service_updates, payment_reminders) values
+    ('f1200000-0000-0000-0000-000000000001', v_gym, true, true, true, true),
+    ('f1200000-0000-0000-0000-000000000002', v_gym, true, true, true, true),
+    ('f1200000-0000-0000-0000-000000000003', v_other, true, true, true, true);
+end $$;
+
+-- Privileges and catalogue
+do $$
+declare fn text;
+begin
+  foreach fn in array array['public.goal_my_list()', 'public.goal_save(uuid,jsonb)', 'public.goal_set_status(uuid,text)',
+    'public.goal_delete(uuid)', 'public.goal_checkin_save(uuid,jsonb)', 'public.goal_checkin_delete(uuid)',
+    'public.goal_notifications_my()', 'public.goal_list_for_member(uuid)'] loop
+    if not has_function_privilege('authenticated', fn, 'execute') or has_function_privilege('anon', fn, 'execute') then
+      raise exception '11.11: % must be executable by authenticated only', fn;
+    end if;
+  end loop;
+  foreach fn in array array['public.goal_reminders_due(timestamptz)', 'public.cron_goal_reminders()',
+    'public.goal_json_internal(uuid,integer)', 'public.goal_cancel_outbox_internal(uuid,text,text)',
+    'public.goal_reminder_templates_ensure_internal(uuid)', 'public.member_goals_follow_merge()'] loop
+    if has_function_privilege('authenticated', fn, 'execute') or has_function_privilege('anon', fn, 'execute') then
+      raise exception '11.11: % must not be executable by API roles', fn;
+    end if;
+  end loop;
+  if has_table_privilege('authenticated', 'public.member_goals', 'select')
+     or has_table_privilege('authenticated', 'public.member_goal_checkins', 'select')
+     or has_table_privilege('authenticated', 'public.member_goal_notifications', 'select') then
+    raise exception '11.11: goal tables must not be readable directly';
+  end if;
+  if exists (select 1 from pg_class where relname in ('member_goals', 'member_goal_checkins', 'member_goal_notifications')
+               and relnamespace = 'public'::regnamespace and not relrowsecurity) then
+    raise exception '11.11: goal tables need RLS';
+  end if;
+  if goal_progress_internal('decrease', 80, 70, 75) <> 50 or goal_progress_internal('decrease', 80, 70, 69) <> 100
+     or goal_progress_internal('decrease', 80, 70, 82) <> 0 or goal_progress_internal('increase', 0, 4, 3) <> 75
+     or goal_progress_internal('increase', 10, 13, 12.99) <> 99 or goal_reached_internal('increase', 13, 12.99)
+     or not goal_reached_internal('decrease', 70, 70) then
+    raise exception '11.11: progress rule';
+  end if;
+end $$;
+
+-- Member 1 creates goals; validation
+do $$
+declare
+  v jsonb;
+begin
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "weight", "start_value": 80, "target_value": 400}')$q$, 'VALIDATION', 'weight out of range');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "weight", "start_value": 80, "target_value": 80}')$q$, 'VALIDATION', 'target equals start');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "custom", "target_value": 5, "unit": "km"}')$q$, 'VALIDATION', 'custom needs a title');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 2.5}')$q$, 'VALIDATION', 'fractional workouts');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "custom", "title": "Run", "target_value": "abc", "unit": "km"}')$q$, 'VALIDATION', 'non-numeric target');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 4, "reminder": {"frequency": "weekly", "weekdays": []}}')$q$, 'VALIDATION', 'weekly without days');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 4, "reminder": {"frequency": "daily", "time": "07:10"}}')$q$, 'VALIDATION', 'time off the quarter hour');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 4, "reminder": {"frequency": "daily", "weekdays": [7]}}')$q$, 'VALIDATION', 'weekday 7');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 4, "target_date": "2000-01-01"}')$q$, 'VALIDATION', 'target date in the past');
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "attendance", "target_value": 4, "reminder": {"whatsapp": "yes"}}')$q$, 'VALIDATION', 'non-boolean channel');
+
+  v := goal_save(null, jsonb_build_object('goal_type', 'weight', 'start_value', 80, 'target_value', 70,
+    'target_date', business_today() + 60, 'reminder', jsonb_build_object('frequency', 'daily', 'time', '07:00', 'whatsapp', true, 'email', true, 'stale_after_days', 0)));
+  if v ->> 'title' <> 'Reach 70 kg' or v ->> 'unit' <> 'kg' or v ->> 'direction' <> 'decrease' or (v ->> 'progress_pct')::int <> 0
+     or v -> 'reminder' ->> 'frequency' <> 'daily' or v -> 'reminder' ->> 'time' <> '07:00' then
+    raise exception '11.11: weight goal json %', v;
+  end if;
+  insert into t1111_ids values ('w', (v ->> 'id')::uuid);
+  -- start 10 days ago so earlier check-ins are allowed
+  v := goal_save((v ->> 'id')::uuid, jsonb_build_object('start_date', business_today() - 10));
+  if (v ->> 'start_date')::date <> business_today() - 10 or (v ->> 'target_value')::numeric <> 70 then
+    raise exception '11.11: partial update lost values %', v;
+  end if;
+
+  v := goal_save(null, jsonb_build_object('goal_type', 'attendance', 'target_value', 4,
+    'reminder', jsonb_build_object('frequency', 'weekly', 'weekdays', jsonb_build_array(extract(dow from business_today() + 2)::int),
+      'time', '18:00', 'stale_after_days', 0)));
+  if v ->> 'title' <> 'Work out 4 times a week' or (v ->> 'start_value')::numeric <> 0 or v ->> 'unit' <> 'workouts/week' then
+    raise exception '11.11: attendance goal json %', v;
+  end if;
+  insert into t1111_ids values ('a', (v ->> 'id')::uuid);
+
+  v := goal_save(null, jsonb_build_object('goal_type', 'custom', 'title', 'Run 5 km', 'unit', 'km', 'start_value', 2,
+    'target_value', 5, 'target_date', business_today() + 20, 'reminder', jsonb_build_object('stale_after_days', 3)));
+  if v -> 'reminder' ->> 'frequency' <> 'off' or (v -> 'reminder' ->> 'deadline_nudges')::boolean is not true then
+    raise exception '11.11: custom goal defaults %', v;
+  end if;
+  insert into t1111_ids values ('c', (v ->> 'id')::uuid);
+  perform pg_temp.t1111_expect(format($q$select goal_save(%L, '{"goal_type": "weight"}')$q$, v ->> 'id'), 'VALIDATION', 'type change');
+
+  -- Progress check-ins (one per day; a second save replaces the day)
+  v := goal_checkin_save((select id from t1111_ids where k = 'w'), jsonb_build_object('checkin_date', business_today() - 5, 'value', 78));
+  v := goal_checkin_save((select id from t1111_ids where k = 'w'), jsonb_build_object('value', 76));
+  v := goal_checkin_save((select id from t1111_ids where k = 'w'), jsonb_build_object('value', 75, 'note', 'Felt good'));
+  if (v ->> 'current_value')::numeric <> 75 or (v ->> 'progress_pct')::int <> 50 or (v ->> 'checkin_count')::int <> 2
+     or (v ->> 'last_checkin_date')::date <> business_today() then
+    raise exception '11.11: check-in progress %', v;
+  end if;
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_save(%L, jsonb_build_object('checkin_date', business_today() + 1, 'value', 74))$q$,
+    (select id from t1111_ids where k = 'w')), 'VALIDATION', 'future check-in');
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_save(%L, jsonb_build_object('checkin_date', business_today() - 11, 'value', 74))$q$,
+    (select id from t1111_ids where k = 'w')), 'VALIDATION', 'check-in before start');
+  v := goal_checkin_delete((select c.id from member_goal_checkins c where c.goal_id = (select id from t1111_ids where k = 'w') and c.checkin_date = business_today()));
+  if (v ->> 'current_value')::numeric <> 78 or (v ->> 'progress_pct')::int <> 20 then raise exception '11.11: delete check-in %', v; end if;
+  v := goal_checkin_save((select id from t1111_ids where k = 'w'), jsonb_build_object('value', 75));
+  perform test.logout();
+end $$;
+
+-- Isolation: other members, staff (health-gated weight goals), other gyms
+do $$
+declare
+  v jsonb;
+  v_w uuid := (select id from t1111_ids where k = 'w');
+  v_logs integer;
+begin
+  perform test.login('f1000000-0000-0000-0000-000000000006');
+  if jsonb_array_length(goal_my_list()) <> 0 then raise exception '11.11: member 2 sees member 1 goals'; end if;
+  perform pg_temp.t1111_expect(format($q$select goal_save(%L, '{"title": "Hijack"}')$q$, v_w), 'NOT_FOUND', 'edit another member''s goal');
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_save(%L, '{"value": 60}')$q$, v_w), 'NOT_FOUND', 'log on another member''s goal');
+  perform pg_temp.t1111_expect(format($q$select goal_set_status(%L, 'abandoned')$q$, v_w), 'NOT_FOUND', 'status of another member''s goal');
+  perform pg_temp.t1111_expect(format($q$select goal_delete(%L)$q$, v_w), 'NOT_FOUND', 'delete another member''s goal');
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_delete(%L)$q$, (select id from member_goal_checkins where goal_id = v_w limit 1)), 'NOT_FOUND', 'delete another member''s check-in');
+  perform pg_temp.t1111_expect($q$select goal_list_for_member('f1200000-0000-0000-0000-000000000001')$q$, 'FORBIDDEN', 'member reads staff view');
+  -- RLS (defence in depth): even with table privileges a member sees only own rows
+  execute 'set local role authenticated';
+  begin
+    perform count(*) from member_goals;
+    raise exception '11.11: authenticated read member_goals directly';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  if jsonb_array_length(goal_my_list()) <> 3 then raise exception '11.11: member 1 own list'; end if;
+
+  -- staff without health access: weight goal hidden
+  perform test.login('f1000000-0000-0000-0000-000000000003');
+  perform pg_temp.t1111_expect($q$select goal_my_list()$q$, 'FORBIDDEN', 'staff goal_my_list');
+  perform pg_temp.t1111_expect(format($q$select goal_save(%L, '{"title": "Staff edit"}')$q$, v_w), 'FORBIDDEN', 'staff edits a goal');
+  v := goal_list_for_member('f1200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'goals') <> 2 or (v ->> 'hidden_count')::int <> 1 or not (v ->> 'health_restricted')::boolean
+     or v::text like '%"weight"%' then
+    raise exception '11.11: staff without health access %', v;
+  end if;
+  perform test.login('f1000000-0000-0000-0000-000000000002');
+  v := goal_list_for_member('f1200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'goals') <> 2 or (v ->> 'hidden_count')::int <> 1 then raise exception '11.11: admin without health %', v; end if;
+
+  -- with health access: everything, and the view is logged
+  select count(*) into v_logs from health_access_log where member_id = 'f1200000-0000-0000-0000-000000000001';
+  perform test.login('f1000000-0000-0000-0000-000000000004');
+  v := goal_list_for_member('f1200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'goals') <> 3 or (v ->> 'health_restricted')::boolean then raise exception '11.11: staff with health %', v; end if;
+  perform test.login('f1000000-0000-0000-0000-000000000001');
+  v := goal_list_for_member('f1200000-0000-0000-0000-000000000001');
+  if jsonb_array_length(v -> 'goals') <> 3 then raise exception '11.11: owner %', v; end if;
+  if (select count(*) from health_access_log where member_id = 'f1200000-0000-0000-0000-000000000001' and access_kind = 'history_view') <> v_logs + 2 then
+    raise exception '11.11: weight goal views were not logged as health access';
+  end if;
+
+  -- other gym
+  perform test.login('f1000000-0000-0000-0000-000000000007');
+  perform pg_temp.t1111_expect($q$select goal_list_for_member('f1200000-0000-0000-0000-000000000001')$q$, 'NOT_FOUND', 'other gym admin');
+  perform test.login('f1000000-0000-0000-0000-000000000008');
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_save(%L, '{"value": 60}')$q$, v_w), 'NOT_FOUND', 'other gym member');
+  perform test.logout();
+  perform pg_temp.t1111_expect($q$select goal_reminders_due(null)$q$, 'FORBIDDEN', 'scheduler without service role');
+end $$;
+
+-- Scheduler: timing rules, one per goal per day, idempotent re-runs
+do $$
+declare
+  v jsonb;
+  v_w uuid := (select id from t1111_ids where k = 'w');
+  v_a uuid := (select id from t1111_ids where k = 'a');
+  v_c uuid := (select id from t1111_ids where k = 'c');
+  v_m1 uuid := 'f1200000-0000-0000-0000-000000000001';
+  v_n record;
+begin
+  perform test.login_service();
+  v := goal_reminders_due(pg_temp.t1111_at(1, '06:45'));
+  if (v ->> 'in_app')::int <> 0 then raise exception '11.11: reminder before its time %', v; end if;
+
+  -- templates created per gym on the first run: WhatsApp on only in own_click with a number (11.8 rule)
+  if not exists (select 1 from notification_templates where gym_id = 'f1100000-0000-0000-0000-000000000001' and channel = 'whatsapp' and template_key::text = 'goal_reminder' and is_active)
+     or exists (select 1 from notification_templates where gym_id = 'f1100000-0000-0000-0000-000000000001' and channel = 'email' and template_key::text = 'goal_reminder' and is_active)
+     or exists (select 1 from notification_templates where gym_id = 'f1100000-0000-0000-0000-000000000002' and template_key::text = 'goal_reminder' and is_active)
+     or (select count(*) from notification_templates where template_key::text = 'goal_reminder'
+           and gym_id in ('f1100000-0000-0000-0000-000000000001', 'f1100000-0000-0000-0000-000000000002')) <> 4 then
+    raise exception '11.11: goal_reminder templates';
+  end if;
+
+  v := goal_reminders_due(pg_temp.t1111_at(1, '07:05'));
+  if (v ->> 'in_app')::int <> 1 or (v ->> 'whatsapp')::int <> 1 or (v ->> 'email')::int <> 0 then raise exception '11.11: first daily reminder %', v; end if;
+  select * into v_n from member_goal_notifications where goal_id = v_w;
+  if v_n.kind <> 'scheduled' or v_n.local_date <> business_today() + 1 or v_n.channels ->> 'whatsapp' <> 'queued'
+     or v_n.channels ->> 'email' <> 'no_email' or v_n.title <> 'Time to log your weight' or v_n.body not like 'Reach 70 kg:%70 kg.' then
+    raise exception '11.11: scheduled reminder row %', row_to_json(v_n);
+  end if;
+  if (select count(*) from notification_outbox where member_id = v_m1 and category::text = 'goal_reminder' and channel = 'whatsapp'
+        and status::text = 'ready_manual' and cycle_key = 'goal:' || v_w || ':scheduled:' || (business_today() + 1)::text) <> 1 then
+    raise exception '11.11: WhatsApp copy not queued once in the own-WhatsApp queue';
+  end if;
+  -- re-runs at the same time and later the same day do nothing
+  v := goal_reminders_due(pg_temp.t1111_at(1, '07:05'));
+  if (v ->> 'in_app')::int <> 0 then raise exception '11.11: re-run duplicated %', v; end if;
+  v := goal_reminders_due(pg_temp.t1111_at(1, '07:20'));
+  if (v ->> 'in_app')::int <> 0 or (select count(*) from member_goal_notifications where goal_id = v_w) <> 1
+     or (select count(*) from notification_outbox where member_id = v_m1 and category::text = 'goal_reminder') <> 1 then
+    raise exception '11.11: second run the same day duplicated %', v;
+  end if;
+
+  -- weekly goal fires on its weekday at 18:00; the daily one is more than 6 hours late by then
+  v := goal_reminders_due(pg_temp.t1111_at(2, '18:00'));
+  if (v ->> 'in_app')::int <> 1 or not exists (select 1 from member_goal_notifications where goal_id = v_a and kind = 'scheduled' and local_date = business_today() + 2)
+     or exists (select 1 from member_goal_notifications where goal_id = v_w and local_date = business_today() + 2) then
+    raise exception '11.11: weekly reminder / late window %', v;
+  end if;
+  if (select channels from member_goal_notifications where goal_id = v_a) <> '{"in_app": true}'::jsonb then
+    raise exception '11.11: in-app only goal queued a channel copy';
+  end if;
+  v := goal_reminders_due(pg_temp.t1111_at(3, '18:00'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_a and local_date = business_today() + 3) then
+    raise exception '11.11: weekly reminder fired on another weekday';
+  end if;
+
+  -- no check-in for 3 days -> stale nudge (it went out with the day-3 run), once per gap, repeating every 3 days
+  if not exists (select 1 from member_goal_notifications where goal_id = v_c and kind = 'stale' and local_date = business_today() + 3
+                   and slot_key = business_today()::text || ':1' and title = 'Keep your goal on track') then
+    raise exception '11.11: stale nudge missing %', (select jsonb_agg(to_jsonb(n)) from member_goal_notifications n where goal_id = v_c);
+  end if;
+  v := goal_reminders_due(pg_temp.t1111_at(4, '07:00'));
+  v := goal_reminders_due(pg_temp.t1111_at(5, '07:00'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_c and local_date in (business_today() + 4, business_today() + 5)) then
+    raise exception '11.11: stale nudge repeated before the next gap';
+  end if;
+  v := goal_reminders_due(pg_temp.t1111_at(6, '07:00'));
+  if not exists (select 1 from member_goal_notifications where goal_id = v_c and kind = 'stale' and local_date = business_today() + 6) then
+    raise exception '11.11: stale nudge did not repeat after another 3 days';
+  end if;
+  -- a check-in resets the gap
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  perform goal_checkin_save(v_c, jsonb_build_object('value', 3));
+  update member_goals set last_checkin_date = business_today() + 6 where id = v_c;  -- as if logged on day 6
+  perform test.login_service();
+  v := goal_reminders_due(pg_temp.t1111_at(8, '07:00'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_c and local_date = business_today() + 8) then
+    raise exception '11.11: stale nudge despite a recent check-in';
+  end if;
+
+  -- target date near: 7 days and 1 day before (deadline beats stale on the same day)
+  v := goal_reminders_due(pg_temp.t1111_at(13, '07:30'));
+  if not exists (select 1 from member_goal_notifications where goal_id = v_c and kind = 'deadline_7d' and local_date = business_today() + 13
+                   and slot_key = (business_today() + 20)::text and title = 'One week to go') then
+    raise exception '11.11: 7-day deadline nudge %', v;
+  end if;
+  v := goal_reminders_due(pg_temp.t1111_at(19, '07:30'));
+  v := goal_reminders_due(pg_temp.t1111_at(19, '09:00'));
+  if (select count(*) from member_goal_notifications where goal_id = v_c and kind = 'deadline_1d') <> 1 then
+    raise exception '11.11: 1-day deadline nudge';
+  end if;
+  -- after the target date: no scheduled or stale reminders
+  v := goal_reminders_due(pg_temp.t1111_at(25, '07:30'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_c and local_date = business_today() + 25) then
+    raise exception '11.11: reminder after the target date';
+  end if;
+  -- at most one per goal per day overall
+  if exists (select 1 from member_goal_notifications group by goal_id, local_date having count(*) > 1) then
+    raise exception '11.11: more than one reminder for a goal on a day';
+  end if;
+  perform test.logout();
+end $$;
+
+-- Preferences and opt-outs decide the WhatsApp/email copies (in-app always)
+do $$
+declare
+  v jsonb;
+  v_w uuid := (select id from t1111_ids where k = 'w');
+  v_m1 uuid := 'f1200000-0000-0000-0000-000000000001';
+  v_m2_goal uuid;
+  v_m3_goal uuid;
+  v_before integer;
+begin
+  select count(*) into v_before from notification_outbox where member_id = v_m1 and category::text = 'goal_reminder';
+  update notification_preferences set whatsapp_enabled = false where member_id = v_m1;
+  perform test.login_service();
+  perform goal_reminders_due(pg_temp.t1111_at(30, '07:00'));
+  update notification_preferences set whatsapp_enabled = true, service_updates = false where member_id = v_m1;
+  perform goal_reminders_due(pg_temp.t1111_at(31, '07:00'));
+  update notification_preferences set service_updates = true, paused_until = business_today() + 40 where member_id = v_m1;
+  perform goal_reminders_due(pg_temp.t1111_at(32, '07:00'));
+  if (select string_agg(channels ->> 'whatsapp', ',' order by local_date) from member_goal_notifications
+      where goal_id = v_w and local_date between business_today() + 30 and business_today() + 32) <> 'whatsapp_off,service_updates_off,paused' then
+    raise exception '11.11: opt-outs not respected: %', (select jsonb_agg(channels order by local_date) from member_goal_notifications where goal_id = v_w);
+  end if;
+  if (select count(*) from notification_outbox where member_id = v_m1 and category::text = 'goal_reminder') <> v_before then
+    raise exception '11.11: a copy was queued despite an opt-out';
+  end if;
+  update notification_preferences set paused_until = null where member_id = v_m1;
+
+  -- member 2 (email on file) and the other gym's member: inactive templates are not used
+  perform test.login('f1000000-0000-0000-0000-000000000006');
+  v := goal_save(null, '{"goal_type": "attendance", "target_value": 3, "reminder": {"frequency": "daily", "time": "08:00", "email": true, "stale_after_days": 0}}');
+  v_m2_goal := (v ->> 'id')::uuid;
+  perform test.login('f1000000-0000-0000-0000-000000000008');
+  v := goal_save(null, '{"goal_type": "attendance", "target_value": 3, "reminder": {"frequency": "daily", "time": "08:00", "whatsapp": true, "stale_after_days": 0}}');
+  v_m3_goal := (v ->> 'id')::uuid;
+  perform test.login_service();
+  perform goal_reminders_due(pg_temp.t1111_at(33, '08:00'));
+  if (select channels ->> 'email' from member_goal_notifications where goal_id = v_m2_goal) <> 'template_inactive'
+     or (select channels ->> 'whatsapp' from member_goal_notifications where goal_id = v_m3_goal) <> 'template_inactive' then
+    raise exception '11.11: inactive templates %', (select jsonb_agg(channels) from member_goal_notifications where goal_id in (v_m2_goal, v_m3_goal));
+  end if;
+  update notification_templates set is_active = true
+  where gym_id = 'f1100000-0000-0000-0000-000000000001' and channel = 'email' and template_key::text = 'goal_reminder';
+  perform goal_reminders_due(pg_temp.t1111_at(34, '08:00'));
+  if (select channels ->> 'email' from member_goal_notifications where goal_id = v_m2_goal and local_date = business_today() + 34) <> 'queued'
+     or not exists (select 1 from notification_outbox where member_id = 'f1200000-0000-0000-0000-000000000002' and channel = 'email'
+                      and category::text = 'goal_reminder' and status = 'scheduled') then
+    raise exception '11.11: active email template not used';
+  end if;
+
+  -- in-app feed: own reminders only, due ones only
+  update member_goal_notifications set due_at = now() - interval '1 hour' where member_id = 'f1200000-0000-0000-0000-000000000002';
+  perform test.login('f1000000-0000-0000-0000-000000000006');
+  v := goal_notifications_my();
+  if jsonb_array_length(v) <> 2 or exists (select 1 from jsonb_array_elements(v) e where (e ->> 'goal_id')::uuid <> v_m2_goal) then
+    raise exception '11.11: in-app feed %', v;
+  end if;
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  if jsonb_array_length(goal_notifications_my()) <> 0 then raise exception '11.11: future reminders shown in-app'; end if;
+
+  -- switching a channel off / finishing a goal withdraws queued copies; finished goals get no reminders
+  perform test.login('f1000000-0000-0000-0000-000000000006');
+  perform goal_save(v_m2_goal, '{"reminder": {"email": false}}');
+  if exists (select 1 from notification_outbox where member_id = 'f1200000-0000-0000-0000-000000000002' and category::text = 'goal_reminder' and status = 'scheduled') then
+    raise exception '11.11: switching email off left a queued copy';
+  end if;
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  v := goal_set_status(v_w, 'achieved');
+  if v ->> 'status' <> 'achieved' or v ->> 'achieved_at' is null then raise exception '11.11: achieved %', v; end if;
+  if exists (select 1 from notification_outbox where member_id = v_m1 and category::text = 'goal_reminder' and status in ('scheduled', 'ready_manual')) then
+    raise exception '11.11: achieving a goal left queued copies';
+  end if;
+  perform pg_temp.t1111_expect(format($q$select goal_checkin_save(%L, '{"value": 70}')$q$, v_w), 'CONFLICT', 'check-in on an achieved goal');
+  perform test.login_service();
+  perform goal_reminders_due(pg_temp.t1111_at(35, '08:00'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_w and local_date = business_today() + 35) then
+    raise exception '11.11: reminder for an achieved goal';
+  end if;
+  -- a cancelled member gets nothing
+  update members set status = 'cancelled' where id = 'f1200000-0000-0000-0000-000000000002';
+  perform goal_reminders_due(pg_temp.t1111_at(36, '08:00'));
+  if exists (select 1 from member_goal_notifications where goal_id = v_m2_goal and local_date = business_today() + 36) then
+    raise exception '11.11: reminder for a cancelled member';
+  end if;
+  perform test.logout();
+end $$;
+
+-- Delete, active-goal limit, merge moves goals to the kept record
+do $$
+declare
+  v jsonb;
+  i integer;
+  v_goal uuid;
+begin
+  perform test.login('f1000000-0000-0000-0000-000000000005');
+  perform goal_delete((select id from t1111_ids where k = 'a'));
+  if exists (select 1 from member_goals where id = (select id from t1111_ids where k = 'a'))
+     or exists (select 1 from member_goal_notifications where goal_id = (select id from t1111_ids where k = 'a')) then
+    raise exception '11.11: delete left rows';
+  end if;
+  if not exists (select 1 from audit_logs where action = 'goal.deleted' and entity_id = (select id from t1111_ids where k = 'a')) then
+    raise exception '11.11: delete not audited';
+  end if;
+  for i in 1 .. 9 loop
+    perform goal_save(null, jsonb_build_object('goal_type', 'custom', 'title', 'Push-ups ' || i, 'unit', 'push-ups', 'target_value', 100));
+  end loop;
+  perform pg_temp.t1111_expect($q$select goal_save(null, '{"goal_type": "custom", "title": "One too many", "unit": "x", "target_value": 1}')$q$, 'CONFLICT', 'eleventh active goal');
+  -- a weight goal without a start value starts from the latest body measurement (11.10)
+  perform goal_set_status((select id from member_goals where member_id = 'f1200000-0000-0000-0000-000000000001' and title = 'Push-ups 9'), 'abandoned');
+  insert into body_measurements (gym_id, member_id, measured_on, height_cm, weight_kg)
+  values ('f1100000-0000-0000-0000-000000000001', 'f1200000-0000-0000-0000-000000000001', business_today() - 1, 170, 82.4);
+  v := goal_save(null, '{"goal_type": "weight", "target_value": 75}');
+  if (v ->> 'start_value')::numeric <> 82.4 or (v ->> 'current_value')::numeric <> 82.4 then
+    raise exception '11.11: weight goal did not start from the latest body measurement %', v;
+  end if;
+
+  insert into members (id, gym_id, member_code, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status)
+  values ('f1200000-0000-0000-0000-000000000009', 'f1100000-0000-0000-0000-000000000001', 'RG-GOAL-0009', 'Goal Duplicate', '+919811000009', 'EC', '+919811000099', current_date, 'active');
+  insert into member_goals (gym_id, member_id, goal_type, title, unit, direction, start_value, target_value, current_value, start_date)
+  values ('f1100000-0000-0000-0000-000000000001', 'f1200000-0000-0000-0000-000000000009', 'custom', 'Plank', 'minutes', 'increase', 1, 5, 1, current_date)
+  returning id into v_goal;
+  insert into member_goal_checkins (gym_id, goal_id, member_id, checkin_date, value)
+  values ('f1100000-0000-0000-0000-000000000001', v_goal, 'f1200000-0000-0000-0000-000000000009', current_date, 2);
+  perform test.login('f1000000-0000-0000-0000-000000000001');
+  perform member_merge('f1200000-0000-0000-0000-000000000009', 'f1200000-0000-0000-0000-000000000001', 'Same person registered twice');
+  if (select member_id from member_goals where id = v_goal) <> 'f1200000-0000-0000-0000-000000000001'
+     or exists (select 1 from member_goal_checkins where member_id = 'f1200000-0000-0000-0000-000000000009') then
+    raise exception '11.11: merge did not move goals';
+  end if;
+  perform test.logout();
+  raise notice '11.11 fitness goals and goal reminders: ok';
+end $$;
+rollback;
+
+-- ===========================================================================
+-- 11.12 Preferred language: own profile only, validated, returned by
+-- app_bootstrap; suspended and signed-out callers are refused.
+-- ===========================================================================
+begin;
+insert into auth.users (id, email) values
+  ('fc000000-0000-0000-0000-000000000001', 'lang.owner@example.test'),
+  ('fc000000-0000-0000-0000-000000000002', 'lang.member@example.test'),
+  ('fc000000-0000-0000-0000-000000000003', 'lang.staff@example.test'),
+  ('fc000000-0000-0000-0000-000000000004', 'lang.suspended@example.test');
+insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+  ('fc100000-0000-0000-0000-000000000001', 'Lang Gym LLP', 'Lang Gym', 'Street', 'Pune', 'MH', '411001', '+919876512001', 'lang@example.test');
+insert into profiles (id, gym_id, email, display_name, account_status) values
+  ('fc000000-0000-0000-0000-000000000001', 'fc100000-0000-0000-0000-000000000001', 'lang.owner@example.test', 'Lang Owner', 'active'),
+  ('fc000000-0000-0000-0000-000000000002', 'fc100000-0000-0000-0000-000000000001', 'lang.member@example.test', 'Lang Member', 'active'),
+  ('fc000000-0000-0000-0000-000000000003', 'fc100000-0000-0000-0000-000000000001', 'lang.staff@example.test', 'Lang Staff', 'active'),
+  ('fc000000-0000-0000-0000-000000000004', 'fc100000-0000-0000-0000-000000000001', 'lang.suspended@example.test', 'Lang Suspended', 'suspended');
+insert into user_roles (user_id, gym_id, role) values
+  ('fc000000-0000-0000-0000-000000000001', 'fc100000-0000-0000-0000-000000000001', 'admin'),
+  ('fc000000-0000-0000-0000-000000000002', 'fc100000-0000-0000-0000-000000000001', 'member'),
+  ('fc000000-0000-0000-0000-000000000003', 'fc100000-0000-0000-0000-000000000001', 'staff'),
+  ('fc000000-0000-0000-0000-000000000004', 'fc100000-0000-0000-0000-000000000001', 'member');
+
+create function pg_temp.t1112_expect(p_sql text, p_code text, p_label text) returns void language plpgsql as $f$
+begin
+  begin
+    execute p_sql;
+  exception
+    when sqlstate 'P0001' then
+      if sqlerrm <> p_code then raise exception '11.12 %: expected %, got % (%)', p_label, p_code, sqlerrm, p_sql; end if;
+      return;
+    when insufficient_privilege then
+      if p_code <> 'DENIED' then raise exception '11.12 %: expected %, got DENIED', p_label, p_code; end if;
+      return;
+  end;
+  raise exception '11.12 %: expected %, but it succeeded', p_label, p_code;
+end $f$;
+grant execute on function pg_temp.t1112_expect(text, text, text) to anon, authenticated;
+
+-- new and existing profiles start with no choice (= English)
+do $$
+begin
+  if exists (select 1 from profiles where id::text like 'fc000000-%' and preferred_language is not null) then
+    raise exception '11.12: preferred_language must default to null';
+  end if;
+  begin
+    update profiles set preferred_language = 'fr' where id = 'fc000000-0000-0000-0000-000000000001';
+    raise exception '11.12: check constraint accepted fr';
+  exception when check_violation then null;
+  end;
+end $$;
+
+-- a member sets their own language; bootstrap returns it; nobody else changes
+select test.login('fc000000-0000-0000-0000-000000000002');
+set local role authenticated;
+do $$
+declare v jsonb;
+begin
+  if app_bootstrap() -> 'user' ->> 'preferred_language' is not null then raise exception '11.12: bootstrap before choice'; end if;
+  v := profile_set_language(' MR ');
+  if v ->> 'preferred_language' <> 'mr' then raise exception '11.12: member set %', v; end if;
+  if app_bootstrap() -> 'user' ->> 'preferred_language' <> 'mr' then raise exception '11.12: bootstrap after choice'; end if;
+  perform profile_set_language('hi');
+  perform pg_temp.t1112_expect($q$select profile_set_language('fr')$q$, 'VALIDATION', 'unsupported language');
+  perform pg_temp.t1112_expect($q$select profile_set_language(null)$q$, 'VALIDATION', 'null language');
+  -- no direct writes to profiles from the client
+  perform pg_temp.t1112_expect($q$update profiles set preferred_language = 'en' where id = 'fc000000-0000-0000-0000-000000000002'$q$, 'DENIED', 'direct update');
+end $$;
+reset role;
+
+-- staff and the owner set only their own row
+select test.login('fc000000-0000-0000-0000-000000000003');
+set local role authenticated;
+select profile_set_language('mr');
+reset role;
+select test.login('fc000000-0000-0000-0000-000000000001');
+set local role authenticated;
+select profile_set_language('en');
+reset role;
+do $$
+begin
+  if (select preferred_language from profiles where id = 'fc000000-0000-0000-0000-000000000002') <> 'hi'
+     or (select preferred_language from profiles where id = 'fc000000-0000-0000-0000-000000000003') <> 'mr'
+     or (select preferred_language from profiles where id = 'fc000000-0000-0000-0000-000000000001') <> 'en'
+     or (select preferred_language from profiles where id = 'fc000000-0000-0000-0000-000000000004') is not null then
+    raise exception '11.12: a call changed someone else''s language';
+  end if;
+end $$;
+
+-- suspended account, anonymous caller and the function signature (no user id argument)
+select test.login('fc000000-0000-0000-0000-000000000004');
+set local role authenticated;
+select pg_temp.t1112_expect($q$select profile_set_language('hi')$q$, 'FORBIDDEN', 'suspended account');
+reset role;
+select test.logout();
+set local role anon;
+select pg_temp.t1112_expect($q$select profile_set_language('hi')$q$, 'DENIED', 'anonymous');
+reset role;
+do $$
+begin
+  if (select preferred_language from profiles where id = 'fc000000-0000-0000-0000-000000000004') is not null then
+    raise exception '11.12: suspended/anonymous call changed a profile';
+  end if;
+  if (select count(*) from pg_proc where proname = 'profile_set_language' and pronamespace = 'public'::regnamespace) <> 1
+     or to_regprocedure('public.profile_set_language(text)') is null then
+    raise exception '11.12: profile_set_language must take only the language (no user id)';
+  end if;
+  raise notice '11.12 preferred language: ok';
 end $$;
 rollback;

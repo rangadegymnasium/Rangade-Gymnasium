@@ -1,5 +1,6 @@
 import type React from 'react';
 import { cn } from './cn';
+import { useT } from '@/lib/i18n';
 
 export interface TimelineItem {
   id: string;
@@ -23,9 +24,10 @@ const dot = {
 };
 
 /** Vertical activity timeline (payments, renewals, audit, attendance history). */
-export function Timeline({ items, className, label = 'Activity' }: { items: TimelineItem[]; className?: string; label?: string }) {
+export function Timeline({ items, className, label }: { items: TimelineItem[]; className?: string; label?: string }) {
+  const t = useT();
   return (
-    <ol aria-label={label} className={cn('relative', className)}>
+    <ol aria-label={label ?? t('common.activity')} className={cn('relative', className)}>
       {items.map((item, i) => (
         <li key={item.id} className="relative flex gap-3 pb-5 last:pb-0">
           {i < items.length - 1 && <span aria-hidden className="absolute left-4 top-9 -ml-px h-[calc(100%-2.25rem)] w-0.5 bg-line" />}

@@ -21,22 +21,23 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import { DeskOrderDialog } from '@/components/upi/desk-order-dialog';
-import { UPI_STATUS_LABEL, UpiOrderPanel, UpiStatusChip, upiKeys } from '@/components/upi/upi-order-panel';
+import { upiStatusLabel, UpiOrderPanel, UpiStatusChip, upiKeys } from '@/components/upi/upi-order-panel';
 import { RejectUpiDialog, VerifyUpiDialog } from '@/components/upi/verify-dialogs';
 import { useUpiConfig } from '@/components/upi/use-upi-config';
 import type { UpiOrder, UpiOrderChannel, UpiOrderFilters, UpiOrderStatus } from '@/types/upi';
 import { TotalsStrip, useDebouncedUrlSearch, useUrlFilters } from '../finance/shared';
+import { T, translate, useT } from '@/lib/i18n';
 
 const PAGE_SIZE = 25;
-const STATUS_OPTIONS: Array<{ value: UpiOrderFilters['status'] & string; label: string }> = [
-  { value: 'submitted', label: UPI_STATUS_LABEL.submitted },
-  { value: 'pending', label: UPI_STATUS_LABEL.pending },
-  { value: 'open', label: 'Open (awaiting payment or verification)' },
-  { value: 'verified', label: UPI_STATUS_LABEL.verified },
-  { value: 'rejected', label: UPI_STATUS_LABEL.rejected },
-  { value: 'expired', label: UPI_STATUS_LABEL.expired },
-  { value: 'cancelled', label: UPI_STATUS_LABEL.cancelled },
-  { value: 'all', label: 'All orders' },
+const statusOptions = (): Array<{ value: UpiOrderFilters['status'] & string; label: string }> => [
+  { value: 'submitted', label: upiStatusLabel('submitted') },
+  { value: 'pending', label: upiStatusLabel('pending') },
+  { value: 'open', label: translate('adminFinance.upi.statusOpen') },
+  { value: 'verified', label: upiStatusLabel('verified') },
+  { value: 'rejected', label: upiStatusLabel('rejected') },
+  { value: 'expired', label: upiStatusLabel('expired') },
+  { value: 'cancelled', label: upiStatusLabel('cancelled') },
+  { value: 'all', label: translate('adminFinance.upi.statusAll') },
 ];
 
 /** Admin permission check mirroring upi_can_verify(): admins unless verify_upi_payments is switched off. */
@@ -48,6 +49,7 @@ export function useCanVerifyUpi(): boolean {
 
 /** /admin/payments/upi: UPI payments awaiting verification + desk orders. */
 export default function AdminUpiVerification() {
+  const t = useT();
   const { user } = useAuth();
   const canVerify = useCanVerifyUpi();
   const qc = useQueryClient();
@@ -75,7 +77,7 @@ export default function AdminUpiVerification() {
     refetchInterval: 60_000,
   });
 
-  if (user?.role !== 'admin') return <PermissionDenied description="UPI verification is for the gym administrator." backTo="/" />;
+  if (user?.role !== 'admin') return <PermissionDenied description={t('adminFinance.upi.denied')} backTo="/" />;
 
   const counts = list.data?.counts;
   const activeCount = [values.q, values.from, values.to].filter(Boolean).length + (values.via !== 'all' ? 1 : 0) + (values.status !== 'submitted' ? 1 : 0);
@@ -85,36 +87,36 @@ export default function AdminUpiVerification() {
     <div className="flex flex-wrap justify-end gap-1" onClick={(event) => event.stopPropagation()}>
       {order.status === 'submitted' && canVerify && (
         <>
-          <Button size="sm" leftIcon={<CheckCircle2 aria-hidden className="size-4" />} onClick={() => setVerifying(order)}>Verify</Button>
-          <Button size="sm" variant="outline" leftIcon={<XCircle aria-hidden className="size-4" />} onClick={() => setRejecting(order)}>Reject</Button>
+          <Button size="sm" leftIcon={<CheckCircle2 aria-hidden className="size-4" />} onClick={() => setVerifying(order)}>{t('adminFinance.upi.verify')}</Button>
+          <Button size="sm" variant="outline" leftIcon={<XCircle aria-hidden className="size-4" />} onClick={() => setRejecting(order)}>{t('adminFinance.upi.reject')}</Button>
         </>
       )}
-      <Button size="sm" variant="ghost" aria-label={`Open order ${order.order_ref}`} onClick={() => setViewing(order)}><Eye aria-hidden className="size-4" /></Button>
+      <Button size="sm" variant="ghost" aria-label={t('adminFinance.upi.openOrder', { ref: order.order_ref })} onClick={() => setViewing(order)}><Eye aria-hidden className="size-4" /></Button>
     </div>
   );
 
   const columns: DataTableColumn<UpiOrder>[] = [
     {
-      id: 'order', header: 'Order', cell: (o) => (
+      id: 'order', header: t('adminFinance.upi.order'), cell: (o) => (
         <div>
           <div className="font-medium tabular">{o.order_ref}</div>
-          <div className="text-xs text-muted">{o.created_via === 'desk' ? 'Desk' : 'Member app'} · {formatDateTime(o.created_at)}</div>
+          <div className="text-xs text-muted">{t(o.created_via === 'desk' ? 'adminFinance.upi.desk' : 'adminFinance.upi.memberApp')} · {formatDateTime(o.created_at)}</div>
         </div>
       ),
     },
     {
-      id: 'member', header: 'Member', cell: (o) => (
+      id: 'member', header: t('adminFinance.labels.member'), cell: (o) => (
         <div>
           <Link to={`/admin/members/${o.member_id}`} className="font-medium hover:underline" onClick={(event) => event.stopPropagation()}>{o.member_name}</Link>
           <div className="text-xs text-muted tabular">{o.member_code}{o.member_phone ? ` · ${o.member_phone}` : ''}</div>
         </div>
       ),
     },
-    { id: 'plan', header: 'Plan', hideBelow: 'lg', cell: (o) => <div><div>{o.plan_name}</div><div className="text-xs text-muted">{o.kind === 'renewal' ? 'Renewal' : 'New'}{o.coupon_code ? ` · ${o.coupon_code}` : ''}</div></div> },
-    { id: 'amount', header: 'Amount', numeric: true, cell: (o) => <span className="font-semibold tabular">{formatINR(o.amount_minor, { showPaise: true })}</span> },
-    { id: 'utr', header: 'UTR', cell: (o) => o.utr ? <span className="font-medium tracking-wider tabular">{o.utr}</span> : <span className="text-muted">—</span> },
+    { id: 'plan', header: t('adminFinance.labels.plan'), hideBelow: 'lg', cell: (o) => <div><div>{o.plan_name}</div><div className="text-xs text-muted">{t(o.kind === 'renewal' ? 'adminFinance.upi.renewal' : 'adminFinance.upi.new')}{o.coupon_code ? ` · ${o.coupon_code}` : ''}</div></div> },
+    { id: 'amount', header: t('adminFinance.labels.amount'), numeric: true, cell: (o) => <span className="font-semibold tabular">{formatINR(o.amount_minor, { showPaise: true })}</span> },
+    { id: 'utr', header: t('adminFinance.upi.utr'), cell: (o) => o.utr ? <span className="font-medium tracking-wider tabular">{o.utr}</span> : <span className="text-muted">—</span> },
     {
-      id: 'status', header: 'Status', cell: (o) => (
+      id: 'status', header: t('adminFinance.labels.status'), cell: (o) => (
         <div className="flex flex-col items-start gap-1">
           <UpiStatusChip status={o.status} />
           {o.status === 'submitted' && o.submitted_at && <span className="text-xs text-muted">{timeAgo(o.submitted_at)}</span>}
@@ -123,56 +125,56 @@ export default function AdminUpiVerification() {
         </div>
       ),
     },
-    { id: 'actions', header: <span className="sr-only">Actions</span>, cell: actions },
+    { id: 'actions', header: <span className="sr-only">{t('common.actions')}</span>, cell: actions },
   ];
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="UPI verification"
-        description="Check each UTR against the gym’s UPI app or bank statement before verifying. Nothing is recorded until you verify."
+        title={t('adminFinance.upi.title')}
+        description={t('adminFinance.upi.description')}
         backTo="/admin/payments"
-        backLabel="Payments"
+        backLabel={t('adminFinance.upi.backLabel')}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/admin/settings?section=upi" className={buttonStyles({ variant: 'secondary' })}><Settings2 aria-hidden className="size-4" /> UPI settings</Link>
-            <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setDeskOpen(true)} disabled={!config.data?.enabled}>New desk order</Button>
+            <Link to="/admin/settings?section=upi" className={buttonStyles({ variant: 'secondary' })}><Settings2 aria-hidden className="size-4" /> {t('adminFinance.upi.settings')}</Link>
+            <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setDeskOpen(true)} disabled={!config.data?.enabled}>{t('adminFinance.upi.newDeskOrder')}</Button>
           </div>
         }
       />
 
       {config.data && !config.data.enabled && (
-        <Notice tone="warn" title="UPI payments are switched off">
-          Add the gym’s UPI ID and payee name in <Link to="/admin/settings?section=upi" className="font-medium underline">Settings → UPI payments</Link> to accept orders.
+        <Notice tone="warn" title={t('adminFinance.upi.offTitle')}>
+          <T k="adminFinance.upi.offBody" values={{ link: <Link to="/admin/settings?section=upi" className="font-medium underline">{t('adminFinance.upi.offLink')}</Link> }} />
         </Notice>
       )}
       {!canVerify && (
-        <Notice tone="info" title="View only">You can see UPI orders, but verifying or rejecting needs the “Verify UPI payments” permission.</Notice>
+        <Notice tone="info" title={t('adminFinance.upi.viewOnlyTitle')}>{t('adminFinance.upi.viewOnlyBody')}</Notice>
       )}
 
       <TotalsStrip
         items={[
-          { label: 'Awaiting verification', value: counts?.submitted ?? '—', tone: (counts?.submitted ?? 0) > 0 ? 'warn' : 'default' },
-          { label: 'Awaiting payment', value: counts?.pending ?? '—' },
-          { label: 'Verified', value: counts?.verified ?? '—', tone: 'positive' },
-          { label: 'Rejected / expired', value: counts ? counts.rejected + counts.expired : '—' },
+          { label: t('adminFinance.upi.awaitingVerification'), value: counts?.submitted ?? '—', tone: (counts?.submitted ?? 0) > 0 ? 'warn' : 'default' },
+          { label: t('adminFinance.upi.awaitingPayment'), value: counts?.pending ?? '—' },
+          { label: t('adminFinance.upi.verified'), value: counts?.verified ?? '—', tone: 'positive' },
+          { label: t('adminFinance.upi.rejectedExpired'), value: counts ? counts.rejected + counts.expired : '—' },
         ]}
       />
 
       <FilterBar
-        search={{ value: search, onChange: setSearch, placeholder: 'Order ref, UTR, member name or ID', label: 'Search UPI orders' }}
+        search={{ value: search, onChange: setSearch, placeholder: t('adminFinance.upi.searchPlaceholder'), label: t('adminFinance.upi.searchLabel') }}
         activeCount={activeCount}
         onClear={clear}
       >
-        <Select aria-label="Status" value={values.status} onChange={(event) => set({ status: event.target.value })} options={STATUS_OPTIONS} className="sm:w-56" />
-        <Select aria-label="Created in" value={values.via} onChange={(event) => set({ via: event.target.value })}
-          options={[{ value: 'all', label: 'Member app and desk' }, { value: 'member', label: 'Member app' }, { value: 'desk', label: 'Desk' }]} className="sm:w-48" />
-        <DateInput aria-label="Created from" value={values.from} onChange={(event) => set({ from: event.target.value })} className="sm:w-40" />
-        <DateInput aria-label="Created to" value={values.to} onChange={(event) => set({ to: event.target.value })} className="sm:w-40" />
+        <Select aria-label={t('adminFinance.labels.status')} value={values.status} onChange={(event) => set({ status: event.target.value })} options={statusOptions()} className="sm:w-56" />
+        <Select aria-label={t('adminFinance.upi.createdIn')} value={values.via} onChange={(event) => set({ via: event.target.value })}
+          options={[{ value: 'all', label: t('adminFinance.upi.appAndDesk') }, { value: 'member', label: t('adminFinance.upi.memberApp') }, { value: 'desk', label: t('adminFinance.upi.desk') }]} className="sm:w-48" />
+        <DateInput aria-label={t('adminFinance.upi.createdFrom')} value={values.from} onChange={(event) => set({ from: event.target.value })} className="sm:w-40" />
+        <DateInput aria-label={t('adminFinance.upi.createdTo')} value={values.to} onChange={(event) => set({ to: event.target.value })} className="sm:w-40" />
       </FilterBar>
 
       <DataTable
-        caption="UPI payment orders"
+        caption={t('adminFinance.upi.caption')}
         columns={columns}
         rows={list.data?.rows}
         getRowId={(o) => o.id}
@@ -180,14 +182,14 @@ export default function AdminUpiVerification() {
         error={list.error}
         onRetry={() => void list.refetch()}
         onRowClick={(o) => setViewing(o)}
-        emptyTitle={values.status === 'submitted' ? 'No UPI payments awaiting verification' : 'No UPI orders match these filters'}
-        emptyDescription={values.status === 'submitted' ? 'New UTRs from members and the desk will appear here.' : 'Try clearing the filters.'}
+        emptyTitle={t(values.status === 'submitted' ? 'adminFinance.upi.emptySubmitted' : 'adminFinance.upi.emptyFiltered')}
+        emptyDescription={t(values.status === 'submitted' ? 'adminFinance.upi.emptySubmittedHint' : 'adminFinance.labels.tryClearing')}
         pagination={{ page, pageSize: PAGE_SIZE, total: list.data?.total ?? 0, onPageChange: (next) => set({ page: String(next) }) }}
         renderMobileRow={(o) => (
           <ListItem
             onClick={() => setViewing(o)}
             title={<>{o.member_name} · <span className="tabular">{formatINR(o.amount_minor)}</span></>}
-            subtitle={<span className="tabular">{o.order_ref}{o.utr ? ` · UTR ${o.utr}` : ''}</span>}
+            subtitle={<span className="tabular">{o.order_ref}{o.utr ? ` · ${t('adminFinance.upi.utrValue', { utr: o.utr })}` : ''}</span>}
             trailing={<UpiStatusChip status={o.status as UpiOrderStatus} />}
           />
         )}
@@ -200,14 +202,14 @@ export default function AdminUpiVerification() {
         open={Boolean(viewing)}
         onOpenChange={(open) => { if (!open) setViewing(null); }}
         size="lg"
-        title={viewing ? `Order ${viewing.order_ref}` : 'Order'}
+        title={viewing ? t('adminFinance.upi.orderTitle', { ref: viewing.order_ref }) : t('adminFinance.upi.order')}
         footer={
           viewing?.status === 'submitted' && canVerify ? (
             <>
-              <Button variant="outline" onClick={() => { setRejecting(viewing); setViewing(null); }}>Reject</Button>
-              <Button onClick={() => { setVerifying(viewing); setViewing(null); }}>Verify</Button>
+              <Button variant="outline" onClick={() => { setRejecting(viewing); setViewing(null); }}>{t('adminFinance.upi.reject')}</Button>
+              <Button onClick={() => { setVerifying(viewing); setViewing(null); }}>{t('adminFinance.upi.verify')}</Button>
             </>
-          ) : <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+          ) : <Button variant="secondary" onClick={() => setViewing(null)}>{t('common.close')}</Button>
         }
       >
         {viewing && (

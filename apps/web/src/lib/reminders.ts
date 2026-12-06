@@ -277,7 +277,7 @@ export function isCategoryAllowed(
   if (channel === 'email' && !preferences.email_enabled) return false;
   const marketing: NotificationCategory[] = ['membership_rejoin_7d', 'membership_rejoin_final'];
   if (marketing.includes(category)) return preferences.rejoining_marketing;
-  const service: NotificationCategory[] = ['welcome', 'payment_receipt', 'invoice_ready', 'renewal_confirmed', 'renewal_request', 'membership_expired'];
+  const service: NotificationCategory[] = ['welcome', 'payment_receipt', 'invoice_ready', 'renewal_confirmed', 'renewal_request', 'membership_expired', 'goal_reminder'];
   if (service.includes(category)) return preferences.service_updates;
   return preferences.payment_reminders;
 }

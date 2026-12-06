@@ -6,6 +6,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
 import { formatDate, formatDateTime } from '@/lib/dates';
+import { T, useT } from '@/lib/i18n';
 import {
   Button,
   Chip,
@@ -28,6 +29,7 @@ import { canSharePdf, downloadPdf, memberKeys, paymentModeLabel, sharePdf } from
 type Tab = 'payments' | 'invoices';
 
 export default function MemberPayments() {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get('tab') === 'invoices' ? 'invoices' : 'payments';
   const payments = useQuery({ queryKey: memberKeys.payments, queryFn: () => api.memberPortal.payments() });
@@ -39,52 +41,54 @@ export default function MemberPayments() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Payments" description="Receipts, invoices and your balance" />
+      <PageHeader title={t('member.payments.title')} description={t('member.payments.description')} />
 
-      <section aria-label="Payment summary" className="grid grid-cols-2 gap-3">
+      <section aria-label={t('member.payments.summary')} className="grid grid-cols-2 gap-3">
         <div className="rounded-[24px] border border-white/5 bg-surface p-4">
-          <p className="text-xs font-medium text-muted">Total paid</p>
+          <p className="text-xs font-medium text-muted">{t('member.payments.totalPaid')}</p>
           {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(paidTotal)}</p>}
         </div>
         <div className={cn('rounded-[24px] p-4', balance > 0 ? 'bg-brand text-ink' : 'border border-white/5 bg-surface')}>
-          <p className={cn('text-xs font-medium', balance > 0 ? 'text-ink/70' : 'text-muted')}>Balance due</p>
+          <p className={cn('text-xs font-medium', balance > 0 ? 'text-ink/70' : 'text-muted')}>{t('member.home.balanceDue')}</p>
           {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(balance)}</p>}
         </div>
       </section>
 
       <Tabs
-        label="Payment records"
+        label={t('member.payments.records')}
         variant="pill"
         value={tab}
         onValueChange={(v) => setParams(v === 'invoices' ? { tab: 'invoices' } : {}, { replace: true })}
         items={[
-          { value: 'payments', label: 'Payments', count: payments.data?.length },
-          { value: 'invoices', label: 'Invoices', count: invoices.data?.length },
+          { value: 'payments', label: t('member.payments.tabPayments'), count: payments.data?.length },
+          { value: 'invoices', label: t('member.payments.tabInvoices'), count: invoices.data?.length },
         ]}
       />
 
       {tab === 'payments' ? <PaymentTimeline query={payments} /> : <InvoiceList query={invoices} />}
 
-      <Notice tone="info" title="Something doesn’t look right?">
-        Payments are recorded by the gym and can’t be changed in the app. <Link to="/member/support" className="focus-ring inline-flex min-h-11 items-center rounded font-semibold text-info-fg underline-offset-4 hover:underline">Contact the gym</Link> and they will check it for you.
+      <Notice tone="info" title={t('member.payments.wrongTitle')}>
+        <T k="member.payments.wrongBody" values={{ link: <Link to="/member/support" className="focus-ring inline-flex min-h-11 items-center rounded font-semibold text-info-fg underline-offset-4 hover:underline">{t('member.membership.contactGym')}</Link> }} />
       </Notice>
     </div>
   );
 }
 
 function PaymentTimeline({ query }: { query: UseQueryResult<Payment[]> }) {
-  if (query.isPending) return <LoadingState label="Loading payments" />;
-  if (query.isError) return <ErrorState error={query.error} title="Couldn’t load payments" onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
-  if (query.data.length === 0) return <EmptyState icon={<Receipt />} title="No payments yet" description="When the gym records a payment, your receipt will appear here." />;
+  const t = useT();
+  if (query.isPending) return <LoadingState label={t('member.payments.loadingPayments')} />;
+  if (query.isError) return <ErrorState error={query.error} title={t('member.payments.loadPaymentsError')} onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
+  if (query.data.length === 0) return <EmptyState icon={<Receipt />} title={t('member.payments.noPayments')} description={t('member.payments.noPaymentsHint')} />;
 
   return (
-    <ol aria-label="Payment history" className="relative grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <ol aria-label={t('member.payments.history')} className="relative grid grid-cols-1 gap-3 lg:grid-cols-2">
       {query.data.map((p) => <PaymentRow key={p.id} payment={p} />)}
     </ol>
   );
 }
 
 function PaymentRow({ payment: p }: { payment: Payment }) {
+  const t = useT();
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const reversed = p.status === 'reversed' || p.status === 'adjusted';
   const shareable = canSharePdf();
@@ -94,14 +98,14 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
     try {
       const pdf = await api.payments.receiptPdf(p.id);
       if (action === 'share') {
-        const outcome = await sharePdf(pdf, `Receipt ${p.receipt_no ?? ''}`.trim());
-        if (outcome === 'downloaded') toast.success('Receipt downloaded');
+        const outcome = await sharePdf(pdf, t('member.home.receiptNo', { no: p.receipt_no ?? '' }).trim());
+        if (outcome === 'downloaded') toast.success(t('member.payments.receiptDownloaded'));
       } else {
         downloadPdf(pdf);
-        toast.success('Receipt downloaded');
+        toast.success(t('member.payments.receiptDownloaded'));
       }
     } catch (error) {
-      toast.error('We couldn’t prepare the receipt', { description: `${userMessageForError(error)} Your payment record is safe — please try again.` });
+      toast.error(t('member.payments.receiptError'), { description: t('member.payments.receiptErrorHint', { error: userMessageForError(error) }) });
     } finally {
       setBusy(null);
     }
@@ -124,19 +128,19 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
             {p.membership_plan_name && <Chip>{p.membership_plan_name}</Chip>}
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <dt className="text-muted">Receipt no.</dt>
+            <dt className="text-muted">{t('member.payments.receiptNoLabel')}</dt>
             <dd className="text-right font-medium tabular text-fg">{p.receipt_no ?? '—'}</dd>
-            <dt className="text-muted">Reference</dt>
+            <dt className="text-muted">{t('member.payments.reference')}</dt>
             <dd className="truncate text-right font-medium tabular text-fg">{p.reference ?? '—'}</dd>
           </dl>
-          {reversed && p.reversal_reason && <p className="mt-2 text-xs text-muted">This payment was reversed by the gym on <span className="tabular">{formatDate(p.reversed_at)}</span>.</p>}
+          {reversed && p.reversal_reason && <p className="mt-2 text-xs text-muted"><T k="member.payments.reversedOn" values={{ date: <span className="tabular">{formatDate(p.reversed_at)}</span> }} /></p>}
           {p.receipt_no && !reversed && (
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" className="flex-1 rounded-full" loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-4" />} onClick={() => void run('download')}>
-                Receipt PDF
+                {t('member.payments.receiptPdf')}
               </Button>
               {shareable && (
-                <IconButton label="Share receipt" variant="secondary" loading={busy === 'share'} disabled={busy !== null} icon={<Share2 aria-hidden className="size-4" />} onClick={() => void run('share')} />
+                <IconButton label={t('member.payments.shareReceipt')} variant="secondary" loading={busy === 'share'} disabled={busy !== null} icon={<Share2 aria-hidden className="size-4" />} onClick={() => void run('share')} />
               )}
             </div>
           )}
@@ -147,10 +151,11 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
 }
 
 function InvoiceList({ query }: { query: UseQueryResult<Invoice[]> }) {
-  if (query.isPending) return <LoadingState label="Loading invoices" />;
-  if (query.isError) return <ErrorState error={query.error} title="Couldn’t load invoices" onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
+  const t = useT();
+  if (query.isPending) return <LoadingState label={t('member.payments.loadingInvoices')} />;
+  if (query.isError) return <ErrorState error={query.error} title={t('member.payments.loadInvoicesError')} onRetry={() => void query.refetch()} retrying={query.isRefetching} />;
   const issued = query.data.filter((i) => i.status !== 'draft');
-  if (issued.length === 0) return <EmptyState icon={<FileText />} title="No invoices yet" description="Invoices issued by the gym will appear here." />;
+  if (issued.length === 0) return <EmptyState icon={<FileText />} title={t('member.payments.noInvoices')} description={t('member.payments.noInvoicesHint')} />;
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-[24px] border border-white/5 bg-surface">
       {issued.map((inv) => (
@@ -164,7 +169,7 @@ function InvoiceList({ query }: { query: UseQueryResult<Invoice[]> }) {
               <span className="flex flex-col items-end gap-1">
                 <span className="font-display font-semibold tabular">{formatINR(inv.total_minor)}</span>
                 {inv.status === 'finalised' && inv.balance_minor > 0 ? (
-                  <StatusChip status="due" kind="invoice" label={`${formatINR(inv.balance_minor)} due`} />
+                  <StatusChip status="due" kind="invoice" label={t('member.membership.amountDue', { amount: formatINR(inv.balance_minor) })} />
                 ) : (
                   <StatusChip status={inv.status === 'finalised' ? 'paid' : inv.status} kind="invoice" />
                 )}

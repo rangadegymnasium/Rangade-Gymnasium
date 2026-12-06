@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, Smartphone } from 'lucide-react';
 import { applyWebUpdate, checkForAppUpdate, getAppUpdateState, openExternalUrl, useAppUpdate, type AppUpdateState } from '@/app/app-update';
 import { Button, buttonStyles, cn } from '@/components/ui';
+import { T, translate, useT } from '@/lib/i18n';
 
 /** Steps shown under "Download update": sideloaded APKs need the browser allowed to install, and Play Protect may warn. */
 export function ApkInstallSteps({ className }: { className?: string }) {
+  const t = useT();
   return (
-    <ol className={cn('mt-4 list-decimal space-y-1.5 pl-5 text-left text-xs leading-relaxed text-muted', className)} aria-label="How to install the update">
-      <li>Tap <strong className="text-fg">Download update</strong>. Your browser downloads <span className="whitespace-nowrap">rangade-gymnasium.apk</span>.</li>
-      <li>Open the downloaded file (from the notification or the Downloads folder) and tap <strong className="text-fg">Update</strong>.</li>
-      <li>If Android blocks it, allow <strong className="text-fg">Install unknown apps</strong> for your browser, then go back and try again.</li>
-      <li>If Play Protect warns, tap <strong className="text-fg">More details → Install anyway</strong>.</li>
+    <ol className={cn('mt-4 list-decimal space-y-1.5 pl-5 text-left text-xs leading-relaxed text-muted', className)} aria-label={t('update.steps.label')}>
+      <li><T k="update.steps.download" values={{ button: <strong className="text-fg">{t('update.download')}</strong>, file: <span className="whitespace-nowrap">rangade-gymnasium.apk</span> }} /></li>
+      <li><T k="update.steps.open" values={{ button: <strong className="text-fg">{t('update.steps.openButton')}</strong> }} /></li>
+      <li><T k="update.steps.unknownApps" values={{ setting: <strong className="text-fg">{t('update.steps.unknownAppsSetting')}</strong> }} /></li>
+      <li><T k="update.steps.playProtect" values={{ button: <strong className="text-fg">{t('update.steps.playProtectButton')}</strong> }} /></li>
     </ol>
   );
 }
@@ -19,15 +21,15 @@ export function ApkInstallSteps({ className }: { className?: string }) {
 export function appUpdateMessage(u: Pick<AppUpdateState, 'platform' | 'status' | 'installedVersion' | 'latestVersion'>): string | null {
   switch (u.status) {
     case 'checking':
-      return 'Checking for updates…';
+      return translate('update.checkingForUpdates');
     case 'up-to-date':
-      return `You’re on the latest version (${u.installedVersion ?? u.latestVersion ?? ''})`;
+      return translate('update.upToDate', { version: u.installedVersion ?? u.latestVersion ?? '' });
     case 'update-available':
-      return u.platform === 'android' ? `Version ${u.latestVersion} is available` : 'A newer version is available';
+      return u.platform === 'android' ? translate('update.versionAvailable', { version: u.latestVersion ?? '' }) : translate('update.newerAvailable');
     case 'update-pending':
-      return `Version ${u.latestVersion} is being published. Check again in a few minutes.`;
+      return translate('update.pending', { version: u.latestVersion ?? '' });
     case 'error':
-      return 'Couldn’t check for updates. Check your connection and try again.';
+      return translate('update.error');
     default:
       return null;
   }
@@ -39,6 +41,7 @@ export function appUpdateMessage(u: Pick<AppUpdateState, 'platform' | 'status' |
  */
 export function AppUpdateRow({ className }: { className?: string }) {
   const update = useAppUpdate();
+  const t = useT();
   const [reloading, setReloading] = useState(false);
   const { status, platform, check } = update;
 
@@ -60,18 +63,18 @@ export function AppUpdateRow({ className }: { className?: string }) {
           <Smartphone className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id="app-version-heading" className="text-[15px] font-semibold">App version</h2>
+          <h2 id="app-version-heading" className="text-[15px] font-semibold">{t('update.appVersion')}</h2>
           <p className="text-sm text-muted">
             <span className="tabular">{update.installedVersion ? `v${update.installedVersion}` : '—'}</span>
             {platform === 'web' && update.installedBuild && update.installedBuild !== 'dev' && (
-              <span className="text-xs"> · build <span className="tabular">{update.installedBuild.slice(0, 7)}</span></span>
+              <span className="text-xs"> · {t('update.build')} <span className="tabular">{update.installedBuild.slice(0, 7)}</span></span>
             )}
           </p>
         </div>
         {canCheck && !showDownload && !showReload && (
-          <Button size="sm" variant="secondary" className="shrink-0 rounded-full" loading={status === 'checking'} loadingText="Checking…"
+          <Button size="sm" variant="secondary" className="shrink-0 rounded-full" loading={status === 'checking'} loadingText={t('update.checking')}
             leftIcon={<RefreshCw aria-hidden className="size-4" />} onClick={() => void check()}>
-            Check for updates
+            {t('update.checkForUpdates')}
           </Button>
         )}
       </div>
@@ -86,15 +89,15 @@ export function AppUpdateRow({ className }: { className?: string }) {
             onClick={(e) => { e.preventDefault(); openExternalUrl(update.apkUrl!); }}
             className={cn(buttonStyles({ variant: 'primary', fullWidth: true }), 'mt-3')}
           >
-            <Download aria-hidden className="size-5" /> Download update
+            <Download aria-hidden className="size-5" /> {t('update.download')}
           </a>
           <ApkInstallSteps />
         </>
       )}
       {showReload && (
-        <Button className="mt-3" fullWidth loading={reloading} loadingText="Updating…" leftIcon={<RefreshCw aria-hidden className="size-4" />}
+        <Button className="mt-3" fullWidth loading={reloading} loadingText={t('update.updating')} leftIcon={<RefreshCw aria-hidden className="size-4" />}
           onClick={() => { setReloading(true); void applyWebUpdate(update.latestBuild); }}>
-          Reload to update
+          {t('update.reload')}
         </Button>
       )}
     </section>
