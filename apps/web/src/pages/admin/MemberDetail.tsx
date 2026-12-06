@@ -265,7 +265,7 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card as="section" aria-labelledby="ov-profile">
+        <Card as="section" aria-labelledby="ov-profile" className="min-w-0">
           <h2 id="ov-profile" className="mb-3 font-display text-lg font-semibold">Profile</h2>
           <DescriptionList
             items={[
@@ -285,10 +285,10 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
           )}
         </Card>
 
-        <Card as="section" aria-labelledby="ov-ms">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        <Card as="section" aria-labelledby="ov-ms" className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <h2 id="ov-ms" className="font-display text-lg font-semibold">Current membership</h2>
-            <div className="flex gap-1">
+            <div className="-mr-2 flex flex-wrap gap-1">
               {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>Change dates</Button>}
               <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>Manage</Button>
             </div>

@@ -36,6 +36,7 @@ import {
 } from '@/components/ui';
 import type { Member, NotificationPreferences, PrivacyRequestType } from '@/types/domain';
 import type { NotificationPreferenceInput } from '@/lib/api/types';
+import { AppUpdateRow } from '@/components/app-update-row';
 import { memberKeys, usePortalSummary } from './shared';
 
 type ProfileValues = z.infer<typeof memberProfileSchema>;
@@ -88,6 +89,7 @@ export default function MemberProfile() {
           <PreferencesCard member={member} preferences={preferences} />
           <PrivacySection />
           <MoreLinks />
+          <AppUpdateRow className="rounded-[28px] border-white/5" />
           <SignOut />
         </div>
       </div>

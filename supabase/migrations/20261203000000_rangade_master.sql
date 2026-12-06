@@ -19487,6 +19487,7 @@ declare
   v_mobile text;
   v_create record;
   v_create_id uuid;
+  v_hashed boolean := false;
   r record;
 begin
   if not is_service_role() then perform app_error('FORBIDDEN', 'Only the sign-in service can resolve member logins.'); end if;
@@ -19525,6 +19526,7 @@ begin
     if r.auth_user_id is not null then
       -- Only bcrypt hashes (what Supabase Auth writes); anything else is skipped.
       if r.auth_email is not null and r.encrypted_password ~ '^\$2[abxy]\$' then
+        v_hashed := true;
         begin
           if crypt(v_password, r.encrypted_password) = r.encrypted_password then
             delete from member_login_attempts where name_key = v_key;
@@ -19551,6 +19553,11 @@ begin
     );
   end if;
 
+  -- No login was checked (unknown name, or no login yet): spend one bcrypt anyway (cost 10, like Auth), so
+  -- the response time does not tell a caller which names have a login.
+  if not v_hashed then
+    perform crypt(v_password, gen_salt('bf', 10));
+  end if;
   delete from member_login_attempts where attempted_at < now() - interval '1 day';
   insert into member_login_attempts (name_key) values (v_key);
   return jsonb_build_object('status', 'invalid');
@@ -20416,6 +20423,12 @@ begin
   v_paid_leave := least(v_sal.paid_leave_days::numeric, v_short);
   v_computed := v_present + v_comp + v_paid_leave;
   v_payable := coalesce(v.payable_days_override, v_computed);
+  -- A rate saved before the per-day cap could overflow integer paise: refuse instead of failing obscurely.
+  if v_sal.amount_minor::numeric * v_payable
+       / (case when v_sal.pay_type = 'monthly' then greatest(coalesce((v_att ->> 'working_days')::integer, 0), 1) else 1 end)
+     > 1000000000 then
+    perform app_error('VALIDATION', 'Gross pay for ' || v_staff.full_name || ' would be above ₹1,00,00,000. Check the salary or payable days.');
+  end if;
   v_gross := payroll_gross_internal(v_sal.pay_type, v_sal.amount_minor, (v_att ->> 'working_days')::integer, v_payable);
 
   update payslips set
@@ -20563,6 +20576,10 @@ begin
   end;
   if v_amount is null or v_amount <= 0 or v_amount > 100000000 then
     perform app_error('VALIDATION', 'Enter a salary between ₹1 and ₹10,00,000.');
+  end if;
+  -- 31 days x rate must stay a valid amount (integer paise).
+  if v_pay_type = 'per_day' and v_amount > 10000000 then
+    perform app_error('VALIDATION', 'Enter a per-day rate between ₹1 and ₹1,00,000.');
   end if;
   if v_leave < 0 or v_leave > 31 then perform app_error('VALIDATION', 'Paid leave must be between 0 and 31 days a month.'); end if;
   if v_mode not in ('cash', 'upi', 'bank_transfer') then perform app_error('VALIDATION', 'Payment mode must be cash, UPI or bank transfer.'); end if;
@@ -20912,6 +20929,12 @@ begin
       perform app_error('VALIDATION', 'The recovery is more than the advance still outstanding.');
     end if;
     v_label := coalesce(v_label, 'Advance recovery (' || to_char(v_advance.advance_date, 'DD Mon YYYY') || ')');
+  end if;
+  -- Line totals stay a valid amount (integer paise): at most ₹1,00,00,000 of additions or of deductions.
+  if (select coalesce(sum(i.amount_minor::bigint), 0) from payslip_items i where i.payslip_id = p_payslip_id
+        and (case when v_kind in ('bonus', 'allowance') then i.kind in ('bonus', 'allowance')
+                  else i.kind in ('deduction', 'penalty', 'advance_recovery') end)) + v_amount > 1000000000 then
+    perform app_error('VALIDATION', 'The payslip''s additions or deductions cannot total more than ₹1,00,00,000.');
   end if;
   v_label := coalesce(v_label, initcap(replace(v_kind, '_', ' ')));
   insert into payslip_items (gym_id, payslip_id, kind, label, amount_minor, advance_id, is_suggested, note, created_by)

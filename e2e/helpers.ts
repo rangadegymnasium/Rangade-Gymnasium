@@ -33,6 +33,19 @@ export async function chooseStaffLogin(page: Page) {
   await expect(page.getByRole('textbox', { name: /^mobile number or email/i })).toBeVisible();
 }
 
+/** A fixed Wednesday (IST, mid-morning: after the seeded 08:56 check-ins). */
+export const PINNED_WEEKDAY = new Date('2026-12-02T10:30:00+05:30');
+
+/**
+ * Pin the browser clock to a fixed weekday. The demo seed builds staff attendance for the last 12 days relative to
+ * the browser's "today" and skips the weekly off day (Sunday), so on a real Sunday there is nothing to correct on
+ * /admin/attendance. Call BEFORE the first navigation (signIn), so the seed is generated under the pinned date.
+ * Only Date is frozen; timers keep running normally.
+ */
+export async function pinWeekday(page: Page) {
+  await page.clock.setFixedTime(PINNED_WEEKDAY);
+}
+
 export async function signIn(page: Page, role: Role) {
   const account = ACCOUNTS[role];
   await page.goto('/login');

@@ -6020,6 +6020,8 @@ begin
   perform test.login('f7000000-0000-0000-0000-000000000001');
   perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"hourly","amount_minor":100}')$q$, 'VALIDATION', 'bad pay type');
   perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"monthly","amount_minor":0}')$q$, 'VALIDATION', 'zero salary');
+  -- hardening: 31 days x a per-day rate must fit integer paise (was an "integer out of range" error)
+  perform pg_temp.t117_expect($q$select staff_salary_save('f7200000-0000-0000-0000-000000000001', '{"pay_type":"per_day","amount_minor":100000000}')$q$, 'VALIDATION', 'per-day rate above cap');
   -- history: the latest salary effective by the month end applies
   perform staff_salary_save('f7200000-0000-0000-0000-000000000001', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 1200000, 'effective_from', '2026-01-01'));
   perform staff_salary_save('f7200000-0000-0000-0000-000000000001', jsonb_build_object('pay_type', 'monthly', 'amount_minor', 1500100,
@@ -6101,6 +6103,11 @@ begin
   if (a ->> 'additions_minor')::int <> 50000 or (a ->> 'net_minor')::int <> 1290100 then raise exception '11.7: bonus %', a - 'attendance_days'; end if;
   perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a, '{"kind":"gift","amount_minor":100}'), 'VALIDATION', 'unknown item kind');
   perform pg_temp.t117_expect(format('select payslip_item_add(%L, %L)', v_a, '{"kind":"penalty","amount_minor":-5}'), 'VALIDATION', 'negative item');
+  -- hardening: additions (or deductions) cannot total more than integer-safe Rs 1 crore
+  -- (ten Rs 10 lakh bonuses on top of the Rs 500 one; the failing statement rolls back all ten)
+  perform pg_temp.t117_expect(format('select count(payslip_item_add(%L, %L)) from generate_series(1, 10)', v_a,
+    '{"kind":"bonus","amount_minor":100000000}'), 'VALIDATION', 'additions above cap');
+  if (select count(*) from payslip_items where payslip_id = v_a and kind = 'bonus') <> 1 then raise exception '11.7: capped bonuses kept'; end if;
   -- removing the suggestion dismisses it: recalculation does not bring it back
   select id into v_item from payslip_items where payslip_id = v_a and is_suggested;
   perform payslip_item_remove(v_item);

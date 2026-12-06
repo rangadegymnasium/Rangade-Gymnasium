@@ -10,13 +10,16 @@ import {
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
+  Download,
   FileUp,
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   ScrollText,
   Search,
   Settings,
+  Smartphone,
   X,
   ShieldCheck,
   UserCog,
@@ -31,6 +34,8 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
 import { displayLoginId } from '@/lib/login-id';
+import { applyWebUpdate, openExternalUrl, useAppUpdate } from '@/app/app-update';
+import { appUpdateMessage } from '@/components/app-update-row';
 
 interface NavLeaf {
   to: string;
@@ -211,6 +216,43 @@ function GlobalSearch({ className, autoFocus, onSubmitted }: { className?: strin
   );
 }
 
+const menuItemClass = 'flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised';
+
+/** "App version" block in the account menu: version, last check result and the matching update action. */
+function AppVersionMenuItems() {
+  const update = useAppUpdate();
+  const message = appUpdateMessage(update);
+  const { status, platform } = update;
+  return (
+    <>
+      <div className="px-3 py-2" data-testid="admin-app-version">
+        <p className="flex items-center gap-2 text-xs text-muted">
+          <Smartphone aria-hidden className="size-4" /> App version <span className="tabular text-fg">{update.installedVersion ? `v${update.installedVersion}` : '—'}</span>
+        </p>
+        {message && <p role="status" aria-live="polite" className="mt-1 text-xs text-muted">{message}</p>}
+      </div>
+      {platform === 'android' && status === 'update-available' && update.apkUrl ? (
+        <DropdownMenu.Item onSelect={() => openExternalUrl(update.apkUrl!)} className={cn(menuItemClass, 'font-semibold')}>
+          <Download aria-hidden className="size-4 text-muted" /> Download update
+        </DropdownMenu.Item>
+      ) : platform === 'web' && status === 'update-available' ? (
+        <DropdownMenu.Item onSelect={() => void applyWebUpdate(update.latestBuild)} className={cn(menuItemClass, 'font-semibold')}>
+          <RefreshCw aria-hidden className="size-4 text-muted" /> Reload to update
+        </DropdownMenu.Item>
+      ) : platform !== 'ios' ? (
+        <DropdownMenu.Item
+          disabled={status === 'checking'}
+          // Keep the menu open so the result shows in place.
+          onSelect={(e) => { e.preventDefault(); void update.check(); }}
+          className={cn(menuItemClass, 'data-[disabled]:opacity-60')}
+        >
+          <RefreshCw aria-hidden className={cn('size-4 text-muted', status === 'checking' && 'animate-spin')} /> Check for updates
+        </DropdownMenu.Item>
+      ) : null}
+    </>
+  );
+}
+
 function UserMenu() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -236,6 +278,9 @@ function UserMenu() {
           <DropdownMenu.Item onSelect={() => navigate('/admin/settings')} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
             <Settings aria-hidden className="size-4 text-muted" /> Settings
           </DropdownMenu.Item>
+          <DropdownMenu.Separator className="my-1 h-px bg-line" />
+          <AppVersionMenuItems />
+          <DropdownMenu.Separator className="my-1 h-px bg-line" />
           <DropdownMenu.Item
             onSelect={async () => {
               await signOut();

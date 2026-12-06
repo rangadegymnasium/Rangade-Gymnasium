@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { callApi, dialog, signIn } from './helpers';
+import { callApi, dialog, pinWeekday, signIn } from './helpers';
 
 // AT-08 / SOP 13 "Staff attendance": check-in/out timestamps; correction requires a reason and the
 // original punch remains in the audit trail.
@@ -27,6 +27,7 @@ test.describe('AT-08 staff attendance', () => {
   });
 
   test('admin correction cannot be saved without a reason and is audited', async ({ page }) => {
+    await pinWeekday(page); // seed has no attendance on the Sunday weekly off
     await signIn(page, 'admin');
     await page.goto('/admin/attendance');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

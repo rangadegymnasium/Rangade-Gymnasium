@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { callApi, dialog, settled, signIn } from './helpers';
+import { callApi, dialog, pinWeekday, settled, signIn } from './helpers';
 
 // v3 admin audit regressions. Navigation inside a test uses in-app links (not page.goto) where the bug was a stale
 // TanStack Query cache, because a full reload starts with an empty cache and would hide it.
@@ -32,6 +32,7 @@ test.describe('admin audit regressions', () => {
   });
 
   test('closing a dialog returns keyboard focus to the button that opened it', async ({ page }) => {
+    await pinWeekday(page); // seed has no attendance on the Sunday weekly off
     await signIn(page, 'admin');
     await page.goto('/admin/attendance');
     await settled(page);

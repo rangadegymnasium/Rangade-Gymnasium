@@ -44,7 +44,10 @@ describe('supabase adapter: member sign-in with full name', () => {
   });
 
   it.each([
+    [400, 'UNAUTHENTICATED'],
     [401, 'UNAUTHENTICATED'],
+    [404, 'UNAUTHENTICATED'],
+    [409, 'CONFLICT'],
     [429, 'RATE_LIMITED'],
     [503, 'NOT_CONFIGURED'],
     [500, 'PROVIDER_ERROR'],

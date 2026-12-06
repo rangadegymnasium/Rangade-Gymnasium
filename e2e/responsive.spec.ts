@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { callApi, dialog, signIn, type Role } from './helpers';
+import { callApi, dialog, pinWeekday, signIn, type Role } from './helpers';
 import { auditPage, selectedViewports, shotPath, writeResults, type RouteResult } from './responsive-helpers';
 
 // Responsive audit (owner: "the whole UI isn't compatible for mobile, tablet or other screens").
@@ -25,6 +25,8 @@ interface RouteDef {
   id: string;
   role: Role | null;
   path: string | ((ctx: Ctx) => string);
+  /** Pin the browser clock to a fixed weekday before sign-in (routes that need seeded attendance for "today"). */
+  pinWeekday?: boolean;
   /** Once per test, after sign-in. */
   setup?: (page: Page, ctx: Ctx) => Promise<void>;
   /** Per viewport, after the page settled (open a dialog, advance a wizard step…). */
@@ -271,6 +273,7 @@ const ROUTES: RouteDef[] = [
     id: 'dlg_attendance_correction',
     role: 'admin',
     path: '/admin/attendance',
+    pinWeekday: true, // seed has no attendance on the Sunday weekly off
     action: async (page) => {
       const direct = page.getByRole('button', { name: /^correct attendance for/i }).filter({ visible: true });
       if (await direct.count()) await direct.first().click();
@@ -336,6 +339,7 @@ test.describe('responsive audit', () => {
       page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`));
 
       await page.setViewportSize({ width: 1280, height: 800 });
+      if (def.pinWeekday) await pinWeekday(page);
       if (def.role) await signIn(page, def.role);
       if (def.setup) await def.setup(page, ctx);
 

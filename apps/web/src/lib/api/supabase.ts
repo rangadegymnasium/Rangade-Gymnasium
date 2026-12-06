@@ -3,6 +3,7 @@ import { supabaseSessionStorage } from '@/app/session-storage';
 import { formatINRPlain } from '@/lib/money';
 import { ApiError, type ApiErrorCode } from '@/lib/api/errors';
 import { toAuthApiError } from '@/lib/api/auth-errors';
+import { toFunctionApiError, toMemberSignInError } from '@/lib/api/function-errors';
 import { createSupabaseCouponsApi } from '@/lib/api/modules/coupons';
 import { createSupabaseImportsApi } from '@/lib/api/modules/imports';
 import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
@@ -113,7 +114,8 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
 
 async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await getClient().functions.invoke(name, { body });
-  if (error) throw toApiError(error);
+  // supabase-js only says "Edge Function returned a non-2xx status code": read the function's own message.
+  if (error) throw await toFunctionApiError(error);
   return data as T;
 }
 
@@ -159,32 +161,12 @@ async function membershipById(id: string): Promise<Membership> {
   return rpc<Membership>('membership_get', { p_membership_id: id });
 }
 
-/**
- * Maps a `member-sign-in` edge function failure (FunctionsHttpError / FunctionsRelayError / FunctionsFetchError) to
- * an ApiError. Never says whether a member with that name exists.
- */
-function memberSignInError(error: unknown): ApiError {
-  const e = (error ?? {}) as { name?: string; message?: string; context?: unknown };
-  const context = e.context as { status?: unknown } | null | undefined;
-  const status = typeof context?.status === 'number' ? context.status : 0;
-  if (status === 401 || status === 400 || status === 404) return new ApiError('UNAUTHENTICATED', 'The name or password is incorrect.');
-  if (status === 429) return new ApiError('RATE_LIMITED', 'Too many attempts. Please wait a few minutes and try again.');
-  if (status === 503) return new ApiError('NOT_CONFIGURED', 'Member sign-in is not available right now.');
-  if (status >= 500 || e.name === 'FunctionsRelayError') {
-    return new ApiError('PROVIDER_ERROR', 'The sign-in service is temporarily unavailable. Please try again shortly.');
-  }
-  if (e.name === 'FunctionsFetchError' || /failed to fetch|networkerror|load failed|network request failed/i.test(e.message ?? '')) {
-    return new ApiError('UNKNOWN', 'Network unavailable. Check your connection and try again.');
-  }
-  return new ApiError('UNKNOWN', e.message || 'The request could not be completed.');
-}
-
 /** Members sign in with their registered full name: the server finds (or first creates) their login's Auth email. */
 async function resolveMemberLoginEmail(fullName: string, password: string): Promise<string> {
   const { data, error } = await getClient().functions.invoke('member-sign-in', {
     body: { action: 'resolve', full_name: fullName.trim().replace(/\s+/g, ' '), password },
   });
-  if (error) throw memberSignInError(error);
+  if (error) throw await toMemberSignInError(error);
   const email = (data as { email?: unknown } | null)?.email;
   if (typeof email !== 'string' || !email.includes('@')) throw new ApiError('UNAUTHENTICATED', 'The name or password is incorrect.');
   return email;

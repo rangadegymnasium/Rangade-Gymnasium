@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import UpdateGate from './update-gate';
+import { resetAppUpdate } from './app-update';
 
 function mockVersion(body: unknown) {
   return vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -9,7 +10,10 @@ function mockVersion(body: unknown) {
 }
 
 describe('UpdateGate (web)', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetAppUpdate();
+  });
 
   it('blocks the app with "Update required" when a new build is deployed', async () => {
     const fetchSpy = mockVersion({ version: __APP_VERSION__, build: 'newbuild1' });

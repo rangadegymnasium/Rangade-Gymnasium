@@ -8,6 +8,7 @@ import { formatDate } from '@/lib/dates';
 import { ROLE_LABEL } from '@/lib/permissions';
 import { displayLoginId } from '@/lib/login-id';
 import { Avatar, Button, Card, Chip, DescriptionList, ListItem, Notice, PageHeader, SectionHeader, Skeleton, StatusChip, notify } from '@/components/ui';
+import { AppUpdateRow } from '@/components/app-update-row';
 import { useTodayAttendance } from './shared';
 
 export default function StaffProfile() {
@@ -125,6 +126,8 @@ export default function StaffProfile() {
           </div>
         )}
       </Card>
+
+      <AppUpdateRow />
 
       <Button variant="secondary" size="lg" fullWidth loading={busy} loadingText="Signing out…" leftIcon={<LogOut aria-hidden className="size-5" />} onClick={handleSignOut}>
         Sign out
