@@ -29,7 +29,7 @@ import {
   toast,
 } from '@/components/ui';
 import type { HealthDeclaration } from '@/types/domain';
-import { memberKeys, usePortalSummary } from './shared';
+import { glowCta, memberKeys, usePortalSummary } from './shared';
 
 const fields = [
   { name: 'injuries', label: 'member.health.fields.injuries', hint: 'member.health.fields.injuriesHint' },
@@ -122,9 +122,9 @@ function PrivacyNotice() {
   return (
     <section aria-labelledby="health-notice" className="relative overflow-hidden rounded-[28px] border border-teal/25 bg-teal/10 p-5">
       <div className="flex items-start gap-3">
-        <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-teal/20 text-info-fg"><ShieldCheck className="size-6" /></span>
+        <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#1E1E1E] text-teal"><ShieldCheck className="size-6" /></span>
         <div className="min-w-0 text-sm">
-          <h2 id="health-notice" className="font-display text-lg font-semibold">{t('member.health.whyTitle')}</h2>
+          <h2 id="health-notice" className="font-display text-[1.25rem] font-medium leading-tight">{t('member.health.whyTitle')}</h2>
           <p className="mt-1 text-muted">{t('member.health.whyBody')}</p>
           <ul className="mt-3 space-y-1.5 text-muted">
             <li className="flex gap-2"><Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-info-fg" /> {t('member.health.privacy1')}</li>
@@ -140,10 +140,10 @@ function PrivacyNotice() {
 function CurrentVersion({ declaration: d }: { declaration: HealthDeclaration }) {
   const t = useT();
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[24px] border border-white/5 bg-surface p-4">
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-mint/20 text-positive-fg"><HeartPulse className="size-6" /></span>
+    <div className="flex flex-wrap items-center gap-3 rounded-[28px] border border-white/5 bg-surface p-4">
+      <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface-raised text-glow-mint"><HeartPulse className="size-6" /></span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold"><T k="member.health.currentVersion" values={{ version: <span className="tabular">{d.version}</span> }} /></p>
+        <p className="font-display text-base font-semibold"><T k="member.health.currentVersion" values={{ version: <span className="tabular">{d.version}</span> }} /></p>
         <p className="text-xs text-muted"><T k="member.health.submittedOn" values={{ date: <span className="tabular">{formatDateTime(d.submitted_at)}</span> }} /></p>
       </div>
       {d.privacy_acknowledged && <Chip tone="positive">{t('member.health.acknowledged')}</Chip>}
@@ -212,7 +212,7 @@ function DeclarationForm({ memberId, current, fallback }: { memberId: string; cu
             />
           </div>
           {submit.isError && <Notice tone="danger" title={t('member.health.notSaved')}>{t('member.support.nothingRecorded', { error: userMessageForError(submit.error) })}</Notice>}
-          <Button type="submit" size="lg" fullWidth loading={submit.isPending} loadingText={t('common.saving')} disabled={Boolean(current) && !isDirty}>
+          <Button type="submit" size="lg" fullWidth className={glowCta} loading={submit.isPending} loadingText={t('common.saving')} disabled={Boolean(current) && !isDirty}>
             {current ? t('member.health.saveNew') : t('member.health.submit')}
           </Button>
         </form>
@@ -242,7 +242,7 @@ function VersionHistory({ versions }: { versions: HealthDeclaration[] }) {
                   onClick={() => setOpenId(expanded ? null : v.id)}
                   className="focus-ring flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-raised"
                 >
-                  <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-raised font-display text-sm font-bold tabular">v{v.version}</span>
+                  <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-raised font-display text-sm font-bold text-brand tabular">v{v.version}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-semibold">{t('member.health.version', { version: v.version })}{v.is_current && <span className="ml-2 align-middle"><Chip tone="positive">{t('member.health.current')}</Chip></span>}</span>
                     <span className="block text-xs text-muted tabular">{formatDateTime(v.submitted_at)} · {t('member.health.notice', { version: v.acknowledgement_version })}</span>

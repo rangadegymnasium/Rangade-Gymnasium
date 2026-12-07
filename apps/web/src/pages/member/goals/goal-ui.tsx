@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Dumbbell, Scale, Target, Trophy } from 'lucide-react';
+import { Dumbbell, Scale, Target, Trophy } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday } from '@/lib/dates';
@@ -36,6 +36,7 @@ import {
   toast,
 } from '@/components/ui';
 import type { GoalInput, GoalReminderSettings, GoalStatus, GoalType, MemberGoal } from '@/types/goals';
+import { MiniRing, StatCard } from '@/components/member-ui';
 
 export const goalKeys = {
   mine: ['goals', 'me'] as const,
@@ -125,44 +126,33 @@ export function GoalCard({ goal, to }: { goal: MemberGoal; to?: string }) {
   const className = 'flex flex-col gap-3 rounded-[24px] border border-white/5 bg-surface p-4';
   if (!to) return <div className={className}>{body}</div>;
   return (
-    <Link to={to} className={cn(className, 'focus-ring transition-colors hover:bg-surface-raised')} aria-label={t('member.goals.cardAria', { title: goal.title, pct: goal.progress_pct })}>
+    <Link to={to} className={cn(className, 'focus-ring transition-colors hover:bg-surface-raised')}>
       {body}
     </Link>
   );
 }
 
-/** Member Home: the leading active goal, or a prompt to set one. Hidden while loading or on error. */
-export function GoalsHomeCard() {
+/** Member Home: the leading active goal as a stat card with a ring, or a prompt to set one. Hidden while loading or on error. */
+export function GoalsHomeCard({ className }: { className?: string }) {
   const t = useT();
   const goals = useMyGoals();
   if (goals.isPending || goals.isError) return null;
   const active = goals.data.filter((g) => g.status === 'active');
   const top = [...active].sort((a, b) => b.progress_pct - a.progress_pct)[0];
+  const icon = <Target className="text-teal" />;
+  if (!top) {
+    return <StatCard to="/member/goals" className={className} icon={icon} label={t('member.goals.setGoal')} unit={t('member.goals.setGoalHint')} />;
+  }
   return (
-    <Link
-      to={top ? `/member/goals?goal=${top.id}` : '/member/goals'}
-      className="focus-ring flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5 transition-colors hover:bg-surface-raised"
-      aria-label={top ? t('member.goals.homeAria', { title: top.title, pct: top.progress_pct }) : undefined}
-    >
-      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-teal/15 text-info-fg"><Target className="size-6" /></span>
-      {top ? (
-        <span className="min-w-0 flex-1 space-y-2">
-          <span className="block">
-            <span className="block truncate font-display text-lg font-semibold">{top.title}</span>
-            <span className="block text-sm text-muted">
-              {t('member.goals.pctThere', { pct: top.progress_pct })}{active.length > 1 ? ` · ${t('member.goals.activeCount', { count: active.length })}` : ''}
-            </span>
-          </span>
-          <GoalProgress goal={top} size="sm" />
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-lg font-semibold">{t('member.goals.setGoal')}</span>
-          <span className="block text-sm text-muted">{t('member.goals.setGoalHint')}</span>
-        </span>
-      )}
-      <ArrowRight aria-hidden className="size-5 shrink-0 text-muted" />
-    </Link>
+    <StatCard
+      to={`/member/goals?goal=${top.id}`}
+      className={className}
+      icon={icon}
+      label={t('member.nav.goals')}
+      value={<>{top.progress_pct}<span className="ml-0.5 text-base font-medium text-muted">%</span></>}
+      unit={<>{top.title}{active.length > 1 ? ` · ${t('member.goals.activeCount', { count: active.length })}` : ''}</>}
+      viz={<MiniRing pct={top.progress_pct} color={top.reached ? '#ABD4BF' : '#F5C542'} />}
+    />
   );
 }
 

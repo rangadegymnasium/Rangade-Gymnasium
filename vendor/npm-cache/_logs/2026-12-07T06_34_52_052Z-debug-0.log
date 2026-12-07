@@ -1,0 +1,260 @@
+0 verbose cli /opt/homebrew/Cellar/node/25.9.0_2/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.12.1
+2 info using node@v25.9.0
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/harshtambade/Development/Rangade Gymnasium/.npmrc
+5 silly config load:file:/Users/harshtambade/.npmrc
+6 silly config load:file:/opt/homebrew/etc/npmrc
+7 verbose title npm cache add https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz
+8 verbose argv "cache" "add" "--cache" "/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache" "https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz" "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz" "https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz" "https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz" "https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz" "https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz" "https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz" "https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz" "https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz" "https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz" "https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz" "https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz" "https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz" "https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz" "https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz" "https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz" "https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz" "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz" "https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz" "https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz" "https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz" "https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz" "https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz" "https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz" "https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz" "https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz" "https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz" "https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz" "https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz" "https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz" "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz" "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz" "https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz" "https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz" "https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz" "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz" "https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz" "https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz" "https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz" "https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz" "https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz" "https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz" "https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz" "https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz" "https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz" "https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz" "https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz" "https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz" "https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz" "https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz" "https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz" "https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz" "https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz" "https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz" "https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz" "https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz" "https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz" "https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz" "https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz" "https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz"
+9 verbose logfile logs-max:10 dir:/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_34_52_052Z-
+10 verbose logfile /Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_34_52_052Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly cache add args [
+12 silly cache add   'https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz',
+12 silly cache add   'https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz',
+12 silly cache add   'https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz',
+12 silly cache add   'https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz',
+12 silly cache add   'https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz'
+12 silly cache add ]
+13 silly cache add spec https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz
+14 silly cache add spec https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz
+15 silly cache add spec https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz
+16 silly cache add spec https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz
+17 silly cache add spec https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz
+18 silly cache add spec https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz
+19 silly cache add spec https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz
+20 silly cache add spec https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz
+21 silly cache add spec https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz
+22 silly cache add spec https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz
+23 silly cache add spec https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz
+24 silly cache add spec https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz
+25 silly cache add spec https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz
+26 silly cache add spec https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz
+27 silly cache add spec https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz
+28 silly cache add spec https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz
+29 silly cache add spec https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz
+30 silly cache add spec https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz
+31 silly cache add spec https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz
+32 silly cache add spec https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz
+33 silly cache add spec https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz
+34 silly cache add spec https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz
+35 silly cache add spec https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz
+36 silly cache add spec https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz
+37 silly cache add spec https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz
+38 silly cache add spec https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz
+39 silly cache add spec https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz
+40 silly cache add spec https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz
+41 silly cache add spec https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz
+42 silly cache add spec https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz
+43 silly cache add spec https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz
+44 silly cache add spec https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz
+45 silly cache add spec https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz
+46 silly cache add spec https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz
+47 silly cache add spec https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz
+48 silly cache add spec https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz
+49 silly cache add spec https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz
+50 silly cache add spec https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz
+51 silly cache add spec https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz
+52 silly cache add spec https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz
+53 silly cache add spec https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz
+54 silly cache add spec https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz
+55 silly cache add spec https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz
+56 silly cache add spec https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz
+57 silly cache add spec https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz
+58 silly cache add spec https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz
+59 silly cache add spec https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz
+60 silly cache add spec https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz
+61 silly cache add spec https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz
+62 silly cache add spec https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz
+63 silly cache add spec https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz
+64 silly cache add spec https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz
+65 silly cache add spec https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz
+66 silly cache add spec https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz
+67 silly cache add spec https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz
+68 silly cache add spec https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz
+69 silly cache add spec https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz
+70 silly cache add spec https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz
+71 silly cache add spec https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz
+72 silly cache add spec https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz
+73 http fetch GET 200 https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz 733ms (cache miss)
+74 http fetch GET 200 https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz 815ms (cache miss)
+75 http fetch GET 200 https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz 820ms (cache miss)
+76 http fetch GET 200 https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz 851ms (cache miss)
+77 http fetch GET 200 https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz 851ms (cache miss)
+78 http fetch GET 200 https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz 932ms (cache miss)
+79 http fetch GET 200 https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz 1221ms (cache miss)
+80 http fetch GET 200 https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz 1473ms (cache miss)
+81 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz 1550ms (cache miss)
+82 http fetch GET 200 https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz 1569ms (cache miss)
+83 http fetch GET 200 https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz 1572ms (cache miss)
+84 http fetch GET 200 https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz 1664ms (cache miss)
+85 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz 1739ms (cache miss)
+86 http fetch GET 200 https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz 1743ms (cache miss)
+87 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz 1878ms (cache miss)
+88 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz 1948ms (cache miss)
+89 http fetch GET 200 https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz 1988ms (cache miss)
+90 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz 2071ms (cache miss)
+91 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz 2100ms (cache miss)
+92 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz 2237ms (cache miss)
+93 http fetch GET 200 https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz 2303ms (cache miss)
+94 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz 2304ms (cache miss)
+95 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz 2315ms (cache miss)
+96 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz 2333ms (cache miss)
+97 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz 2378ms (cache miss)
+98 http fetch GET 200 https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz 2446ms (cache miss)
+99 http fetch GET 200 https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz 2457ms (cache miss)
+100 http fetch GET 200 https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz 2553ms (cache miss)
+101 http fetch GET 200 https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz 2552ms (cache miss)
+102 http fetch GET 200 https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz 2605ms (cache miss)
+103 http fetch GET 200 https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz 2613ms (cache miss)
+104 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz 2631ms (cache miss)
+105 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz 2632ms (cache miss)
+106 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz 2653ms (cache miss)
+107 http fetch GET 200 https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz 2673ms (cache miss)
+108 http fetch GET 200 https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz 2856ms (cache miss)
+109 http fetch GET 200 https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz 2967ms (cache miss)
+110 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz 2976ms (cache miss)
+111 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz 2986ms (cache miss)
+112 http fetch GET 200 https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz 3008ms (cache miss)
+113 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz 3088ms (cache miss)
+114 http fetch GET 200 https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz 3157ms (cache miss)
+115 http fetch GET 200 https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz 3447ms (cache miss)
+116 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz 3578ms (cache miss)
+117 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz 3600ms (cache miss)
+118 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz 3600ms (cache miss)
+119 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz 3612ms (cache miss)
+120 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz 3616ms (cache miss)
+121 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz 3620ms (cache miss)
+122 http fetch GET 200 https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz 3648ms (cache miss)
+123 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz 3706ms (cache miss)
+124 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz 3748ms (cache miss)
+125 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz 3791ms (cache miss)
+126 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz 3792ms (cache miss)
+127 http fetch GET 200 https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz 2964ms (cache revalidated)
+128 http fetch GET 200 https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz 2997ms (cache revalidated)
+129 http fetch GET 200 https://registry.npmjs.org/@floating-ui/core/-/core-1.8.0.tgz 3003ms (cache revalidated)
+130 http fetch GET 200 https://registry.npmjs.org/@floating-ui/dom/-/dom-1.8.0.tgz 2981ms (cache revalidated)
+131 http fetch GET 200 https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.12.tgz 2940ms (cache revalidated)
+132 http fetch GET 200 https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-4.0.3.tgz 3168ms (cache revalidated)
+133 http fetch GET 200 https://registry.npmjs.org/@floating-ui/react-dom/-/react-dom-2.1.9.tgz 2688ms (cache revalidated)
+134 http fetch GET 200 https://registry.npmjs.org/@img/sharp-darwin-arm64/-/sharp-darwin-arm64-0.35.6.tgz 2453ms (cache revalidated)
+135 http fetch GET 200 https://registry.npmjs.org/@exodus/bytes/-/bytes-1.16.0.tgz 2312ms (cache revalidated)
+136 http fetch GET 200 https://registry.npmjs.org/@hookform/resolvers/-/resolvers-5.9.2.tgz 2422ms (cache revalidated)
+137 http fetch GET 200 https://registry.npmjs.org/@img/sharp-darwin-x64/-/sharp-darwin-x64-0.35.6.tgz 2295ms (cache revalidated)
+138 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-fs/-/utils-fs-3.1.7.tgz 2525ms (cache revalidated)
+139 http fetch GET 200 https://registry.npmjs.org/@img/sharp-linux-x64/-/sharp-linux-x64-0.35.6.tgz 2104ms (cache revalidated)
+140 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.4.tgz 2066ms (cache revalidated)
+141 http fetch GET 200 https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz 1908ms (cache revalidated)
+142 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.7.tgz 1922ms (cache revalidated)
+143 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-object/-/utils-object-2.1.6.tgz 2356ms (cache revalidated)
+144 http fetch GET 200 https://registry.npmjs.org/@ionic/cli-framework-output/-/cli-framework-output-2.2.8.tgz 2829ms (cache revalidated)
+145 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-3.0.1.tgz 2041ms (cache revalidated)
+146 http fetch GET 200 https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz 1974ms (cache revalidated)
+147 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz 2738ms (cache revalidated)
+148 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.11.tgz 2381ms (cache revalidated)
+149 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-subprocess/-/utils-subprocess-2.1.14.tgz 2247ms (cache revalidated)
+150 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-process/-/utils-process-2.1.12.tgz 2549ms (cache revalidated)
+151 http fetch GET 200 https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz 2130ms (cache revalidated)
+152 http fetch GET 200 https://registry.npmjs.org/@jridgewell/source-map/-/source-map-0.3.11.tgz 2055ms (cache revalidated)
+153 http fetch GET 200 https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz 2057ms (cache revalidated)
+154 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz 1992ms (cache revalidated)
+155 http fetch GET 200 https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz 2010ms (cache revalidated)
+156 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-terminal/-/utils-terminal-2.3.5.tgz 2306ms (cache revalidated)
+157 http fetch GET 200 https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz 2044ms (cache revalidated)
+158 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.stat/-/fs.stat-2.0.5.tgz 2038ms (cache revalidated)
+159 http fetch GET 200 https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz 4676ms (cache miss)
+160 http fetch GET 200 https://registry.npmjs.org/@ionic/utils-stream/-/utils-stream-3.1.6.tgz 2363ms (cache revalidated)
+161 http fetch GET 200 https://registry.npmjs.org/@nodelib/fs.walk/-/fs.walk-1.2.8.tgz 2083ms (cache revalidated)
+162 http fetch GET 200 https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz 2079ms (cache revalidated)
+163 http fetch GET 200 https://registry.npmjs.org/@radix-ui/number/-/number-1.1.3.tgz 1807ms (cache revalidated)
+164 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-checkbox/-/react-checkbox-1.4.1.tgz 1802ms (cache revalidated)
+165 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-arrow/-/react-arrow-1.1.17.tgz 1812ms (cache revalidated)
+166 http fetch GET 200 https://registry.npmjs.org/@radix-ui/primitive/-/primitive-1.2.0.tgz 1811ms (cache revalidated)
+167 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-collection/-/react-collection-1.2.0.tgz 1757ms (cache revalidated)
+168 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-context/-/react-context-1.3.0.tgz 1334ms (cache revalidated)
+169 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dialog/-/react-dialog-1.3.1.tgz 1319ms (cache revalidated)
+170 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-direction/-/react-direction-1.2.0.tgz 1363ms (cache revalidated)
+171 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-compose-refs/-/react-compose-refs-1.1.5.tgz 1352ms (cache revalidated)
+172 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dismissable-layer/-/react-dismissable-layer-1.2.1.tgz 1351ms (cache revalidated)
+173 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-dropdown-menu/-/react-dropdown-menu-2.2.1.tgz 1371ms (cache revalidated)
+174 http fetch GET 200 https://registry.npmjs.org/@playwright/test/-/test-1.65.1.tgz 2195ms (cache revalidated)
+175 http fetch GET 200 https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz 1409ms (cache revalidated)
+176 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-focus-scope/-/react-focus-scope-1.3.1.tgz 1383ms (cache revalidated)
+177 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-label/-/react-label-2.1.17.tgz 1396ms (cache revalidated)
+178 http fetch GET 200 https://registry.npmjs.org/@fontsource/space-grotesk/-/space-grotesk-5.3.0.tgz 2037ms (cache revalidated)
+179 http fetch GET 200 https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz 531ms (cache revalidated)
+180 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-id/-/react-id-1.1.4.tgz 1416ms (cache revalidated)
+181 http fetch GET 200 https://registry.npmjs.org/@prettier/plugin-xml/-/plugin-xml-2.2.0.tgz 2128ms (cache revalidated)
+182 http fetch GET 200 https://registry.npmjs.org/@radix-ui/react-focus-guards/-/react-focus-guards-1.2.0.tgz 1828ms (cache revalidated)
+183 http fetch GET 200 https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz 9482ms (cache miss)
+184 http fetch GET 200 https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz 1102ms (cache revalidated)
+185 http fetch GET 200 https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz 11760ms (cache miss)
+186 http fetch GET 200 https://registry.npmjs.org/@fontsource/inter/-/inter-5.3.0.tgz 4274ms (cache revalidated)
+187 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz 18538ms (cache miss)
+188 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz 19352ms (cache miss)
+189 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz 20338ms (cache miss)
+190 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-linux-x64/-/sharp-libvips-linux-x64-1.3.5.tgz 1863ms (cache revalidated)
+191 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-darwin-arm64/-/sharp-libvips-darwin-arm64-1.3.5.tgz 1444ms (cache revalidated)
+192 http fetch GET 200 https://registry.npmjs.org/@img/sharp-libvips-darwin-x64/-/sharp-libvips-darwin-x64-1.3.5.tgz 1480ms (cache revalidated)
+193 verbose cwd /Users/harshtambade/Development/Rangade Gymnasium
+194 verbose os Darwin 27.0.0
+195 verbose node v25.9.0
+196 verbose npm  v11.12.1
+197 verbose exit 0
+198 info ok

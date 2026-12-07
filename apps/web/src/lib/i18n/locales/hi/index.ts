@@ -13,6 +13,7 @@ import { adminFinance } from './adminFinance';
 import { adminComms } from './adminComms';
 import { adminOps } from './adminOps';
 import { shared } from './shared';
+import { activity } from './activity';
 
 /** हिन्दी (Hindi). Loaded on demand as its own chunk. Same namespaces as ../en/index.ts. */
 const hi: Dictionary = {
@@ -30,6 +31,7 @@ const hi: Dictionary = {
   adminComms,
   adminOps,
   shared,
+  activity,
 };
 
 export default hi;

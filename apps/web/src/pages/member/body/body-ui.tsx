@@ -1,7 +1,7 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, Info, Pencil, Ruler, Scale, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
@@ -137,11 +137,92 @@ export function BmiCutoffsNote({ className }: { className?: string }) {
 /* Latest summary                                                      */
 /* ------------------------------------------------------------------ */
 
-export function BmiSummary({ latest, previous }: { latest: BodyMeasurement; previous?: BodyMeasurement | null }) {
+/** Ring colour per BMI band (reference design: yellow ring; the healthy band in mint). */
+const BMI_RING_COLOUR: Record<BmiCategory, string> = { underweight: '#29B8C8', normal: '#ABD4BF', overweight: '#F9C541', obese: '#E4634C' };
+
+/** Decorative ring for the BMI value: the arc fills to the value's place on the 15–35 scale. */
+function BmiRing({ bmi, category, children }: { bmi: number; category: BmiCategory; children: React.ReactNode }) {
+  const size = 200;
+  const thickness = 18;
+  const r = (size - thickness) / 2;
+  const c = 2 * Math.PI * r;
+  const p = Math.min(100, Math.max(2, bmiScalePosition(bmi)));
+  return (
+    <div className="relative mx-auto size-[200px] max-w-full">
+      <svg viewBox={`0 0 ${size} ${size}`} className="size-full -rotate-90" aria-hidden focusable="false">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={thickness} className="stroke-surface-raised" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={BMI_RING_COLOUR[category]}
+          strokeWidth={thickness}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c - (p / 100) * c}
+          style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.22,1,0.36,1)' }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    </div>
+  );
+}
+
+export function BmiSummary({ latest, previous, variant = 'default' }: { latest: BodyMeasurement; previous?: BodyMeasurement | null; variant?: 'default' | 'member' }) {
   const t = useT();
   const category = bmiCategory(latest.bmi);
   const range = healthyWeightRange(latest.height_cm);
   const change = previous ? Math.round((latest.weight_kg - previous.weight_kg) * 10) / 10 : null;
+  const changeText = change === null ? null : change === 0 ? t('member.body.noChange') : t('member.body.sinceLast', { change: `${change > 0 ? '+' : '−'}${Math.abs(change)}` });
+  if (variant === 'member') {
+    // Member app (reference design): big ring with the value in the middle, then dark stat cards.
+    return (
+      <section aria-labelledby="bmi-latest" className="space-y-3">
+        <div className="rounded-card border border-white/[0.07] bg-surface p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="bmi-latest" className="flex items-center gap-2 text-sm font-medium text-fg">
+              <Scale aria-hidden className="size-[1.125rem] text-brand" />
+              {t('member.body.yourBmi')}
+            </h2>
+            <span className="text-xs text-muted"><T k="member.body.onDate" values={{ date: <span className="tabular">{formatDate(latest.measured_on)}</span> }} /></span>
+          </div>
+          <div className="py-5">
+            <BmiRing bmi={latest.bmi} category={category}>
+              <span className="font-display text-5xl font-semibold leading-none tracking-tight tabular">{latest.bmi.toFixed(1)}</span>
+              <span className="mt-3"><BmiCategoryChip bmi={latest.bmi} /></span>
+            </BmiRing>
+          </div>
+          <BmiGauge bmi={latest.bmi} />
+          <p className="sr-only">{t('member.body.srSummary', { bmi: latest.bmi.toFixed(1), category: bmiCategoryLabel(category, t) })}</p>
+        </div>
+        <dl className="grid grid-cols-2 gap-3">
+          <div className="min-w-0 rounded-card border border-white/[0.07] bg-surface p-4">
+            <dt className="flex items-center gap-2 text-sm font-medium text-fg"><Scale aria-hidden className="size-4 text-brand" />{t('member.body.weight')}</dt>
+            <dd className="mt-3 font-display text-[1.6rem] font-semibold leading-none tabular">{formatKg(latest.weight_kg)}</dd>
+            {changeText && <dd className="mt-1.5 text-xs text-muted tabular">{changeText}</dd>}
+          </div>
+          <div className="min-w-0 rounded-card border border-white/[0.07] bg-surface p-4">
+            <dt className="flex items-center gap-2 text-sm font-medium text-fg"><Ruler aria-hidden className="size-4 text-teal" />{t('member.body.height')}</dt>
+            <dd className="mt-3 font-display text-[1.6rem] font-semibold leading-none tabular">{formatCm(latest.height_cm)}</dd>
+          </div>
+        </dl>
+        {range && (
+          <p className="rounded-card border border-white/[0.07] bg-surface px-4 py-3 text-sm">
+            <T k="member.body.healthyFor" values={{ height: <span className="tabular">{formatCm(latest.height_cm)}</span>, range: <span className="font-semibold tabular">{range.min}–{range.max} kg</span> }} />
+            <span className="block text-xs text-muted">{t('member.body.healthyBmi')}</span>
+          </p>
+        )}
+        {(latest.waist_cm !== null || latest.body_fat_pct !== null) && (
+          <p className="px-1 text-xs text-muted">
+            {latest.waist_cm !== null && <T k="member.body.waistValue" values={{ value: <span className="tabular">{formatCm(latest.waist_cm)}</span> }} />}
+            {latest.waist_cm !== null && latest.body_fat_pct !== null && ' · '}
+            {latest.body_fat_pct !== null && <T k="member.body.bodyFatValue" values={{ value: <span className="tabular">{latest.body_fat_pct}%</span> }} />}
+          </p>
+        )}
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="bmi-latest" className="rounded-[28px] border border-white/5 bg-surface p-5">
       <div className="flex items-start justify-between gap-3">
@@ -191,6 +272,7 @@ export function BmiSummary({ latest, previous }: { latest: BodyMeasurement; prev
 
 export function BodyTrendChart({ entries }: { entries: BodyMeasurement[] }) {
   const t = useT();
+  const fillId = `body-trend-fill-${useId().replace(/:/g, '')}`;
   const data = useMemo(
     () => [...entries].sort((a, b) => a.measured_on.localeCompare(b.measured_on)).slice(-60)
       .map((e) => ({ date: e.measured_on, label: formatDate(e.measured_on, 'dd MMM'), weight: e.weight_kg, bmi: e.bmi })),
@@ -201,13 +283,19 @@ export function BodyTrendChart({ entries }: { entries: BodyMeasurement[] }) {
   const min = Math.floor(Math.min(...weights) - 2);
   const max = Math.ceil(Math.max(...weights) + 2);
   return (
-    <section aria-labelledby="body-trend" className="rounded-[28px] border border-white/5 bg-surface p-5">
+    <section aria-labelledby="body-trend" className="rounded-card border border-white/[0.07] bg-surface p-5">
       <h2 id="body-trend" className="font-display text-lg font-semibold">{t('member.body.trend')}</h2>
       <p className="text-xs text-muted">{t('member.body.lastEntries', { count: data.length })}</p>
       <div className="mt-3 h-44 text-muted">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" strokeOpacity={0.25} />
+          <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <defs>
+              <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#F9C541" stopOpacity={0.35} />
+                <stop offset="100%" stopColor="#F9C541" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" strokeOpacity={0.18} />
             <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="currentColor" minTickGap={16} />
             <YAxis domain={[min, max]} tickLine={false} axisLine={false} fontSize={11} width={36} stroke="currentColor" allowDecimals={false} />
             <Tooltip
@@ -216,10 +304,13 @@ export function BodyTrendChart({ entries }: { entries: BodyMeasurement[] }) {
                 const row = payload?.[0]?.payload as { date?: string; bmi?: number } | undefined;
                 return row?.date ? `${formatDate(row.date)} · BMI ${row.bmi}` : '';
               }}
-              contentStyle={{ borderRadius: 12, fontSize: 12, color: '#151718' }}
+              cursor={{ stroke: 'currentColor', strokeOpacity: 0.3 }}
+              contentStyle={{ borderRadius: 14, fontSize: 12, background: 'rgb(var(--c-surface-raised))', border: '1px solid rgb(var(--c-line))', color: 'rgb(var(--c-fg))' }}
+              labelStyle={{ color: 'rgb(var(--c-fg))' }}
+              itemStyle={{ color: 'rgb(var(--c-fg))' }}
             />
-            <Line type="monotone" dataKey="weight" stroke="#F9C541" strokeWidth={2.5} dot={{ r: 3, fill: '#F9C541' }} activeDot={{ r: 5 }} />
-          </LineChart>
+            <Area type="monotone" dataKey="weight" stroke="#F9C541" strokeWidth={2.5} fill={`url(#${fillId})`} dot={{ r: 3, fill: '#F9C541', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+          </AreaChart>
         </ResponsiveContainer>
       </div>
       <table className="sr-only">

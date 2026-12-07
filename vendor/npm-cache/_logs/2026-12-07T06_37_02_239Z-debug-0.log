@@ -1,0 +1,261 @@
+0 verbose cli /opt/homebrew/Cellar/node/25.9.0_2/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.12.1
+2 info using node@v25.9.0
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/harshtambade/Development/Rangade Gymnasium/.npmrc
+5 silly config load:file:/Users/harshtambade/.npmrc
+6 silly config load:file:/opt/homebrew/etc/npmrc
+7 verbose title npm cache add https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz https://registry.npmjs.org/tar/-/tar-8.1.2.tgz https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz https://registry.npmjs.org/terser/-/terser-5.51.4.tgz https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz https://registry.npmjs.org/through2/-/through2-4.0.2.tgz https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz https://registry.npmjs.org/upath/-/upath-1.2.0.tgz https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz
+8 verbose argv "cache" "add" "--cache" "/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache" "https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz" "https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz" "https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz" "https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz" "https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz" "https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz" "https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz" "https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz" "https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz" "https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz" "https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz" "https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz" "https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz" "https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz" "https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz" "https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz" "https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz" "https://registry.npmjs.org/tar/-/tar-8.1.2.tgz" "https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz" "https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz" "https://registry.npmjs.org/terser/-/terser-5.51.4.tgz" "https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz" "https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz" "https://registry.npmjs.org/through2/-/through2-4.0.2.tgz" "https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz" "https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz" "https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz" "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz" "https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz" "https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz" "https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz" "https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz" "https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz" "https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz" "https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz" "https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz" "https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz" "https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz" "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz" "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz" "https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz" "https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz" "https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz" "https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz" "https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz" "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz" "https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz" "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz" "https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz" "https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz" "https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz" "https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz" "https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz" "https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz" "https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz" "https://registry.npmjs.org/upath/-/upath-1.2.0.tgz" "https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz" "https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz" "https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz" "https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz"
+9 verbose logfile logs-max:10 dir:/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_37_02_239Z-
+10 verbose logfile /Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_37_02_239Z-debug-0.log
+11 silly logfile start cleaning logs, removing 1 files
+12 silly cache add args [
+12 silly cache add   'https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz',
+12 silly cache add   'https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz',
+12 silly cache add   'https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz',
+12 silly cache add   'https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz',
+12 silly cache add   'https://registry.npmjs.org/tar/-/tar-8.1.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/terser/-/terser-5.51.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/through2/-/through2-4.0.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz',
+12 silly cache add   'https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz',
+12 silly cache add   'https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz',
+12 silly cache add   'https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/upath/-/upath-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz'
+12 silly cache add ]
+13 silly cache add spec https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz
+14 silly cache add spec https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz
+15 silly cache add spec https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz
+16 silly cache add spec https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz
+17 silly cache add spec https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz
+18 silly cache add spec https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz
+19 silly cache add spec https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz
+20 silly cache add spec https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz
+21 silly cache add spec https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz
+22 silly cache add spec https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz
+23 silly cache add spec https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz
+24 silly cache add spec https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz
+25 silly cache add spec https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz
+26 silly cache add spec https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz
+27 silly cache add spec https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz
+28 silly cache add spec https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz
+29 silly cache add spec https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz
+30 silly cache add spec https://registry.npmjs.org/tar/-/tar-8.1.2.tgz
+31 silly cache add spec https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz
+32 silly cache add spec https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz
+33 silly cache add spec https://registry.npmjs.org/terser/-/terser-5.51.4.tgz
+34 silly cache add spec https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz
+35 silly cache add spec https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz
+36 silly cache add spec https://registry.npmjs.org/through2/-/through2-4.0.2.tgz
+37 silly cache add spec https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz
+38 silly cache add spec https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz
+39 silly cache add spec https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz
+40 silly cache add spec https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz
+41 silly cache add spec https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz
+42 silly cache add spec https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz
+43 silly cache add spec https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz
+44 silly cache add spec https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz
+45 silly cache add spec https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz
+46 silly cache add spec https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz
+47 silly cache add spec https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz
+48 silly cache add spec https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz
+49 silly cache add spec https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz
+50 silly cache add spec https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz
+51 silly cache add spec https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz
+52 silly cache add spec https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz
+53 silly cache add spec https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz
+54 silly cache add spec https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz
+55 silly cache add spec https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz
+56 silly cache add spec https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz
+57 silly cache add spec https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz
+58 silly cache add spec https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz
+59 silly cache add spec https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz
+60 silly cache add spec https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz
+61 silly cache add spec https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz
+62 silly cache add spec https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz
+63 silly cache add spec https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz
+64 silly cache add spec https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz
+65 silly cache add spec https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz
+66 silly cache add spec https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz
+67 silly cache add spec https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz
+68 silly cache add spec https://registry.npmjs.org/upath/-/upath-1.2.0.tgz
+69 silly cache add spec https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz
+70 silly cache add spec https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz
+71 silly cache add spec https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz
+72 silly cache add spec https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz
+73 silly logfile done cleaning log files
+74 http fetch GET 200 https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz 2274ms (cache miss)
+75 http cache https://registry.npmjs.org/stream-buffers/-/stream-buffers-2.2.0.tgz 14ms (cache hit)
+76 http fetch GET 200 https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz 2309ms (cache miss)
+77 http fetch GET 200 https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz 2309ms (cache miss)
+78 http fetch GET 200 https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz 2313ms (cache miss)
+79 http cache https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz 6ms (cache hit)
+80 http cache https://registry.npmjs.org/string.prototype.trim/-/string.prototype.trim-1.2.11.tgz 6ms (cache hit)
+81 http cache https://registry.npmjs.org/stop-iteration-iterator/-/stop-iteration-iterator-1.1.0.tgz 8ms (cache hit)
+82 http fetch GET 200 https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz 2326ms (cache miss)
+83 http cache https://registry.npmjs.org/string.prototype.matchall/-/string.prototype.matchall-4.1.0.tgz 4ms (cache hit)
+84 http fetch GET 200 https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz 2359ms (cache miss)
+85 http cache https://registry.npmjs.org/string.prototype.trimend/-/string.prototype.trimend-1.0.10.tgz 2ms (cache hit)
+86 http fetch GET 200 https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz 2396ms (cache miss)
+87 http fetch GET 200 https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz 2397ms (cache miss)
+88 http cache https://registry.npmjs.org/string.prototype.trimstart/-/string.prototype.trimstart-1.0.8.tgz 2ms (cache hit)
+89 http cache https://registry.npmjs.org/stringify-object/-/stringify-object-3.3.0.tgz 2ms (cache hit)
+90 http fetch GET 200 https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz 2400ms (cache miss)
+91 http cache https://registry.npmjs.org/string_decoder/-/string_decoder-1.3.0.tgz 2ms (cache hit)
+92 http fetch GET 200 https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz 2413ms (cache miss)
+93 http cache https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz 1ms (cache hit)
+94 http fetch GET 200 https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz 2440ms (cache miss)
+95 http fetch GET 200 https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz 2440ms (cache miss)
+96 http cache https://registry.npmjs.org/strip-indent/-/strip-indent-3.0.0.tgz 2ms (cache hit)
+97 http cache https://registry.npmjs.org/strip-comments/-/strip-comments-2.0.1.tgz 2ms (cache hit)
+98 http fetch GET 200 https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz 2637ms (cache miss)
+99 http cache https://registry.npmjs.org/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz 3ms (cache hit)
+100 http fetch GET 200 https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz 2687ms (cache miss)
+101 http cache https://registry.npmjs.org/sucrase/-/sucrase-3.35.1.tgz 4ms (cache hit)
+102 http fetch GET 200 https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 2702ms (cache miss)
+103 http cache https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 1ms (cache hit)
+104 http fetch GET 200 https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz 3121ms (cache miss)
+105 http cache https://registry.npmjs.org/tailwind-merge/-/tailwind-merge-3.7.2.tgz 3ms (cache hit)
+106 http fetch GET 200 https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz 3127ms (cache miss)
+107 http cache https://registry.npmjs.org/temp-dir/-/temp-dir-2.0.0.tgz 1ms (cache hit)
+108 http fetch GET 200 https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz 3180ms (cache miss)
+109 http cache https://registry.npmjs.org/tempy/-/tempy-0.6.0.tgz 1ms (cache hit)
+110 http fetch GET 200 https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz 3202ms (cache miss)
+111 http cache https://registry.npmjs.org/thenify-all/-/thenify-all-1.6.0.tgz 1ms (cache hit)
+112 http fetch GET 200 https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz 3351ms (cache miss)
+113 http cache https://registry.npmjs.org/thenify/-/thenify-3.3.1.tgz 1ms (cache hit)
+114 http fetch GET 200 https://registry.npmjs.org/through2/-/through2-4.0.2.tgz 3356ms (cache miss)
+115 http cache https://registry.npmjs.org/through2/-/through2-4.0.2.tgz 2ms (cache hit)
+116 http fetch GET 200 https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz 3375ms (cache miss)
+117 http cache https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz 1ms (cache hit)
+118 http fetch GET 200 https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz 3434ms (cache miss)
+119 http fetch GET 200 https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz 3436ms (cache miss)
+120 http cache https://registry.npmjs.org/tinybench/-/tinybench-6.2.4.tgz 3ms (cache hit)
+121 http cache https://registry.npmjs.org/tinyexec/-/tinyexec-1.3.1.tgz 4ms (cache hit)
+122 http fetch GET 200 https://registry.npmjs.org/terser/-/terser-5.51.4.tgz 3783ms (cache miss)
+123 http cache https://registry.npmjs.org/terser/-/terser-5.51.4.tgz 5ms (cache hit)
+124 http fetch GET 200 https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz 3853ms (cache miss)
+125 http cache https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz 2ms (cache hit)
+126 http fetch GET 200 https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz 3972ms (cache miss)
+127 http cache https://registry.npmjs.org/tailwindcss/-/tailwindcss-3.4.19.tgz 11ms (cache hit)
+128 http fetch GET 200 https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz 3985ms (cache miss)
+129 http fetch GET 200 https://registry.npmjs.org/tar/-/tar-8.1.2.tgz 3990ms (cache miss)
+130 http cache https://registry.npmjs.org/tldts-core/-/tldts-core-7.5.5.tgz 5ms (cache hit)
+131 http cache https://registry.npmjs.org/tar/-/tar-8.1.2.tgz 13ms (cache hit)
+132 http fetch GET 200 https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz 4226ms (cache miss)
+133 http cache https://registry.npmjs.org/to-regex-range/-/to-regex-range-5.0.1.tgz 1ms (cache hit)
+134 http fetch GET 200 https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz 4327ms (cache miss)
+135 http cache https://registry.npmjs.org/tldts/-/tldts-7.5.5.tgz 6ms (cache hit)
+136 http fetch GET 200 https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz 4402ms (cache miss)
+137 http cache https://registry.npmjs.org/tr46/-/tr46-6.0.0.tgz 1ms (cache hit)
+138 http fetch GET 200 https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz 4417ms (cache miss)
+139 http cache https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz 1ms (cache hit)
+140 http fetch GET 200 https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz 4483ms (cache miss)
+141 http cache https://registry.npmjs.org/tough-cookie/-/tough-cookie-6.1.0.tgz 2ms (cache hit)
+142 http fetch GET 200 https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz 4554ms (cache miss)
+143 http cache https://registry.npmjs.org/tree-kill/-/tree-kill-1.2.2.tgz 1ms (cache hit)
+144 http fetch GET 200 https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz 4601ms (cache miss)
+145 http fetch GET 200 https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz 4601ms (cache miss)
+146 http fetch GET 200 https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz 4604ms (cache miss)
+147 http fetch GET 200 https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz 4605ms (cache miss)
+148 http cache https://registry.npmjs.org/ts-interface-checker/-/ts-interface-checker-0.1.13.tgz 3ms (cache hit)
+149 http cache https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz 4ms (cache hit)
+150 http cache https://registry.npmjs.org/tslib/-/tslib-2.6.2.tgz 5ms (cache hit)
+151 http cache https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz 6ms (cache hit)
+152 http fetch GET 200 https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz 5019ms (cache miss)
+153 http cache https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz 1ms (cache hit)
+154 http fetch GET 200 https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz 5053ms (cache miss)
+155 http cache https://registry.npmjs.org/type-fest/-/type-fest-0.16.0.tgz 2ms (cache hit)
+156 http fetch GET 200 https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz 5064ms (cache miss)
+157 http cache https://registry.npmjs.org/typed-array-buffer/-/typed-array-buffer-1.0.3.tgz 1ms (cache hit)
+158 http fetch GET 200 https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz 5084ms (cache miss)
+159 http fetch GET 200 https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz 5084ms (cache miss)
+160 http cache https://registry.npmjs.org/typed-array-byte-length/-/typed-array-byte-length-1.0.3.tgz 1ms (cache hit)
+161 http cache https://registry.npmjs.org/typed-array-byte-offset/-/typed-array-byte-offset-1.0.5.tgz 2ms (cache hit)
+162 http fetch GET 200 https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz 5172ms (cache miss)
+163 http cache https://registry.npmjs.org/typed-array-length/-/typed-array-length-1.0.8.tgz 1ms (cache hit)
+164 http fetch GET 200 https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz 5294ms (cache miss)
+165 http cache https://registry.npmjs.org/unbox-primitive/-/unbox-primitive-1.1.0.tgz 1ms (cache hit)
+166 http fetch GET 200 https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz 5344ms (cache miss)
+167 http cache https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz 1ms (cache hit)
+168 http fetch GET 200 https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz 5369ms (cache miss)
+169 http cache https://registry.npmjs.org/unicode-canonical-property-names-ecmascript/-/unicode-canonical-property-names-ecmascript-2.0.1.tgz 1ms (cache hit)
+170 http fetch GET 200 https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz 5768ms (cache miss)
+171 http cache https://registry.npmjs.org/unicode-match-property-ecmascript/-/unicode-match-property-ecmascript-2.0.0.tgz 3ms (cache hit)
+172 http fetch GET 200 https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz 5836ms (cache miss)
+173 http cache https://registry.npmjs.org/unicode-match-property-value-ecmascript/-/unicode-match-property-value-ecmascript-2.2.1.tgz 8ms (cache hit)
+174 http fetch GET 200 https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz 5850ms (cache miss)
+175 http cache https://registry.npmjs.org/unicode-property-aliases-ecmascript/-/unicode-property-aliases-ecmascript-2.2.0.tgz 6ms (cache hit)
+176 http fetch GET 200 https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz 5865ms (cache miss)
+177 http cache https://registry.npmjs.org/universalify/-/universalify-2.0.1.tgz 1ms (cache hit)
+178 http fetch GET 200 https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz 5876ms (cache miss)
+179 http cache https://registry.npmjs.org/unique-string/-/unique-string-2.0.0.tgz 2ms (cache hit)
+180 http fetch GET 200 https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz 6003ms (cache miss)
+181 http cache https://registry.npmjs.org/untildify/-/untildify-4.0.0.tgz 1ms (cache hit)
+182 http fetch GET 200 https://registry.npmjs.org/upath/-/upath-1.2.0.tgz 6026ms (cache miss)
+183 http cache https://registry.npmjs.org/upath/-/upath-1.2.0.tgz 1ms (cache hit)
+184 http fetch GET 200 https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz 6072ms (cache miss)
+185 http cache https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz 1ms (cache hit)
+186 http fetch GET 200 https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz 6075ms (cache miss)
+187 http cache https://registry.npmjs.org/use-callback-ref/-/use-callback-ref-1.3.3.tgz 1ms (cache hit)
+188 http fetch GET 200 https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz 6167ms (cache miss)
+189 http cache https://registry.npmjs.org/use-sidecar/-/use-sidecar-1.1.3.tgz 1ms (cache hit)
+190 http fetch GET 200 https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz 6311ms (cache miss)
+191 http cache https://registry.npmjs.org/use-sync-external-store/-/use-sync-external-store-1.7.0.tgz 1ms (cache hit)
+192 http fetch GET 200 https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz 7063ms (cache miss)
+193 http cache https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz 30ms (cache hit)
+194 verbose cwd /Users/harshtambade/Development/Rangade Gymnasium
+195 verbose os Darwin 27.0.0
+196 verbose node v25.9.0
+197 verbose npm  v11.12.1
+198 verbose exit 0
+199 info ok

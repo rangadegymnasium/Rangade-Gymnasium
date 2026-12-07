@@ -10,6 +10,7 @@ import { createSupabaseUpiApi } from '@/lib/api/modules/upi';
 import { createSupabasePayrollApi } from '@/lib/api/modules/payroll';
 import { createSupabaseTimetableApi } from '@/lib/api/modules/timetable';
 import { createSupabaseBodyApi } from '@/lib/api/modules/body';
+import { createSupabaseActivityApi } from '@/lib/api/modules/activity';
 import { createSupabaseGoalsApi } from '@/lib/api/modules/goals';
 import { createSupabasePublicSiteApi } from '@/lib/api/modules/public-site';
 import { createSupabaseInvoiceShareApi, createSupabaseWhatsappApi } from '@/lib/api/modules/whatsapp';
@@ -559,4 +560,5 @@ export const supabaseApi: AppApi = {
   timetable: createSupabaseTimetableApi(rpc),
   body: createSupabaseBodyApi(rpc),
   goals: createSupabaseGoalsApi(rpc),
+  activity: createSupabaseActivityApi(rpc),
 };

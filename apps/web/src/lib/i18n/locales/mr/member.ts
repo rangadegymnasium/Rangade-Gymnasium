@@ -5,6 +5,25 @@ export const member: Dictionary['member'] = {
     body: 'BMI आणि शरीर',
     goals: 'ध्येय',
   },
+  ui: {
+    tabs: {
+      timetable: 'वेळापत्रक',
+      activity: 'ॲक्टिव्हिटी',
+    },
+    links: {
+      timetable: 'व्यायाम वेळापत्रक',
+    },
+    keepMoving: 'आजही चालू ठेवा!',
+    hi: 'नमस्कार, {name}',
+    heroTitle: 'असेच चालू ठेवा',
+    activitySummary: 'ॲक्टिव्हिटीचा आढावा',
+    todaysRoutine: 'आजचा रूटीन',
+    fullTimetable: 'पूर्ण वेळापत्रक',
+    restDay: 'आज वेळापत्रकात काही नाही. आराम करा किंवा स्वतः व्यायाम करा.',
+    more: 'आणखी',
+    todayDate: 'आज, {date}',
+    progressLabel: 'पूर्ण',
+  },
   shared: {
     there: 'मित्रा',
     category: {

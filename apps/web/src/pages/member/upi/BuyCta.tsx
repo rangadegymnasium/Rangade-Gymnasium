@@ -29,9 +29,9 @@ export function BuyMembershipCta({ hasMembership }: { hasMembership: boolean }) 
     return (
       <Link
         to={`/member/upi/${order.id}`}
-        className="focus-ring flex items-center gap-4 rounded-[28px] border border-line bg-surface p-5 transition-colors hover:bg-surface-raised"
+        className="focus-ring flex items-center gap-3 rounded-[28px] border border-white/5 bg-surface p-3 pr-4 transition-colors hover:bg-surface-raised"
       >
-        <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-warn/20 text-warn-fg">
+        <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface-raised text-brand">
           {awaiting ? <Hourglass className="size-6" /> : <QrCode className="size-6" />}
         </span>
         <span className="min-w-0 flex-1">
@@ -40,22 +40,23 @@ export function BuyMembershipCta({ hasMembership }: { hasMembership: boolean }) 
             {order.plan_name} · <span className="tabular">{formatINR(order.amount_minor)}</span> · <span className="tabular">{order.order_ref}</span>
           </span>
         </span>
-        <ArrowRight aria-hidden className="size-5 shrink-0 text-muted" />
+        <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand text-ink"><ArrowRight className="size-5" /></span>
       </Link>
     );
   }
 
+  // Primary call to action in the reference style: full-width mint→peach pill, ink text (AA on the gradient).
   return (
     <Link
       to="/member/buy"
-      className="focus-ring flex items-center gap-4 rounded-[28px] border border-line bg-surface p-5 transition-colors hover:bg-surface-raised"
+      className="focus-ring flex items-center gap-4 rounded-[28px] bg-member-glow p-4 pr-5 text-ink transition-[filter] hover:brightness-105"
     >
-      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand text-ink"><QrCode className="size-6" /></span>
+      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#1E1E1E]/90 text-glow-peach"><QrCode className="size-6" /></span>
       <span className="min-w-0 flex-1">
         <span className="block font-display text-lg font-semibold">{hasMembership ? t('member.upi.renew') : t('member.upi.buy')}</span>
-        <span className="block text-sm text-muted">{t('member.upi.payByUpi')}</span>
+        <span className="block text-sm font-medium text-ink/80">{t('member.upi.payByUpi')}</span>
       </span>
-      <ArrowRight aria-hidden className="size-5 shrink-0 text-muted" />
+      <ArrowRight aria-hidden className="size-5 shrink-0" />
     </Link>
   );
 }

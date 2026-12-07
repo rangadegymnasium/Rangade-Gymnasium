@@ -8,7 +8,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatDate, timeAgo } from '@/lib/dates';
 import { T, translate, useT } from '@/lib/i18n';
-import { Button, EmptyState, ErrorState, ListItem, IconBubble, Notice, Sheet, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
+import { Button, EmptyState, ErrorState, ListItem, Notice, Sheet, Skeleton, StatusChip, Textarea, cn, toast } from '@/components/ui';
 import type { Task } from '@/types/domain';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { memberKeys, requestStatusLabel, requestTypeLabel, useMemberRequests } from './shared';
@@ -100,7 +100,12 @@ export function RequestList({ limit }: { limit?: number }) {
       {rows.map((task) => (
         <li key={task.id}>
           <ListItem
-            leading={<IconBubble tone={task.task_type === 'renewal_follow_up' ? 'accent' : 'info'}>{task.task_type === 'renewal_follow_up' ? <RefreshCcw /> : <LifeBuoy />}</IconBubble>}
+            className="min-h-[4.5rem]"
+            leading={
+              <span aria-hidden className={cn('flex size-12 items-center justify-center rounded-2xl bg-surface-raised [&>svg]:size-5', task.task_type === 'renewal_follow_up' ? 'text-brand' : 'text-teal')}>
+                {task.task_type === 'renewal_follow_up' ? <RefreshCcw /> : <LifeBuoy />}
+              </span>
+            }
             title={requestTypeLabel(task.task_type)}
             subtitle={
               <>

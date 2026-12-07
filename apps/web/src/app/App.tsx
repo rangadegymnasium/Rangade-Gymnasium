@@ -69,6 +69,7 @@ const MemberNotifications = lazy(() => import('@/pages/member/Notifications'));
 const MemberSupport = lazy(() => import('@/pages/member/Support'));
 const MemberTimetable = lazy(() => import('@/pages/member/Timetable'));
 const MemberBody = lazy(() => import('@/pages/member/body/Body'));
+const MemberActivity = lazy(() => import('@/pages/member/activity/Activity'));
 const MemberGoals = lazy(() => import('@/pages/member/goals/Goals'));
 
 // Service worker + update prompt: web/PWA production builds only, never in the Capacitor shell.
@@ -217,6 +218,7 @@ export default function App() {
             <Route path="support" element={<MemberSupport />} />
             <Route path="timetable" element={<MemberTimetable />} />
             <Route path="body" element={<MemberBody />} />
+            <Route path="activity" element={<MemberActivity />} />
             <Route path="goals" element={<MemberGoals />} />
             <Route path="buy" element={<MemberBuyMembership />} />
             <Route path="upi/:id" element={<MemberUpiOrder />} />

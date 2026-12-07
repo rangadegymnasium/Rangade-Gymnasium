@@ -33,13 +33,14 @@ import {
   StatusChip,
   Switch,
   Textarea,
+  cn,
   toast,
 } from '@/components/ui';
 import type { Member, NotificationPreferences, PrivacyRequestType } from '@/types/domain';
 import type { NotificationPreferenceInput } from '@/lib/api/types';
 import { AppUpdateRow } from '@/components/app-update-row';
 import { LanguageSection } from '@/components/language-picker';
-import { memberKeys, usePortalSummary } from './shared';
+import { glowCta, memberKeys, usePortalSummary } from './shared';
 
 type ProfileValues = z.infer<typeof memberProfileSchema>;
 
@@ -122,42 +123,47 @@ function age(dob: string | null): number | null {
   return Math.floor(daysBetween(dob, gymToday()) / 365.25);
 }
 
+const detailTile = 'min-w-0 rounded-[20px] border border-white/5 bg-surface-raised px-4 py-3';
+
 function IdentityCard({ member }: { member: Member }) {
   const t = useT();
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const years = age(member.date_of_birth);
   return (
     <section aria-label={t('member.profile.yourDetails')} className="relative overflow-hidden rounded-[28px] border border-white/5 bg-surface p-5">
-      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 size-40 rounded-full bg-brand/10 blur-2xl" />
+      {/* Soft mint→peach wash behind the avatar header (decorative). */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-member-glow opacity-[0.12]" />
       <div className="relative flex items-center gap-4">
-        <Avatar name={member.full_name} size="xl" />
+        <span className="shrink-0 rounded-full bg-member-glow p-[3px]">
+          <span className="block rounded-full bg-surface p-0.5"><Avatar name={member.full_name} size="xl" /></span>
+        </span>
         <div className="min-w-0">
-          <p className="break-words font-display text-2xl font-bold leading-tight">{member.full_name}</p>
+          <p className="break-words font-display text-[1.6rem] font-semibold leading-tight">{member.full_name}</p>
           <p className="text-sm text-muted tabular">{member.member_code}</p>
           <div className="mt-1.5"><StatusChip status={member.status} kind="member" /></div>
         </div>
       </div>
       <dl className="relative mt-5 grid grid-cols-2 gap-3 text-sm">
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className={detailTile}>
           <dt className="text-xs text-muted">{t('member.health.mobile')}</dt>
           <dd className="mt-0.5 font-medium tabular">{displayPhone(member.phone)}</dd>
         </div>
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className={detailTile}>
           <dt className="text-xs text-muted">{t('member.profile.dob')}</dt>
           <dd className="mt-0.5 font-medium tabular">{member.date_of_birth ? <>{formatDate(member.date_of_birth)}{years !== null && <span className="text-muted"> · {t('member.profile.years', { count: years })}</span>}</> : '—'}</dd>
         </div>
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className={detailTile}>
           <dt className="text-xs text-muted">{t('member.profile.memberSince')}</dt>
           <dd className="mt-0.5 font-medium tabular">{formatDate(member.joined_on)}</dd>
         </div>
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className={detailTile}>
           <dt className="text-xs text-muted">{t('member.profile.preferredChannel')}</dt>
           <dd className="mt-0.5 font-medium">{preferredChannelLabel(member.preferred_channel)}</dd>
         </div>
       </dl>
-      <div className="relative mt-4 flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-3">
+      <div className="relative mt-4 flex items-center justify-between gap-3 rounded-[20px] border border-white/10 px-4 py-3">
         <p className="text-xs text-muted">{t('member.profile.verifiedHint')}</p>
-        <Button size="sm" variant="secondary" className="shrink-0 rounded-full" leftIcon={<PencilLine aria-hidden className="size-4" />} onClick={() => setCorrectionOpen(true)}>
+        <Button size="sm" variant="secondary" className="shrink-0 rounded-full border-white/10" leftIcon={<PencilLine aria-hidden className="size-4" />} onClick={() => setCorrectionOpen(true)}>
           {t('member.profile.requestChange')}
         </Button>
       </div>
@@ -182,7 +188,7 @@ function PasswordSection() {
       />
       <Card className="rounded-[28px] border-white/5">
         {loginId && (
-          <p className="mb-4 rounded-2xl bg-surface-sunken px-4 py-3 text-sm">
+          <p className="mb-4 rounded-[20px] border border-white/5 bg-surface-raised px-4 py-3 text-sm">
             <span className="text-muted">{t('member.profile.loginId')} </span>
             <span className="break-all font-semibold tabular">{loginId}</span>
           </p>
@@ -261,7 +267,7 @@ function ContactForm({ member }: { member: Member }) {
             ]}
           />
           {save.isError && <Notice tone="danger" title={t('member.health.notSaved')}>{userMessageForError(save.error)}</Notice>}
-          <Button type="submit" fullWidth loading={save.isPending} loadingText={t('common.saving')} disabled={!isDirty}>
+          <Button type="submit" size="lg" fullWidth className={glowCta} loading={save.isPending} loadingText={t('common.saving')} disabled={!isDirty}>
             {t('member.profile.saveContact')}
           </Button>
         </form>
@@ -347,7 +353,7 @@ function PreferencesCard({ member, preferences }: { member: Member; preferences:
         </fieldset>
         {noChannel && <Notice tone="warn" className="mt-4">{t('member.profile.noChannel')}</Notice>}
         {save.isError && <Notice tone="danger" className="mt-4" title={t('member.health.notSaved')}>{userMessageForError(save.error)}</Notice>}
-        <Button className="mt-5" fullWidth loading={save.isPending} loadingText={t('common.saving')} disabled={!dirty} onClick={() => save.mutate(draft)}>
+        <Button className={cn('mt-5', glowCta)} size="lg" fullWidth loading={save.isPending} loadingText={t('common.saving')} disabled={!dirty} onClick={() => save.mutate(draft)}>
           {t('member.profile.savePrefs')}
         </Button>
       </Card>
@@ -449,7 +455,7 @@ function PrivacySection() {
       <SectionHeader
         title={<span id="privacy-heading">{t('member.profile.privacyTitle')}</span>}
         description={t('member.profile.privacyHint')}
-        action={<Button size="sm" variant="secondary" className="rounded-full" onClick={() => setOpen(true)}>{t('member.profile.newRequest')}</Button>}
+        action={<Button size="sm" variant="secondary" className="rounded-full border-white/10" onClick={() => setOpen(true)}>{t('member.profile.newRequest')}</Button>}
       />
       <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
         {requests.isPending ? (
@@ -462,7 +468,7 @@ function PrivacySection() {
           <ul className="divide-y divide-line">
             {requests.data.map((r) => (
               <li key={r.id} className="flex items-start gap-3 px-4 py-3.5">
-                <span aria-hidden className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-teal/15 text-info-fg"><FileLock2 className="size-5" /></span>
+                <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-raised text-teal"><FileLock2 className="size-5" /></span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold">{privacyTypeLabel(r.request_type)}</p>
                   <p className="text-xs text-muted">
@@ -487,20 +493,20 @@ function PrivacySection() {
 function MoreLinks() {
   const t = useT();
   const links = [
-    { to: '/member/health', label: t('member.health.title'), hint: t('member.profile.healthHint'), icon: HeartPulse },
-    { to: '/member/notifications', label: t('member.profile.messageHistory'), hint: t('member.profile.messageHistoryHint'), icon: BadgeCheck },
+    { to: '/member/health', label: t('member.health.title'), hint: t('member.profile.healthHint'), icon: HeartPulse, tone: 'text-glow-mint' },
+    { to: '/member/notifications', label: t('member.profile.messageHistory'), hint: t('member.profile.messageHistoryHint'), icon: BadgeCheck, tone: 'text-teal' },
   ];
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-[28px] border border-white/5 bg-surface">
       {links.map((l) => (
         <li key={l.to}>
-          <Link to={l.to} className="focus-ring flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-surface-raised">
-            <span aria-hidden className="flex size-10 items-center justify-center rounded-full bg-surface-raised text-fg"><l.icon className="size-5" /></span>
+          <Link to={l.to} className="focus-ring flex min-h-[4.5rem] items-center gap-3 px-4 py-3 hover:bg-surface-raised">
+            <span aria-hidden className={cn('flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-raised', l.tone)}><l.icon className="size-[1.375rem]" /></span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold">{l.label}</span>
+              <span className="block font-display text-base font-semibold">{l.label}</span>
               <span className="block text-xs text-muted">{l.hint}</span>
             </span>
-            <ChevronRight aria-hidden className="size-4 text-subtle" />
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-raised text-fg"><ChevronRight className="size-4" /></span>
           </Link>
         </li>
       ))}
@@ -515,7 +521,7 @@ function SignOut() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" size="lg" fullWidth leftIcon={<LogOut aria-hidden className="size-5" />} onClick={() => setOpen(true)}>
+      <Button variant="outline" size="lg" fullWidth className="rounded-full border-white/10" leftIcon={<LogOut aria-hidden className="size-5" />} onClick={() => setOpen(true)}>
         {t('shell.signOut')}
       </Button>
       <ConfirmDialog

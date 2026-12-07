@@ -6,6 +6,7 @@ import { demoPayrollApi } from './api-payroll';
 import { demoTimetableApi } from './api-timetable';
 import { demoBodyApi } from './api-body';
 import { demoGoalsApi } from './api-goals';
+import { demoActivityApi } from './api-activity';
 import { createDemoUpiApi } from './api-upi';
 import { demoPublicSiteApi } from './api-public-site';
 import { demoInvoiceShareApi, demoWhatsappApi } from './api-whatsapp';
@@ -65,6 +66,7 @@ export const demoApi: AppApi = {
   timetable: demoTimetableApi,
   body: demoBodyApi,
   goals: demoGoalsApi,
+  activity: demoActivityApi,
 };
 
 export { DEMO_CREDENTIALS, resetDemoDb } from './store';

@@ -21,8 +21,8 @@ export default function MemberBody() {
       <>
         {header}
         <div role="status" aria-label={t('member.body.loading')} className="space-y-4">
-          <Skeleton className="h-48 rounded-[28px]" />
-          <Skeleton className="h-64 rounded-[28px]" />
+          <Skeleton className="h-72 rounded-card" />
+          <Skeleton className="h-64 rounded-card" />
         </div>
       </>
     );
@@ -47,13 +47,13 @@ export default function MemberBody() {
       <div className="space-y-6 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6 lg:space-y-0">
         <div className="min-w-0 space-y-6">
           {latest ? (
-            <BmiSummary latest={latest} previous={entries[1] ?? null} />
+            <BmiSummary latest={latest} previous={entries[1] ?? null} variant="member" />
           ) : (
             <EmptyState
               icon={<Scale />}
               title={t('member.body.emptyTitle')}
               description={t('member.body.emptyHint')}
-              className="rounded-[28px] border border-dashed border-line"
+              className="rounded-card border border-dashed border-line"
             />
           )}
           <BodyTrendChart entries={entries} />
@@ -65,7 +65,7 @@ export default function MemberBody() {
               title={<span id="body-entry">{editing ? t('member.body.editEntry') : latest ? t('member.body.addToday') : t('member.body.firstEntry')}</span>}
               description={editing ? undefined : t('member.body.sameDateHint')}
             />
-            <Card className="rounded-[28px] border-white/5">
+            <Card className="rounded-card border-white/[0.07]">
               <BodyEntryForm lastHeight={last_height_cm} editing={editing} onDone={editing ? () => setEditing(null) : undefined} />
             </Card>
           </section>

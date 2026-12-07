@@ -19,14 +19,17 @@ const groupIcon = {
   service: Sparkles,
 } as const;
 
+/** Icon colour on the raised icon tile (reference list rows: dark tile, coloured glyph). */
 const groupTone = {
-  due: 'bg-brand/20 text-warn-fg',
-  expiry: 'bg-danger/15 text-danger-fg',
-  receipt: 'bg-mint/20 text-positive-fg',
-  renewal: 'bg-teal/15 text-info-fg',
-  goals: 'bg-teal/15 text-info-fg',
-  service: 'bg-surface-raised text-fg',
+  due: 'text-brand',
+  expiry: 'text-danger-fg',
+  receipt: 'text-glow-mint',
+  renewal: 'text-teal',
+  goals: 'text-teal',
+  service: 'text-glow-peach',
 } as const;
+
+const tileClass = 'flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-raised [&>svg]:size-[1.375rem]';
 
 function when(n: NotificationOutboxItem) {
   return n.delivered_at ?? n.sent_at ?? n.scheduled_at;
@@ -97,7 +100,7 @@ export default function MemberNotifications() {
               onClick={() => setFilter(c)}
               className={cn(
                 'focus-ring min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors',
-                filter === c ? 'bg-brand text-ink' : 'border border-line bg-surface text-muted hover:text-fg',
+                filter === c ? 'bg-brand text-ink' : 'border border-white/10 bg-surface text-muted hover:text-fg',
               )}
             >
               {c === 'all' ? t('member.notifications.all') : t(groupLabelKeys[c])}
@@ -120,8 +123,8 @@ export default function MemberNotifications() {
         <div className="space-y-5">
           {groups.map(([day, items]) => (
             <section key={day} aria-label={day}>
-              <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-[0.12em] text-muted tabular">{day}</h2>
-              <ul className="divide-y divide-line overflow-hidden rounded-[24px] border border-white/5 bg-surface">
+              <h2 className="mb-2 px-1 font-display text-base font-medium text-fg tabular">{day}</h2>
+              <ul className="divide-y divide-line overflow-hidden rounded-[28px] border border-white/5 bg-surface">
                 {items.map((e) => {
                   if (e.kind === 'goal') return <GoalEntry key={`g-${e.g.id}`} g={e.g} />;
                   const n = e.n;
@@ -130,10 +133,10 @@ export default function MemberNotifications() {
                   const ChannelIcon = n.channel === 'email' ? Mail : MessageCircle;
                   return (
                     <li key={n.id}>
-                      <Link to={notificationLink(n)} className="focus-ring flex min-h-16 items-start gap-3 px-4 py-3.5 hover:bg-surface-raised">
-                        <span aria-hidden className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', groupTone[group])}><Icon className="size-5" /></span>
+                      <Link to={notificationLink(n)} className="focus-ring flex min-h-[4.5rem] items-center gap-3 px-4 py-3.5 hover:bg-surface-raised">
+                        <span aria-hidden className={cn(tileClass, groupTone[group])}><Icon /></span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[15px] font-semibold">{categoryLabel(n.category)}</span>
+                          <span className="block font-display text-base font-semibold leading-snug">{categoryLabel(n.category)}</span>
                           <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                             <Chip tone="info"><ChannelIcon aria-hidden className="size-3" />{channelLabel(n.channel)}</Chip>
                             <span className="tabular">{formatTime(when(n))}</span>
@@ -157,10 +160,10 @@ function GoalEntry({ g }: { g: GoalNotification }) {
   const t = useT();
   return (
     <li>
-      <Link to={`/member/goals?goal=${g.goal_id}`} className="focus-ring flex min-h-16 items-start gap-3 px-4 py-3.5 hover:bg-surface-raised">
-        <span aria-hidden className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', groupTone.goals)}><Target className="size-5" /></span>
+      <Link to={`/member/goals?goal=${g.goal_id}`} className="focus-ring flex min-h-[4.5rem] items-center gap-3 px-4 py-3.5 hover:bg-surface-raised">
+        <span aria-hidden className={cn(tileClass, groupTone.goals)}><Target /></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">{g.title}</span>
+          <span className="block font-display text-base font-semibold leading-snug">{g.title}</span>
           <span className="mt-0.5 line-clamp-2 block text-sm text-muted">{g.body}</span>
           <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <Chip tone="info"><Smartphone aria-hidden className="size-3" />{t('member.notifications.inApp')}</Chip>

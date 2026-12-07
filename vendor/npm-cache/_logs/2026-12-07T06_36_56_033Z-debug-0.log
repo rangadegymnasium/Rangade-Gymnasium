@@ -1,0 +1,260 @@
+0 verbose cli /opt/homebrew/Cellar/node/25.9.0_2/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.12.1
+2 info using node@v25.9.0
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/harshtambade/Development/Rangade Gymnasium/.npmrc
+5 silly config load:file:/Users/harshtambade/.npmrc
+6 silly config load:file:/opt/homebrew/etc/npmrc
+7 verbose title npm cache add https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz https://registry.npmjs.org/redent/-/redent-3.0.0.tgz https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz https://registry.npmjs.org/redux/-/redux-5.0.1.tgz https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz https://registry.npmjs.org/sax/-/sax-1.1.4.tgz https://registry.npmjs.org/sax/-/sax-1.6.1.tgz https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz https://registry.npmjs.org/semver/-/semver-6.3.2.tgz https://registry.npmjs.org/semver/-/semver-7.8.6.tgz https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz https://registry.npmjs.org/smob/-/smob-1.6.2.tgz https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz https://registry.npmjs.org/split2/-/split2-4.2.0.tgz https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz
+8 verbose argv "cache" "add" "--cache" "/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache" "https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz" "https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz" "https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz" "https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz" "https://registry.npmjs.org/redent/-/redent-3.0.0.tgz" "https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz" "https://registry.npmjs.org/redux/-/redux-5.0.1.tgz" "https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz" "https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz" "https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz" "https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz" "https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz" "https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz" "https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz" "https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz" "https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz" "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz" "https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz" "https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz" "https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz" "https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz" "https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz" "https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz" "https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz" "https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz" "https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz" "https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz" "https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz" "https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz" "https://registry.npmjs.org/sax/-/sax-1.1.4.tgz" "https://registry.npmjs.org/sax/-/sax-1.6.1.tgz" "https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz" "https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz" "https://registry.npmjs.org/semver/-/semver-6.3.2.tgz" "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz" "https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz" "https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz" "https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz" "https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz" "https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz" "https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz" "https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz" "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz" "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz" "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz" "https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz" "https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz" "https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz" "https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz" "https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz" "https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz" "https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz" "https://registry.npmjs.org/smob/-/smob-1.6.2.tgz" "https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz" "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz" "https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz" "https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz" "https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz" "https://registry.npmjs.org/split2/-/split2-4.2.0.tgz" "https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz"
+9 verbose logfile logs-max:10 dir:/Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_36_56_033Z-
+10 verbose logfile /Users/harshtambade/Development/Rangade Gymnasium/vendor/npm-cache/_logs/2026-12-07T06_36_56_033Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly cache add args [
+12 silly cache add   'https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/redent/-/redent-3.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/redux/-/redux-5.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz',
+12 silly cache add   'https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz',
+12 silly cache add   'https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/sax/-/sax-1.1.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/sax/-/sax-1.6.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/semver/-/semver-6.3.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/semver/-/semver-7.8.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz',
+12 silly cache add   'https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz',
+12 silly cache add   'https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz',
+12 silly cache add   'https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz',
+12 silly cache add   'https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/smob/-/smob-1.6.2.tgz',
+12 silly cache add   'https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz',
+12 silly cache add   'https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz',
+12 silly cache add   'https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz',
+12 silly cache add   'https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz',
+12 silly cache add   'https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/split2/-/split2-4.2.0.tgz',
+12 silly cache add   'https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz'
+12 silly cache add ]
+13 silly cache add spec https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz
+14 silly cache add spec https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz
+15 silly cache add spec https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz
+16 silly cache add spec https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz
+17 silly cache add spec https://registry.npmjs.org/redent/-/redent-3.0.0.tgz
+18 silly cache add spec https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz
+19 silly cache add spec https://registry.npmjs.org/redux/-/redux-5.0.1.tgz
+20 silly cache add spec https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz
+21 silly cache add spec https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz
+22 silly cache add spec https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz
+23 silly cache add spec https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz
+24 silly cache add spec https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz
+25 silly cache add spec https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz
+26 silly cache add spec https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz
+27 silly cache add spec https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz
+28 silly cache add spec https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz
+29 silly cache add spec https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz
+30 silly cache add spec https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz
+31 silly cache add spec https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz
+32 silly cache add spec https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz
+33 silly cache add spec https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz
+34 silly cache add spec https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz
+35 silly cache add spec https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz
+36 silly cache add spec https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz
+37 silly cache add spec https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz
+38 silly cache add spec https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz
+39 silly cache add spec https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz
+40 silly cache add spec https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz
+41 silly cache add spec https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz
+42 silly cache add spec https://registry.npmjs.org/sax/-/sax-1.1.4.tgz
+43 silly cache add spec https://registry.npmjs.org/sax/-/sax-1.6.1.tgz
+44 silly cache add spec https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz
+45 silly cache add spec https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz
+46 silly cache add spec https://registry.npmjs.org/semver/-/semver-6.3.2.tgz
+47 silly cache add spec https://registry.npmjs.org/semver/-/semver-7.8.6.tgz
+48 silly cache add spec https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz
+49 silly cache add spec https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz
+50 silly cache add spec https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz
+51 silly cache add spec https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz
+52 silly cache add spec https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz
+53 silly cache add spec https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz
+54 silly cache add spec https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz
+55 silly cache add spec https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz
+56 silly cache add spec https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz
+57 silly cache add spec https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz
+58 silly cache add spec https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz
+59 silly cache add spec https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz
+60 silly cache add spec https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz
+61 silly cache add spec https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz
+62 silly cache add spec https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz
+63 silly cache add spec https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz
+64 silly cache add spec https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz
+65 silly cache add spec https://registry.npmjs.org/smob/-/smob-1.6.2.tgz
+66 silly cache add spec https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz
+67 silly cache add spec https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz
+68 silly cache add spec https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz
+69 silly cache add spec https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz
+70 silly cache add spec https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz
+71 silly cache add spec https://registry.npmjs.org/split2/-/split2-4.2.0.tgz
+72 silly cache add spec https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz
+73 http fetch GET 200 https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz 2491ms (cache miss)
+74 http cache https://registry.npmjs.org/read-cache/-/read-cache-1.0.2.tgz 6ms (cache hit)
+75 http fetch GET 200 https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz 2541ms (cache miss)
+76 http cache https://registry.npmjs.org/readdirp/-/readdirp-3.6.0.tgz 3ms (cache hit)
+77 http fetch GET 200 https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz 2619ms (cache miss)
+78 http cache https://registry.npmjs.org/redux-thunk/-/redux-thunk-3.1.0.tgz 2ms (cache hit)
+79 http fetch GET 200 https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz 2726ms (cache miss)
+80 http cache https://registry.npmjs.org/reflect.getprototypeof/-/reflect.getprototypeof-1.0.10.tgz 2ms (cache hit)
+81 http fetch GET 200 https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz 2741ms (cache miss)
+82 http cache https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz 3ms (cache hit)
+83 http fetch GET 200 https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz 2770ms (cache miss)
+84 http cache https://registry.npmjs.org/regenerate/-/regenerate-1.5.0.tgz 2ms (cache hit)
+85 http fetch GET 200 https://registry.npmjs.org/redux/-/redux-5.0.1.tgz 3086ms (cache miss)
+86 http cache https://registry.npmjs.org/redux/-/redux-5.0.1.tgz 2ms (cache hit)
+87 http fetch GET 200 https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz 3123ms (cache miss)
+88 http cache https://registry.npmjs.org/regenerate-unicode-properties/-/regenerate-unicode-properties-10.3.0.tgz 13ms (cache hit)
+89 http fetch GET 200 https://registry.npmjs.org/redent/-/redent-3.0.0.tgz 3157ms (cache miss)
+90 http fetch GET 200 https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz 3158ms (cache miss)
+91 http cache https://registry.npmjs.org/redent/-/redent-3.0.0.tgz 2ms (cache hit)
+92 http fetch GET 200 https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz 3161ms (cache miss)
+93 http cache https://registry.npmjs.org/regexp-to-ast/-/regexp-to-ast-0.5.0.tgz 3ms (cache hit)
+94 http cache https://registry.npmjs.org/regexp.prototype.flags/-/regexp.prototype.flags-1.5.4.tgz 1ms (cache hit)
+95 http fetch GET 200 https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz 3188ms (cache miss)
+96 http fetch GET 200 https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz 3189ms (cache miss)
+97 http cache https://registry.npmjs.org/regexpu-core/-/regexpu-core-6.5.5.tgz 5ms (cache hit)
+98 http cache https://registry.npmjs.org/regjsgen/-/regjsgen-0.8.0.tgz 4ms (cache hit)
+99 http fetch GET 200 https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz 3423ms (cache miss)
+100 http cache https://registry.npmjs.org/regjsparser/-/regjsparser-1.0.1.tgz 3ms (cache hit)
+101 http fetch GET 200 https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz 3453ms (cache miss)
+102 http cache https://registry.npmjs.org/require-directory/-/require-directory-2.1.1.tgz 2ms (cache hit)
+103 http fetch GET 200 https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz 3462ms (cache miss)
+104 http cache https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz 2ms (cache hit)
+105 http fetch GET 200 https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz 3508ms (cache miss)
+106 http cache https://registry.npmjs.org/recharts/-/recharts-3.11.3.tgz 22ms (cache hit)
+107 http fetch GET 200 https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz 3563ms (cache miss)
+108 http cache https://registry.npmjs.org/require-main-filename/-/require-main-filename-2.0.0.tgz 2ms (cache hit)
+109 http fetch GET 200 https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz 3651ms (cache miss)
+110 http cache https://registry.npmjs.org/resolve/-/resolve-1.22.14.tgz 3ms (cache hit)
+111 http fetch GET 200 https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz 3659ms (cache miss)
+112 http cache https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz 4ms (cache hit)
+113 http fetch GET 200 https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz 3710ms (cache miss)
+114 http cache https://registry.npmjs.org/reselect/-/reselect-5.2.0.tgz 5ms (cache hit)
+115 http fetch GET 200 https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz 3890ms (cache miss)
+116 http cache https://registry.npmjs.org/rimraf/-/rimraf-6.1.4.tgz 2ms (cache hit)
+117 http fetch GET 200 https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz 3896ms (cache miss)
+118 http cache https://registry.npmjs.org/run-parallel/-/run-parallel-1.2.0.tgz 2ms (cache hit)
+119 http fetch GET 200 https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz 3922ms (cache miss)
+120 http cache https://registry.npmjs.org/safe-array-concat/-/safe-array-concat-1.1.4.tgz 2ms (cache hit)
+121 http fetch GET 200 https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz 4108ms (cache miss)
+122 http cache https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz 5ms (cache hit)
+123 http fetch GET 200 https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz 4334ms (cache miss)
+124 http cache https://registry.npmjs.org/rollup/-/rollup-4.69.3.tgz 7ms (cache hit)
+125 http fetch GET 200 https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz 4401ms (cache miss)
+126 http cache https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz 2ms (cache hit)
+127 http fetch GET 200 https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz 4455ms (cache miss)
+128 http cache https://registry.npmjs.org/safe-push-apply/-/safe-push-apply-1.0.0.tgz 1ms (cache hit)
+129 http fetch GET 200 https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz 4545ms (cache miss)
+130 http cache https://registry.npmjs.org/safe-regex-test/-/safe-regex-test-1.1.0.tgz 2ms (cache hit)
+131 http fetch GET 200 https://registry.npmjs.org/sax/-/sax-1.1.4.tgz 4574ms (cache miss)
+132 http cache https://registry.npmjs.org/sax/-/sax-1.1.4.tgz 2ms (cache hit)
+133 http fetch GET 200 https://registry.npmjs.org/sax/-/sax-1.6.1.tgz 4587ms (cache miss)
+134 http cache https://registry.npmjs.org/sax/-/sax-1.6.1.tgz 2ms (cache hit)
+135 http fetch GET 200 https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 4765ms (cache miss)
+136 http cache https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 5ms (cache hit)
+137 http fetch GET 200 https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz 4773ms (cache miss)
+138 http cache https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz 2ms (cache hit)
+139 http fetch GET 200 https://registry.npmjs.org/semver/-/semver-6.3.2.tgz 4835ms (cache miss)
+140 http cache https://registry.npmjs.org/semver/-/semver-6.3.2.tgz 1ms (cache hit)
+141 http fetch GET 200 https://registry.npmjs.org/semver/-/semver-7.8.6.tgz 4863ms (cache miss)
+142 http fetch GET 200 https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz 4864ms (cache miss)
+143 http cache https://registry.npmjs.org/serialize-javascript/-/serialize-javascript-7.1.4.tgz 2ms (cache hit)
+144 http cache https://registry.npmjs.org/semver/-/semver-7.8.6.tgz 3ms (cache hit)
+145 http fetch GET 200 https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz 4960ms (cache miss)
+146 http cache https://registry.npmjs.org/set-blocking/-/set-blocking-2.0.0.tgz 1ms (cache hit)
+147 http fetch GET 200 https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz 4965ms (cache miss)
+148 http fetch GET 200 https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz 4965ms (cache miss)
+149 http cache https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-2.7.3.tgz 3ms (cache hit)
+150 http cache https://registry.npmjs.org/set-function-length/-/set-function-length-1.2.2.tgz 4ms (cache hit)
+151 http fetch GET 200 https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz 5073ms (cache miss)
+152 http cache https://registry.npmjs.org/set-function-name/-/set-function-name-2.0.2.tgz 2ms (cache hit)
+153 http fetch GET 200 https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz 5115ms (cache miss)
+154 http cache https://registry.npmjs.org/set-proto/-/set-proto-1.0.0.tgz 1ms (cache hit)
+155 http fetch GET 200 https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz 5168ms (cache miss)
+156 http cache https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz 1ms (cache hit)
+157 http fetch GET 200 https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz 5237ms (cache miss)
+158 http cache https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz 3ms (cache hit)
+159 http fetch GET 200 https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz 5336ms (cache miss)
+160 http fetch GET 200 https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz 5339ms (cache miss)
+161 http cache https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz 3ms (cache hit)
+162 http cache https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz 7ms (cache hit)
+163 http fetch GET 200 https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz 5356ms (cache miss)
+164 http cache https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz 1ms (cache hit)
+165 http fetch GET 200 https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz 5360ms (cache miss)
+166 http cache https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz 1ms (cache hit)
+167 http fetch GET 200 https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz 5393ms (cache miss)
+168 http cache https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz 2ms (cache hit)
+169 http fetch GET 200 https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz 5406ms (cache miss)
+170 http cache https://registry.npmjs.org/signal-exit/-/signal-exit-3.0.7.tgz 1ms (cache hit)
+171 http fetch GET 200 https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz 5420ms (cache miss)
+172 http cache https://registry.npmjs.org/simple-plist/-/simple-plist-1.3.1.tgz 1ms (cache hit)
+173 http fetch GET 200 https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz 5431ms (cache miss)
+174 http cache https://registry.npmjs.org/sisteransi/-/sisteransi-1.0.5.tgz 3ms (cache hit)
+175 http fetch GET 200 https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz 5460ms (cache miss)
+176 http cache https://registry.npmjs.org/slice-ansi/-/slice-ansi-4.0.0.tgz 1ms (cache hit)
+177 http fetch GET 200 https://registry.npmjs.org/smob/-/smob-1.6.2.tgz 5467ms (cache miss)
+178 http cache https://registry.npmjs.org/smob/-/smob-1.6.2.tgz 1ms (cache hit)
+179 http fetch GET 200 https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz 5487ms (cache miss)
+180 http cache https://registry.npmjs.org/sonner/-/sonner-2.0.8.tgz 1ms (cache hit)
+181 http fetch GET 200 https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz 5565ms (cache miss)
+182 http cache https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.4.tgz 2ms (cache hit)
+183 http fetch GET 200 https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz 5619ms (cache miss)
+184 http cache https://registry.npmjs.org/source-map-support/-/source-map-support-0.5.21.tgz 3ms (cache hit)
+185 http fetch GET 200 https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz 5783ms (cache miss)
+186 http cache https://registry.npmjs.org/source-map/-/source-map-0.8.0.tgz 2ms (cache hit)
+187 http fetch GET 200 https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz 5791ms (cache miss)
+188 http cache https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz 3ms (cache hit)
+189 http fetch GET 200 https://registry.npmjs.org/split2/-/split2-4.2.0.tgz 5838ms (cache miss)
+190 http cache https://registry.npmjs.org/split2/-/split2-4.2.0.tgz 1ms (cache hit)
+191 http fetch GET 200 https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz 5848ms (cache miss)
+192 http cache https://registry.npmjs.org/std-env/-/std-env-4.3.0.tgz 0ms (cache hit)
+193 verbose cwd /Users/harshtambade/Development/Rangade Gymnasium
+194 verbose os Darwin 27.0.0
+195 verbose node v25.9.0
+196 verbose npm  v11.12.1
+197 verbose exit 0
+198 info ok

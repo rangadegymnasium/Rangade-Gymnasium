@@ -45,6 +45,10 @@
       </array>
     </dict>
 	</dict>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Rangade Gymnasium reads your daily step count and water intake from Apple Health to show them on your Activity page.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Rangade Gymnasium saves the water you log in the app to Apple Health.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

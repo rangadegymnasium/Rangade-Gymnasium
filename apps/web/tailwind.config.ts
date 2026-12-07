@@ -38,6 +38,8 @@ export default {
         danger: { DEFAULT: '#E4634C', 600: '#C94A33', 800: '#A3341F' },
         warn: { DEFAULT: '#E5A33A', 800: '#8A5A00' },
         paper: '#FFFFFF',
+        // Member app (reference design): gradient stops and accents. Used under .member-shell only.
+        glow: { mint: '#A8D5BA', peach: '#F2C38B' },
         // Legacy admin aliases kept for existing pages
         adminink: '#14201F',
         adminmuted: '#687674',
@@ -59,6 +61,10 @@ export default {
         'info-fg': v('info-fg'),
         'warn-fg': v('warn-fg'),
         'danger-fg': v('danger-fg'),
+      },
+      backgroundImage: {
+        // Member hero banner / active tab bubble / primary CTA: mint → peach. Ink text on it (AA).
+        'member-glow': 'linear-gradient(100deg, #A8D5BA 0%, #CFCCA2 45%, #F2C38B 100%)',
       },
       fontFamily: {
         // Devanagari (hi/mr) falls through Inter/Space Grotesk (Latin-only) to the device's Devanagari font.

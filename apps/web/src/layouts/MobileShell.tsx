@@ -36,6 +36,11 @@ interface MobileShellProps {
   accountLinks: AccountLink[];
   /** Optional content rendered above the page outlet on every screen (e.g. banners). */
   topSlot?: React.ReactNode;
+  /**
+   * 'member': the member app's look (near-black canvas, floating pill tab bar whose active item sits in a raised
+   * mint→peach bubble). Staff keeps the default.
+   */
+  variant?: 'default' | 'member';
 }
 
 /**
@@ -71,7 +76,8 @@ export function useWebKeyboardClass() {
  * GreetingHeader / PageHeader at the top of the content. Tablets/desktop: content is a centred column (wider from md);
  * landscape phones: compact tab bar, safe-area insets left/right (notch).
  */
-export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, notificationsBadge, accountLinks, topSlot }: MobileShellProps) {
+export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, notificationsBadge, accountLinks, topSlot, variant = 'default' }: MobileShellProps) {
+  const member = variant === 'member';
   useDocumentTheme('dark');
   const t = useT();
   const language = useLanguage();
@@ -96,7 +102,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
   };
 
   return (
-    <div className="theme-dark flex min-h-dvh flex-col bg-canvas text-fg">
+    <div className={cn('theme-dark flex min-h-dvh flex-col bg-canvas text-fg', member && 'member-shell')}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand focus:px-4 focus:py-2 focus:text-ink">
         {t('shell.skipToContent')}
       </a>
@@ -143,26 +149,30 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
         aria-label={t('shell.primaryNav')}
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] max-[359px]:pl-[max(0.5rem,env(safe-area-inset-left))] max-[359px]:pr-[max(0.5rem,env(safe-area-inset-right))] short:pb-[max(0.375rem,env(safe-area-inset-bottom))] [.keyboard-open_&]:hidden [.web-keyboard-open_&]:hidden"
       >
-        <ul className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-full border border-white/5 bg-[#2A2E31]/95 p-1.5 shadow-dock backdrop-blur-md max-[359px]:gap-0.5 max-[359px]:p-1 short:max-w-xl short:p-1">
-          {tabs.map((tab) => (
-            <li key={tab.to} className="min-w-0 flex-1">
-              <NavLink
-                to={tab.to}
-                end={tab.end}
-                className={({ isActive }) =>
-                  cn(
-                    // Landscape phones (short): icon and label side by side in a 44px bar so content keeps its height.
-                    'focus-ring flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-semibold transition-colors short:min-h-11 short:flex-row short:gap-1.5 short:text-xs',
-                    isActive ? 'bg-brand text-ink' : 'text-muted hover:text-fg',
-                  )
-                }
-              >
-                <tab.icon aria-hidden className="size-5" strokeWidth={2.2} />
-                <span className="max-w-full truncate leading-none">{labelOf(tab)}</span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        {member ? (
+          <MemberTabBar tabs={tabs} labelOf={labelOf} />
+        ) : (
+          <ul className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-full border border-white/5 bg-[#2A2E31]/95 p-1.5 shadow-dock backdrop-blur-md max-[359px]:gap-0.5 max-[359px]:p-1 short:max-w-xl short:p-1">
+            {tabs.map((tab) => (
+              <li key={tab.to} className="min-w-0 flex-1">
+                <NavLink
+                  to={tab.to}
+                  end={tab.end}
+                  className={({ isActive }) =>
+                    cn(
+                      // Landscape phones (short): icon and label side by side in a 44px bar so content keeps its height.
+                      'focus-ring flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-semibold transition-colors short:min-h-11 short:flex-row short:gap-1.5 short:text-xs',
+                      isActive ? 'bg-brand text-ink' : 'text-muted hover:text-fg',
+                    )
+                  }
+                >
+                  <tab.icon aria-hidden className="size-5" strokeWidth={2.2} />
+                  <span className="max-w-full truncate leading-none">{labelOf(tab)}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        )}
       </nav>
 
       <Sheet open={accountOpen} onOpenChange={setAccountOpen} side="bottom" title={t('shell.account')}>
@@ -194,5 +204,48 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
         </Button>
       </Sheet>
     </div>
+  );
+}
+
+/**
+ * Member tab bar (reference design): a dark pill inset from the screen edges; the active item's icon sits in a raised
+ * mint→peach circle (ink icon, AA), the others are outline icons. Labels stay visible (small) so every tab is named by
+ * its text and readable for members who don't know the icons. Landscape phones (short): flat, no raised bubble.
+ */
+function MemberTabBar({ tabs, labelOf }: { tabs: MobileTab[]; labelOf: (item: { label: string; labelKey?: TKey }) => string }) {
+  return (
+    <ul className="pointer-events-auto mx-auto flex max-w-md items-end justify-between gap-0.5 rounded-full border border-white/[0.08] bg-[#1E1E1E]/95 px-1.5 pb-1 pt-1.5 shadow-dock backdrop-blur-md short:max-w-xl short:items-center short:p-1">
+      {tabs.map((tab) => (
+        <li key={tab.to} className="min-w-0 flex-1">
+          <NavLink
+            to={tab.to}
+            end={tab.end}
+            className={({ isActive }) =>
+              cn(
+                'focus-ring group flex min-h-[3.25rem] min-w-0 flex-col items-center justify-end gap-1 rounded-full px-0.5 pb-0.5 text-[10.5px] font-semibold transition-colors short:min-h-11 short:flex-row short:justify-center short:gap-1.5 short:pb-0 short:text-xs',
+                isActive ? 'text-fg' : 'text-muted hover:text-fg',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <span
+                  aria-hidden
+                  className={cn(
+                    'flex shrink-0 items-center justify-center rounded-full transition-transform',
+                    isActive
+                      ? '-mt-6 size-12 bg-member-glow text-ink shadow-[0_10px_24px_-8px_rgba(242,195,139,0.55)] ring-4 ring-[#141414] short:mt-0 short:size-8 short:ring-0'
+                      : 'size-7',
+                  )}
+                >
+                  <tab.icon className={isActive ? 'size-[1.375rem] short:size-4' : 'size-[1.375rem]'} strokeWidth={isActive ? 2.2 : 1.8} />
+                </span>
+                <span className="max-w-full truncate leading-none">{labelOf(tab)}</span>
+              </>
+            )}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
   );
 }

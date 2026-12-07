@@ -14,7 +14,8 @@ import { displayPhone, whatsappRecipient } from '@/lib/phone';
 import { useSingleFlight } from '@/hooks/useSingleFlight';
 import { Button, Card, Input, Notice, PageHeader, RadioGroup, SectionHeader, Skeleton, StatusChip, Textarea, toast } from '@/components/ui';
 import { RequestList, hasOpenRenewal } from './requests';
-import { memberKeys, useGymContact, useMemberRequests, usePortalSummary } from './shared';
+import { glowCta, memberKeys, useGymContact, useMemberRequests, usePortalSummary } from './shared';
+import { SectionTitle } from '@/components/member-ui';
 
 const schema = z
   .object({
@@ -77,7 +78,7 @@ export default function MemberSupport() {
         <Skeleton className="h-24 rounded-[28px]" />
       ) : m ? (
         <div className="flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5">
-          <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand/15 text-brand"><CalendarClock className="size-6" /></span>
+          <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface-raised text-brand"><CalendarClock className="size-6" /></span>
           <div className="min-w-0 flex-1">
             <p className="truncate font-display text-lg font-semibold">{m.plan_name}</p>
             <p className="text-sm text-muted"><T k={(m.days_remaining ?? 0) < 0 ? 'member.support.endedOn' : 'member.membership.endsOn'} values={{ date: <span className="tabular text-fg">{formatDate(m.end_date)}</span> }} /></p>
@@ -88,14 +89,14 @@ export default function MemberSupport() {
 
       {/* Contact options */}
       <section aria-labelledby="contact-gym">
-        <SectionHeader title={<span id="contact-gym">{t('member.membership.contactGym')}</span>} />
+        <SectionTitle id="contact-gym">{t('member.membership.contactGym')}</SectionTitle>
         {gym.isPending ? (
           <Skeleton className="h-20 rounded-[24px]" />
         ) : (
           <div className="grid grid-cols-3 gap-3">
-            <ContactTile href={phone ? `tel:${phone}` : undefined} icon={<Phone />} label={t('member.support.call')} detail={phone ? displayPhone(phone) : t('member.support.notListed')} />
-            <ContactTile href={wa ? `https://wa.me/${wa}` : undefined} icon={<MessageCircle />} label="WhatsApp" detail={wa ? t('member.support.chat') : t('member.support.notListed')} external />
-            <ContactTile href={email ? `mailto:${email}` : undefined} icon={<Mail />} label={t('member.shared.channel.email')} detail={email ?? t('member.support.notListed')} />
+            <ContactTile href={phone ? `tel:${phone}` : undefined} icon={<Phone className="text-brand" />} label={t('member.support.call')} detail={phone ? displayPhone(phone) : t('member.support.notListed')} />
+            <ContactTile href={wa ? `https://wa.me/${wa}` : undefined} icon={<MessageCircle className="text-glow-mint" />} label="WhatsApp" detail={wa ? t('member.support.chat') : t('member.support.notListed')} external />
+            <ContactTile href={email ? `mailto:${email}` : undefined} icon={<Mail className="text-teal" />} label={t('member.shared.channel.email')} detail={email ?? t('member.support.notListed')} />
           </div>
         )}
       </section>
@@ -133,7 +134,7 @@ export default function MemberSupport() {
               error={errors.message?.message}
             />
             {send.isError && <Notice tone="danger" title={t('member.support.notSent')}>{t('member.support.nothingRecorded', { error: userMessageForError(send.error) })}</Notice>}
-            <Button type="submit" size="lg" fullWidth loading={send.isPending} loadingText={t('member.requests.sending')}>
+            <Button type="submit" size="lg" fullWidth className={glowCta} loading={send.isPending} loadingText={t('member.requests.sending')}>
               {kind === 'renewal' ? t('member.support.sendRenewal') : t('member.support.sendMessage')}
             </Button>
           </form>
@@ -141,7 +142,7 @@ export default function MemberSupport() {
       </section>
 
       <section aria-labelledby="request-status" className="min-w-0 lg:order-3">
-        <SectionHeader title={<span id="request-status">{t('member.membership.yourRequests')}</span>} />
+        <SectionTitle id="request-status">{t('member.membership.yourRequests')}</SectionTitle>
         <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
           <RequestList />
         </Card>
@@ -154,12 +155,12 @@ export default function MemberSupport() {
 function ContactTile({ href, icon, label, detail, external }: { href?: string; icon: React.ReactNode; label: string; detail: string; external?: boolean }) {
   const body = (
     <>
-      <span aria-hidden className="flex size-10 items-center justify-center rounded-full bg-surface-raised text-fg [&>svg]:size-5">{icon}</span>
+      <span aria-hidden className="flex size-12 items-center justify-center rounded-full bg-surface-raised text-fg [&>svg]:size-[1.375rem]">{icon}</span>
       <span className="mt-2 block text-sm font-semibold">{label}</span>
       <span className="block w-full truncate text-[11px] text-muted tabular">{detail}</span>
     </>
   );
-  const cls = 'focus-ring flex min-h-24 flex-col items-center justify-center rounded-[24px] border border-white/5 bg-surface p-3 text-center';
+  const cls = 'focus-ring flex min-h-28 min-w-0 flex-col items-center justify-center rounded-[24px] border border-white/5 bg-surface p-3 text-center';
   if (!href) return <div className={`${cls} opacity-60`} aria-disabled>{body}</div>;
   return (
     <a href={href} className={`${cls} transition-colors hover:bg-surface-raised`} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>

@@ -51,6 +51,21 @@
   color: rgb(var(--c-fg));
 }
 
+/*
+ * Member app (owner's reference design): near-black canvas, darker neutral cards with a hairline border, larger
+ * card radius. Scoped to the member shell (MobileShell variant="member") so admin, staff and the landing page keep
+ * their look. Muted text stays #AAB1B0 (≈ 8:1 on #141414, ≈ 7.5:1 on #1E1E1E).
+ */
+.theme-dark.member-shell {
+  --c-canvas: 20 20 20;          /* #141414 */
+  --c-surface: 30 30 30;         /* #1E1E1E */
+  --c-surface-raised: 40 40 40;  /* #282828 */
+  --c-surface-sunken: 25 25 25;  /* #191919 */
+  --c-line: 52 52 52;            /* #343434 */
+  --radius-card: 1.75rem;
+}
+
+
 html,
 body,
 #root {

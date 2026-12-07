@@ -23082,3 +23082,326 @@ grant execute on function public.profile_set_language(text) to authenticated;
 revoke all on function public.app_bootstrap() from public, anon;
 grant execute on function public.app_bootstrap() to authenticated;
 -- end 11.12
+
+-- =============================================================================
+-- 11.13 Steps and water intake (owner, 2026-12-07)
+-- -----------------------------------------------------------------------------
+-- "Add step counter and water intake in user panel in android and ios app; use
+-- inbuilt functions of those to record the data." The phone app reads daily
+-- step totals from Android Health Connect / Apple HealthKit (and writes each
+-- drink to the platform's hydration store); the browser falls back to manual
+-- entry. Today's steps are shown live from the device and never stored; only
+-- COMPLETED days are logged here, one row per member per day, so the history
+-- follows the member to every device:
+--   * member_daily_activity: steps (0-100,000, with the source it came from)
+--     and water_ml (0-10,000) for a date;
+--   * member_activity_goals: the member's daily step and water goals (defaults
+--     8,000 steps and 2,500 ml when no row exists).
+-- Members only, own data only (there is no member-id argument anywhere). Staff
+-- and admins have no reader in this version. Not audited: these are personal
+-- day-to-day counters, not gym records. Steps: the platform's total for a
+-- finished day, logged once (re-logging is ignored; a manual entry corrects
+-- it); today is never stored. Water is a running total changed by +/- amounts
+-- the member taps (undo = a negative amount, floored at 0).
+-- Dates: no future days, at most 31 days back (Health Connect reads ~30 days).
+-- =============================================================================
+
+-- 11.13.1 Tables
+create table if not exists public.member_daily_activity (
+  id uuid primary key default gen_random_uuid(),
+  gym_id uuid not null references gyms (id) on delete restrict,
+  member_id uuid not null references members (id) on delete cascade,
+  day date not null,
+  steps integer not null default 0 check (steps between 0 and 100000),
+  steps_source text check (steps_source is null or steps_source in ('health_connect', 'healthkit', 'manual')),
+  steps_synced_at timestamptz,
+  water_ml integer not null default 0 check (water_ml between 0 and 10000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (member_id, day)
+);
+create index if not exists member_daily_activity_gym_idx on public.member_daily_activity (gym_id);
+
+create table if not exists public.member_activity_goals (
+  member_id uuid primary key references members (id) on delete cascade,
+  gym_id uuid not null references gyms (id) on delete restrict,
+  step_goal integer not null default 8000 check (step_goal between 1000 and 50000),
+  water_goal_ml integer not null default 2500 check (water_goal_ml between 500 and 6000),
+  updated_at timestamptz not null default now()
+);
+create index if not exists member_activity_goals_gym_idx on public.member_activity_goals (gym_id);
+
+alter table public.member_daily_activity enable row level security;
+alter table public.member_activity_goals enable row level security;
+-- Clients use the RPCs below; the policies are defence in depth (own rows only).
+drop policy if exists member_daily_activity_select on public.member_daily_activity;
+create policy member_daily_activity_select on public.member_daily_activity for select to authenticated
+  using (gym_id = (select current_gym_id()) and member_id = (select current_member_id()));
+drop policy if exists member_activity_goals_select on public.member_activity_goals;
+create policy member_activity_goals_select on public.member_activity_goals for select to authenticated
+  using (gym_id = (select current_gym_id()) and member_id = (select current_member_id()));
+revoke all on public.member_daily_activity from public, anon, authenticated;
+revoke all on public.member_activity_goals from public, anon, authenticated;
+grant select, insert, update, delete on public.member_daily_activity to service_role;
+grant select, insert, update, delete on public.member_activity_goals to service_role;
+
+-- 11.13.2 Internal helpers (not callable by clients)
+
+-- A day the member may change: YYYY-MM-DD, not in the future, at most 31 days back.
+create or replace function public.activity_day_internal(p_value text)
+returns date
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  v_text text := nullif(trim(coalesce(p_value, '')), '');
+  v date;
+begin
+  if v_text is null then return business_today(); end if;
+  if v_text !~ '^\d{4}-\d{2}-\d{2}$' then perform app_error('VALIDATION', 'Enter the date as YYYY-MM-DD.', '{"field":"day"}'); end if;
+  begin
+    v := v_text::date;
+  exception when others then
+    perform app_error('VALIDATION', 'Enter a valid date.', '{"field":"day"}');
+  end;
+  if v > business_today() then perform app_error('VALIDATION', 'The date cannot be in the future.', '{"field":"day"}'); end if;
+  if v < business_today() - 31 then perform app_error('VALIDATION', 'Only the last 31 days can be changed.', '{"field":"day"}'); end if;
+  return v;
+end;
+$$;
+
+create or replace function public.activity_goals_json_internal(p_member_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'step_goal', coalesce((select g.step_goal from member_activity_goals g where g.member_id = p_member_id), 8000),
+    'water_goal_ml', coalesce((select g.water_goal_ml from member_activity_goals g where g.member_id = p_member_id), 2500));
+$$;
+
+create or replace function public.activity_day_json_internal(p_member_id uuid, p_day date)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce(
+    (select jsonb_build_object('day', a.day, 'steps', a.steps, 'steps_source', a.steps_source,
+                               'steps_synced_at', a.steps_synced_at, 'water_ml', a.water_ml, 'updated_at', a.updated_at)
+     from member_daily_activity a where a.member_id = p_member_id and a.day = p_day),
+    jsonb_build_object('day', p_day, 'steps', 0, 'steps_source', null, 'steps_synced_at', null, 'water_ml', 0, 'updated_at', null));
+$$;
+
+-- Merging two member records: days both have keep the higher step count and
+-- the summed water (capped); goals move only when the kept record has none.
+create or replace function public.member_daily_activity_follow_merge()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.merged_into_member_id is not null and new.merged_into_member_id is distinct from old.merged_into_member_id then
+    update member_daily_activity t
+      set steps = greatest(t.steps, s.steps),
+          steps_source = case when s.steps > t.steps then s.steps_source else t.steps_source end,
+          water_ml = least(10000, t.water_ml + s.water_ml),
+          updated_at = now()
+      from member_daily_activity s
+      where s.member_id = new.id and t.member_id = new.merged_into_member_id and t.day = s.day;
+    delete from member_daily_activity s
+      where s.member_id = new.id
+        and exists (select 1 from member_daily_activity t where t.member_id = new.merged_into_member_id and t.day = s.day);
+    update member_daily_activity set member_id = new.merged_into_member_id, updated_at = now() where member_id = new.id;
+    if exists (select 1 from member_activity_goals where member_id = new.merged_into_member_id) then
+      delete from member_activity_goals where member_id = new.id;
+    else
+      update member_activity_goals set member_id = new.merged_into_member_id, updated_at = now() where member_id = new.id;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists member_daily_activity_follow_merge on public.members;
+create trigger member_daily_activity_follow_merge after update of merged_into_member_id on public.members
+for each row execute function public.member_daily_activity_follow_merge();
+
+-- 11.13.3 Member RPCs (own data only)
+
+-- Days from p_from to p_to (defaults: the last 7 days), oldest first, one entry
+-- per stored day (days with nothing recorded are omitted), plus goals and today.
+create or replace function public.activity_my_range(p_from date default null, p_to date default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_today date := business_today();
+  v_to date := coalesce(p_to, business_today());
+  v_from date := coalesce(p_from, coalesce(p_to, business_today()) - 6);
+begin
+  v_member := require_current_member();
+  if v_from > v_to then perform app_error('VALIDATION', 'The start date must be on or before the end date.'); end if;
+  if v_to - v_from > 366 then perform app_error('VALIDATION', 'Choose at most one year at a time.'); end if;
+  return jsonb_build_object(
+    'from', v_from,
+    'to', v_to,
+    'today', v_today,
+    'goals', activity_goals_json_internal(v_member.id),
+    'days', coalesce((
+      select jsonb_agg(jsonb_build_object('day', a.day, 'steps', a.steps, 'steps_source', a.steps_source,
+                                          'steps_synced_at', a.steps_synced_at, 'water_ml', a.water_ml, 'updated_at', a.updated_at)
+                       order by a.day)
+      from member_daily_activity a
+      where a.member_id = v_member.id and a.day between v_from and v_to), '[]'::jsonb));
+end;
+$$;
+
+-- Logs step totals for COMPLETED days only: p_days = [{"day": "YYYY-MM-DD",
+-- "steps": 0-100000, "source": "health_connect" | "healthkit" | "manual"}, ...]
+-- (at most 40 days; each day before today (IST) and at most 31 days back).
+-- Today's live count stays on the phone and is never stored. One log per
+-- member per day, idempotent: a day already logged is ignored unless the new
+-- entry is a manual correction (source "manual"), which replaces it.
+-- Returns {"logged": n, "ignored": n}.
+create or replace function public.activity_log_steps(p_days jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_item jsonb;
+  v_day date;
+  v_steps_text text;
+  v_steps integer;
+  v_source text;
+  v_seen date[] := '{}';
+  v_logged integer := 0;
+  v_ignored integer := 0;
+  v_rows integer;
+begin
+  v_member := require_current_member();
+  if p_days is null or jsonb_typeof(p_days) <> 'array' then
+    perform app_error('VALIDATION', 'Send the step counts as a list of days.');
+  end if;
+  if jsonb_array_length(p_days) > 40 then perform app_error('VALIDATION', 'Send at most 40 days at a time.'); end if;
+  for v_item in select value from jsonb_array_elements(p_days) loop
+    if jsonb_typeof(v_item) <> 'object' then perform app_error('VALIDATION', 'Each day must be an object.'); end if;
+    if nullif(trim(coalesce(v_item ->> 'day', '')), '') is null then
+      perform app_error('VALIDATION', 'Each day needs a date.', '{"field":"day"}');
+    end if;
+    v_day := activity_day_internal(v_item ->> 'day');
+    if v_day >= business_today() then
+      perform app_error('VALIDATION', 'Steps are logged once a day is over. Today''s count stays on your phone.', '{"field":"day"}');
+    end if;
+    if v_day = any (v_seen) then perform app_error('VALIDATION', 'A day appears twice.', '{"field":"day"}'); end if;
+    v_seen := v_seen || v_day;
+    v_steps_text := trim(coalesce(v_item ->> 'steps', ''));
+    if v_steps_text !~ '^\d{1,6}$' then
+      perform app_error('VALIDATION', 'Steps must be a whole number.', '{"field":"steps"}');
+    end if;
+    v_steps := v_steps_text::integer;
+    if v_steps > 100000 then perform app_error('VALIDATION', 'Steps must be between 0 and 100,000 a day.', '{"field":"steps"}'); end if;
+    v_source := lower(trim(coalesce(v_item ->> 'source', 'manual')));
+    if v_source not in ('health_connect', 'healthkit', 'manual') then
+      perform app_error('VALIDATION', 'Unknown step source.', '{"field":"source"}');
+    end if;
+    insert into member_daily_activity (gym_id, member_id, day, steps, steps_source, steps_synced_at)
+    values (v_member.gym_id, v_member.id, v_day, v_steps, v_source, now())
+    on conflict (member_id, day) do update
+      set steps = excluded.steps, steps_source = excluded.steps_source, steps_synced_at = excluded.steps_synced_at, updated_at = now()
+      where member_daily_activity.steps_source is null or excluded.steps_source = 'manual';
+    get diagnostics v_rows = row_count;
+    if v_rows > 0 then v_logged := v_logged + 1; else v_ignored := v_ignored + 1; end if;
+  end loop;
+  return jsonb_build_object('logged', v_logged, 'ignored', v_ignored);
+end;
+$$;
+
+-- Adds (or, negative, removes) water for a day: -5000..5000 ml per call, the
+-- day's total stays within 0-10,000 ml (removing more than logged gives 0).
+create or replace function public.activity_add_water(p_day date, p_ml integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_day date;
+  v_current integer;
+begin
+  v_member := require_current_member();
+  v_day := activity_day_internal(coalesce(p_day, business_today())::text);
+  if p_ml is null or p_ml = 0 or p_ml < -5000 or p_ml > 5000 then
+    perform app_error('VALIDATION', 'Enter an amount between 1 and 5,000 ml.', '{"field":"ml"}');
+  end if;
+  select water_ml into v_current from member_daily_activity where member_id = v_member.id and day = v_day for update;
+  if coalesce(v_current, 0) + p_ml > 10000 then
+    perform app_error('VALIDATION', 'That is more than 10,000 ml for one day. Please check the amount.', '{"field":"ml"}');
+  end if;
+  insert into member_daily_activity (gym_id, member_id, day, water_ml)
+  values (v_member.gym_id, v_member.id, v_day, greatest(0, p_ml))
+  on conflict (member_id, day) do update
+    set water_ml = greatest(0, member_daily_activity.water_ml + p_ml), updated_at = now();
+  return activity_day_json_internal(v_member.id, v_day);
+end;
+$$;
+
+-- Sets the daily goals: steps 1,000-50,000, water 500-6,000 ml (null keeps the
+-- current value).
+create or replace function public.activity_set_goals(p_step_goal integer, p_water_goal_ml integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_goals jsonb;
+  v_steps integer;
+  v_water integer;
+begin
+  v_member := require_current_member();
+  v_goals := activity_goals_json_internal(v_member.id);
+  v_steps := coalesce(p_step_goal, (v_goals ->> 'step_goal')::integer);
+  v_water := coalesce(p_water_goal_ml, (v_goals ->> 'water_goal_ml')::integer);
+  if v_steps < 1000 or v_steps > 50000 then
+    perform app_error('VALIDATION', 'Choose a step goal between 1,000 and 50,000.', '{"field":"step_goal"}');
+  end if;
+  if v_water < 500 or v_water > 6000 then
+    perform app_error('VALIDATION', 'Choose a water goal between 500 and 6,000 ml.', '{"field":"water_goal_ml"}');
+  end if;
+  insert into member_activity_goals (member_id, gym_id, step_goal, water_goal_ml)
+  values (v_member.id, v_member.gym_id, v_steps, v_water)
+  on conflict (member_id) do update set step_goal = excluded.step_goal, water_goal_ml = excluded.water_goal_ml, updated_at = now();
+  return activity_goals_json_internal(v_member.id);
+end;
+$$;
+
+-- 11.13.4 Privileges: helpers and the trigger function are server-only; the
+-- RPCs are for signed-in users (each requires the caller's own member record).
+revoke all on function public.activity_day_internal(text) from public, anon, authenticated;
+revoke all on function public.activity_goals_json_internal(uuid) from public, anon, authenticated;
+revoke all on function public.activity_day_json_internal(uuid, date) from public, anon, authenticated;
+revoke all on function public.member_daily_activity_follow_merge() from public, anon, authenticated;
+
+revoke all on function public.activity_my_range(date, date) from public, anon;
+revoke all on function public.activity_log_steps(jsonb) from public, anon;
+revoke all on function public.activity_add_water(date, integer) from public, anon;
+revoke all on function public.activity_set_goals(integer, integer) from public, anon;
+grant execute on function public.activity_my_range(date, date) to authenticated;
+grant execute on function public.activity_log_steps(jsonb) to authenticated;
+grant execute on function public.activity_add_water(date, integer) to authenticated;
+grant execute on function public.activity_set_goals(integer, integer) to authenticated;
+-- end 11.13

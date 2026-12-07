@@ -1,17 +1,22 @@
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   BellRing,
   CalendarDays,
   CheckCircle2,
   ClipboardPen,
+  Dumbbell,
   Scale,
   CreditCard,
   LifeBuoy,
   Receipt,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
+import { api } from '@/lib/api/client';
+import { compareEntries, gymDayOfWeek, timeRange } from '@/lib/timetable';
 import { formatINR } from '@/lib/money';
 import { formatDate, formatDateTime, timeAgo } from '@/lib/dates';
 import { T, useT, type TFunction } from '@/lib/i18n';
@@ -19,9 +24,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
-  GreetingHeader,
   QuickAction,
-  SectionHeader,
   Skeleton,
   StatusChip,
   Timeline,
@@ -32,6 +35,8 @@ import { MembershipHero } from './MembershipHero';
 import { BuyMembershipCta } from './upi/BuyCta';
 import { BodyHomeCard } from './body/BodyHomeCard';
 import { GoalsHomeCard } from './goals/goal-ui';
+import { StepCountCard, WaterCard } from '@/components/activity/ActivityCards';
+import { GradientBanner, PlayBadge, SectionLink, SectionTitle } from '@/components/member-ui';
 import { categoryLabel, channelLabel, firstName, paymentModeLabel, requestStatusLabel, requestTypeLabel, useMemberRequests, usePortalSummary } from './shared';
 
 /** Supportive one-line status copy under the greeting (DSD 5.2 #2). */
@@ -67,7 +72,7 @@ export default function MemberHome() {
   if (summary.isError) {
     return (
       <>
-        <GreetingHeader name={firstName(name)} />
+        <HomeGreeting name={name} />
         <ErrorState error={summary.error} title={t('member.home.loadError')} onRetry={() => void summary.refetch()} retrying={summary.isRefetching} />
       </>
     );
@@ -75,20 +80,34 @@ export default function MemberHome() {
 
   const data = summary.data;
   return (
-    <div className="space-y-6 pb-2">
-      <GreetingHeader name={firstName(name)} subtitle={statusLine(data, t)} className="mb-0" />
-      {/* Phones: one column. Tablets/desktop (lg+): membership + payment on the left, actions + activity on the right. */}
-      <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
-        <div className="min-w-0 space-y-6">
+    <div className="space-y-7 pb-2">
+      <div className="space-y-5">
+        <HomeGreeting name={name} />
+        {/* Reference hero: mint→peach pill with the member's status line. */}
+        <GradientBanner icon={<Zap fill="currentColor" />} title={t('member.ui.heroTitle')} subtitle={statusLine(data, t)} />
+      </div>
+      {/* Phones: one column. Tablets/desktop (lg+): activity, routine and membership on the left, actions + updates on the right. */}
+      <div className="space-y-7 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+        <div className="min-w-0 space-y-7">
+          <section aria-labelledby="activity-summary">
+            <SectionTitle id="activity-summary">{t('member.ui.activitySummary')}</SectionTitle>
+            <div className="space-y-3">
+              <StepCountCard />
+              <div className="grid grid-cols-2 gap-3">
+                <WaterCard />
+                <BodyHomeCard />
+              </div>
+              <GoalsHomeCard />
+            </div>
+          </section>
+          <TodayRoutine />
           <MembershipHero membership={data.membership} daysRemaining={data.days_remaining} />
           <PaymentCard summary={data} />
-          <BodyHomeCard />
-          <GoalsHomeCard />
           <BuyMembershipCta hasMembership={Boolean(data.membership)} />
         </div>
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-7">
           <section aria-labelledby="quick-actions">
-            <h2 id="quick-actions" className="sr-only">{t('member.home.quickActions')}</h2>
+            <SectionTitle id="quick-actions">{t('member.home.quickActions')}</SectionTitle>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-2">
               <QuickAction to="/member/membership" icon={<CreditCard />} label={t('member.home.actions.membership')} tone="accent" />
               <QuickAction to="/member/payments" icon={<Receipt />} label={t('member.home.actions.receipts')} tone="positive" />
@@ -102,6 +121,54 @@ export default function MemberHome() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Reference header: small muted line over a big "Hi, <name>". The round avatar is the account-menu button in the top bar right above. */
+function HomeGreeting({ name }: { name: string | null | undefined }) {
+  const t = useT();
+  return (
+    <div className="min-w-0 pt-1">
+      <p className="text-sm text-muted">{t('member.ui.keepMoving')}</p>
+      <h1 className="mt-0.5 truncate font-display text-[2rem] font-medium leading-tight tracking-tight text-fg">{t('member.ui.hi', { name: firstName(name) })}</h1>
+    </div>
+  );
+}
+
+/** Today's sessions from the gym timetable as list rows (rounded icon, title, time • focus • trainer, round play badge). */
+function TodayRoutine() {
+  const t = useT();
+  const list = useQuery({ queryKey: ['timetable', {}], queryFn: () => api.timetable.list() });
+  // Nothing while loading / on error / when the gym has no timetable at all: Home stays calm.
+  if (!list.isSuccess || list.data.entries.length === 0) return null;
+  const today = gymDayOfWeek();
+  const rows = list.data.entries.filter((e) => e.day_of_week === today && e.is_active).sort(compareEntries);
+  return (
+    <section aria-labelledby="todays-routine">
+      <SectionTitle id="todays-routine" action={<SectionLink to="/member/timetable">{t('member.ui.fullTimetable')}</SectionLink>}>
+        {t('member.ui.todaysRoutine')}
+      </SectionTitle>
+      {rows.length === 0 ? (
+        <p className="rounded-card border border-white/[0.07] bg-surface p-4 text-sm text-muted">{t('member.ui.restDay')}</p>
+      ) : (
+        <ul className="space-y-3">
+          {rows.slice(0, 3).map((entry) => (
+            <li key={entry.id}>
+              <Link to="/member/timetable" className="focus-ring flex items-center gap-3 rounded-card border border-white/[0.07] bg-surface p-3 transition-colors hover:bg-surface-raised">
+                <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-surface-raised text-brand"><Dumbbell className="size-6" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-display text-[17px] font-semibold leading-snug">{entry.title}</span>
+                  <span className="mt-0.5 block truncate text-sm text-muted">
+                    {[timeRange(entry), entry.focus, entry.trainer_name].filter(Boolean).join(' • ')}
+                  </span>
+                </span>
+                <PlayBadge />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -193,7 +260,7 @@ function RecentActivity({ summary }: { summary: MemberPortalSummary }) {
 
   return (
     <section aria-labelledby="recent-activity">
-      <SectionHeader title={<span id="recent-activity">{t('member.home.recentActivity')}</span>} to="/member/notifications" toLabel={t('member.home.allUpdates')} />
+      <SectionTitle id="recent-activity" action={<SectionLink to="/member/notifications">{t('member.home.allUpdates')}</SectionLink>}>{t('member.home.recentActivity')}</SectionTitle>
       <div className="rounded-[28px] border border-white/5 bg-surface p-5">
         {items.length === 0 ? (
           <EmptyState compact title={t('member.home.nothingNew')} description={t('member.home.nothingNewHint')} icon={<BellRing />} className="py-6" />

@@ -1,11 +1,12 @@
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { QrCode, Wallet } from 'lucide-react';
+import { Hourglass, QrCode, Wallet } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, gymToday } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import { T, useT } from '@/lib/i18n';
-import { Card, EmptyState, ErrorState, ListItem, LoadingState, Notice, PageHeader, SectionHeader } from '@/components/ui';
+import { Card, EmptyState, ErrorState, ListItem, LoadingState, Notice, PageHeader } from '@/components/ui';
+import { SectionTitle } from '@/components/member-ui';
 import { PlanCheckout, renewalStartHint } from '@/components/upi/plan-checkout';
 import { UpiStatusChip, upiKeys } from '@/components/upi/upi-order-panel';
 import { useUpiConfig } from '@/components/upi/use-upi-config';
@@ -43,13 +44,15 @@ export default function MemberBuyMembership() {
 
       {openOrders.length > 0 && (
         <section aria-labelledby="open-upi-orders">
-          <SectionHeader title={<span id="open-upi-orders">{t('member.upi.openOrders')}</span>} />
-          <Card padding="none" className="overflow-hidden rounded-[28px]">
+          <SectionTitle id="open-upi-orders">{t('member.upi.openOrders')}</SectionTitle>
+          <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
             <ul className="divide-y divide-line">
               {openOrders.map((order) => (
                 <li key={order.id}>
                   <ListItem
                     to={`/member/upi/${order.id}`}
+                    className="min-h-[4.5rem]"
+                    leading={<span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-surface-raised text-brand"><Hourglass className="size-5" /></span>}
                     title={<>{order.plan_name} · <span className="tabular">{formatINR(order.amount_minor)}</span></>}
                     subtitle={<span className="tabular">{order.order_ref}</span>}
                     trailing={<UpiStatusChip status={order.status} />}
@@ -66,7 +69,7 @@ export default function MemberBuyMembership() {
           {t('member.upi.unavailableHint')}
         </Notice>
       ) : (
-        <Card className="rounded-[28px]">
+        <Card className="rounded-[28px] border-white/5">
           {current && (
             <p className="mb-4 text-sm text-muted">
               <T k="member.upi.currentPlan" values={{ plan: <span className="font-medium text-fg">{current.plan_name}</span>, date: <span className="tabular text-fg">{formatDate(current.end_date)}</span> }} />
@@ -82,14 +85,15 @@ export default function MemberBuyMembership() {
 
       {recent.length > 0 && (
         <section aria-labelledby="past-upi-orders">
-          <SectionHeader title={<span id="past-upi-orders">{t('member.upi.pastOrders')}</span>} />
-          <Card padding="none" className="overflow-hidden rounded-[28px]">
+          <SectionTitle id="past-upi-orders">{t('member.upi.pastOrders')}</SectionTitle>
+          <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
             <ul className="divide-y divide-line">
               {recent.map((order) => (
                 <li key={order.id}>
                   <ListItem
                     to={`/member/upi/${order.id}`}
-                    leading={<QrCode aria-hidden className="size-5 text-muted" />}
+                    className="min-h-[4.5rem]"
+                    leading={<span aria-hidden className="flex size-12 items-center justify-center rounded-2xl bg-surface-raised text-teal"><QrCode className="size-5" /></span>}
                     title={<>{order.plan_name} · <span className="tabular">{formatINR(order.amount_minor)}</span></>}
                     subtitle={<span className="tabular">{order.order_ref} · {formatDate(order.created_at)}</span>}
                     trailing={<UpiStatusChip status={order.status} />}

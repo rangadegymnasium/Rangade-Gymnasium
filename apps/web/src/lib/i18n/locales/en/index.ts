@@ -12,6 +12,7 @@ import { adminFinance } from './adminFinance';
 import { adminComms } from './adminComms';
 import { adminOps } from './adminOps';
 import { shared } from './shared';
+import { activity } from './activity';
 
 /**
  * English: the source of truth for keys and placeholders. Ships in the main bundle.
@@ -33,4 +34,5 @@ export const en = {
   adminComms,
   adminOps,
   shared,
+  activity,
 } as const;

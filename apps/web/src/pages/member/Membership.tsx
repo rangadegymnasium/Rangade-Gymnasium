@@ -8,20 +8,19 @@ import { formatINR } from '@/lib/money';
 import { formatDate } from '@/lib/dates';
 import { T, useT } from '@/lib/i18n';
 import {
-  Button,
   Card,
   EmptyState,
   ErrorState,
   Notice,
   PageHeader,
   ProgressBar,
-  SectionHeader,
   Skeleton,
   StatusChip,
   Timeline,
   buttonStyles,
   cn,
 } from '@/components/ui';
+import { GradientButton, SectionLink, SectionTitle } from '@/components/member-ui';
 import type { Membership } from '@/types/domain';
 import { MembershipHero } from './MembershipHero';
 import { BuyMembershipCta } from './upi/BuyCta';
@@ -84,17 +83,17 @@ export default function MemberMembership() {
             {t('member.membership.renewalReceivedHint')}
           </Notice>
         ) : (
-          <Button size="lg" fullWidth leftIcon={<RefreshCcw aria-hidden className="size-5" />} onClick={() => setRenewOpen(true)}>
-            {t('member.membership.requestRenewal')}
-          </Button>
+          <GradientButton onClick={() => setRenewOpen(true)}>
+            <RefreshCcw aria-hidden /> {t('member.membership.requestRenewal')}
+          </GradientButton>
         )}
-        <Link to="/member/support" className={cn(buttonStyles({ variant: 'secondary', size: 'lg', fullWidth: true }), openRenewal && 'sm:col-span-2')}>
+        <Link to="/member/support" className={cn(buttonStyles({ variant: 'secondary', size: 'lg', fullWidth: true }), 'rounded-full border-white/10', openRenewal && 'sm:col-span-2')}>
           <LifeBuoy aria-hidden className="size-5" /> {t('member.membership.contactGym')}
         </Link>
       </div>
 
       <section aria-labelledby="renewal-history">
-        <SectionHeader title={<span id="renewal-history">{t('member.membership.renewalHistory')}</span>} />
+        <SectionTitle id="renewal-history">{t('member.membership.renewalHistory')}</SectionTitle>
         <Card className="rounded-[28px] border-white/5">
           {history.isPending ? (
             <div className="space-y-3" role="status" aria-label={t('member.membership.loadingHistory')}>{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12" />)}</div>
@@ -125,7 +124,7 @@ export default function MemberMembership() {
       </section>
 
       <section aria-labelledby="my-requests">
-        <SectionHeader title={<span id="my-requests">{t('member.membership.yourRequests')}</span>} to="/member/support" toLabel={t('member.membership.support')} />
+        <SectionTitle id="my-requests" action={<SectionLink to="/member/support">{t('member.membership.support')}</SectionLink>}>{t('member.membership.yourRequests')}</SectionTitle>
         <Card padding="none" className="overflow-hidden rounded-[28px] border-white/5">
           <RequestList limit={4} />
         </Card>
@@ -189,12 +188,12 @@ function FeeCard({ membership: m, nextDue }: { membership: Membership; nextDue: 
 
   return (
     <section aria-labelledby="fees" className="rounded-[28px] border border-white/5 bg-surface p-5">
-      <h2 id="fees" className="font-display text-lg font-semibold">{t('member.membership.fees')}</h2>
+      <h2 id="fees" className="font-display text-[1.25rem] font-medium leading-tight">{t('member.membership.fees')}</h2>
       <dl className="mt-3 divide-y divide-line">
         {rows.map((r) => (
           <div key={r.label} className="flex items-center justify-between py-2.5 text-sm">
             <dt className={r.strong ? 'font-semibold text-fg' : 'text-muted'}>{r.label}</dt>
-            <dd className={cn('tabular', r.strong ? 'font-display text-lg font-bold' : 'text-fg')}>{r.value}</dd>
+            <dd className={cn('tabular', r.strong ? 'font-display text-2xl font-semibold' : 'text-fg')}>{r.value}</dd>
           </div>
         ))}
       </dl>
@@ -208,13 +207,13 @@ function FeeCard({ membership: m, nextDue }: { membership: Membership; nextDue: 
         valueText={t('member.membership.paidOf', { paid: formatINR(m.paid_minor), total: formatINR(m.total_minor) })}
       />
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className="rounded-[20px] border border-white/5 bg-surface-raised px-4 py-3">
           <p className="text-xs text-muted">{t('member.membership.balance')}</p>
-          <p className={cn('font-display text-xl font-bold tabular', m.outstanding_minor > 0 ? 'text-warn-fg' : 'text-positive-fg')}>{formatINR(m.outstanding_minor)}</p>
+          <p className={cn('mt-1 font-display text-2xl font-semibold leading-none tabular', m.outstanding_minor > 0 ? 'text-warn-fg' : 'text-positive-fg')}>{formatINR(m.outstanding_minor)}</p>
         </div>
-        <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+        <div className="rounded-[20px] border border-white/5 bg-surface-raised px-4 py-3">
           <p className="text-xs text-muted">{t('member.membership.nextDue')}</p>
-          <p className="font-display text-xl font-bold tabular">{m.outstanding_minor > 0 ? formatDate(nextDue ?? m.due_date) : '—'}</p>
+          <p className="mt-1 font-display text-2xl font-semibold leading-none tabular">{m.outstanding_minor > 0 ? formatDate(nextDue ?? m.due_date) : '—'}</p>
         </div>
       </div>
       {m.grace_days > 0 && <p className="mt-3 text-xs text-muted">{t('member.membership.grace', { count: m.grace_days })}</p>}

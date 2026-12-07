@@ -4,6 +4,26 @@ export const member = {
     body: 'BMI & body',
     goals: 'Goals',
   },
+  /** Member app look (reference design): Home greeting, hero banner, section titles, tab bar, day strip. */
+  ui: {
+    tabs: {
+      timetable: 'Timetable',
+      activity: 'Activity',
+    },
+    links: {
+      timetable: 'Exercise timetable',
+    },
+    keepMoving: 'Keep moving today!',
+    hi: 'Hi, {name}',
+    heroTitle: 'Keep it moving',
+    activitySummary: 'Activity summary',
+    todaysRoutine: 'Today’s routine',
+    fullTimetable: 'Full timetable',
+    restDay: 'Nothing on the timetable today. A good day to rest or train on your own.',
+    more: 'More',
+    todayDate: 'Today, {date}',
+    progressLabel: 'done',
+  },
   shared: {
     there: 'there',
     category: {

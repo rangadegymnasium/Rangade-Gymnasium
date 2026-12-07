@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api/client';
 import { useT } from '@/lib/i18n';
-import { Card, ErrorState, LoadingState, PageHeader, buttonStyles } from '@/components/ui';
+import { Card, ErrorState, LoadingState, PageHeader } from '@/components/ui';
+import { GradientButton } from '@/components/member-ui';
 import { UpiOrderPanel, upiKeys } from '@/components/upi/upi-order-panel';
 import { memberKeys } from '../shared';
 
@@ -42,7 +43,7 @@ export default function MemberUpiOrder() {
   return (
     <div className="mx-auto w-full max-w-xl space-y-6">
       {header}
-      <Card className="rounded-[28px]">
+      <Card className="rounded-[28px] border-white/5">
         <UpiOrderPanel
           order={data}
           audience="member"
@@ -52,7 +53,7 @@ export default function MemberUpiOrder() {
         />
       </Card>
       {(data.status === 'rejected' || data.status === 'expired' || data.status === 'cancelled') && (
-        <Link to="/member/buy" className={buttonStyles({ variant: 'primary', size: 'lg', fullWidth: true })}>{t('member.upi.newOrder')}</Link>
+        <GradientButton to="/member/buy">{t('member.upi.newOrder')}</GradientButton>
       )}
     </div>
   );

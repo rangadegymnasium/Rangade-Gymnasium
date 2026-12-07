@@ -305,3 +305,10 @@ export function useCooldown(seconds: number) {
   }, [seconds]);
   return { remaining, active: remaining > 0, start };
 }
+
+/* ------------------------------------------------------------------ */
+/* Reference look: primary CTA recipe for Buttons that need loading    */
+/* ------------------------------------------------------------------ */
+
+/** Primary CTA: mint→peach pill with ink text (≈ 12:1 on the gradient). Add to Button/Link classes. */
+export const glowCta = 'rounded-full bg-member-glow text-ink hover:brightness-105 active:brightness-95 transition-[filter]';

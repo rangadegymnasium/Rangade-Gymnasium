@@ -25,7 +25,6 @@ import {
   LoadingState,
   Notice,
   PageHeader,
-  ProgressRing,
   SectionHeader,
   toast,
 } from '@/components/ui';
@@ -41,6 +40,7 @@ import {
   useInvalidateGoals,
   useMyGoals,
 } from './goal-ui';
+import { GradientButton, RingProgress } from '@/components/member-ui';
 
 /** Member page /member/goals: list of goals; `?goal=<id>` opens one goal with check-ins and reminder settings. */
 export default function MemberGoals() {
@@ -170,7 +170,7 @@ function GoalDetail({ goal }: { goal: MemberGoal }) {
       />
 
       {goal.status === 'achieved' && (
-        <section aria-label={t('member.goals.achievedToast')} className="relative overflow-hidden rounded-[28px] bg-mint p-6 text-ink">
+        <section aria-label={t('member.goals.achievedToast')} className="relative overflow-hidden rounded-card bg-member-glow p-6 text-ink">
           <div aria-hidden className="pointer-events-none absolute -right-8 -top-8 size-36 rounded-full bg-white/30 blur-2xl" />
           <Trophy aria-hidden className="relative size-10" />
           <p className="relative mt-3 font-display text-2xl font-bold">{t('member.goals.achievedToast')}</p>
@@ -189,28 +189,35 @@ function GoalDetail({ goal }: { goal: MemberGoal }) {
         </Notice>
       )}
 
-      <section aria-label={t('member.goals.progress')} className="flex items-center gap-5 rounded-[28px] border border-white/5 bg-surface p-5">
-        <ProgressRing value={goal.progress_pct} tone={goal.reached || goal.status === 'achieved' ? 'positive' : 'accent'} label={t('member.goals.progress')} valueText={`${goal.progress_pct}%`}>
-          <span className="font-display text-2xl font-bold tabular">{goal.progress_pct}%</span>
-        </ProgressRing>
-        <dl className="grid min-w-0 flex-1 grid-cols-3 gap-2 text-center">
+      <section aria-label={t('member.goals.progress')} className="rounded-card border border-white/[0.07] bg-surface p-5">
+        {/* Reference design: one big yellow ring on a dark track, the percentage in the centre. */}
+        <div className="flex justify-center pb-5 pt-2">
+          <RingProgress
+            pct={goal.progress_pct}
+            tone={goal.reached || goal.status === 'achieved' ? 'positive' : 'accent'}
+            label={t('member.goals.progress')}
+            valueText={`${goal.progress_pct}%`}
+            caption={t('member.ui.progressLabel')}
+          />
+        </div>
+        <dl className="grid grid-cols-3 gap-2 text-center">
           {[
             [t('member.goals.start'), formatGoalNumber(goal.start_value)],
             [t('member.goals.now'), formatGoalNumber(goal.current_value)],
             [t('member.goals.target'), formatGoalNumber(goal.target_value)],
           ].map(([label, value]) => (
-            <div key={label} className="min-w-0">
+            <div key={label} className="min-w-0 rounded-2xl bg-surface-sunken px-2 py-3">
               <dt className="text-xs text-muted">{label}</dt>
-              <dd className="font-display text-xl font-semibold tabular">{value}</dd>
+              <dd className="mt-0.5 font-display text-xl font-semibold tabular">{value}</dd>
             </div>
           ))}
-          <p className="col-span-3 text-xs text-muted">
-            <Icon aria-hidden className="mr-1 inline size-3.5" />
-            {goal.goal_type === 'attendance' ? t('member.goals.workoutsAWeek') : goal.unit}
-            {left ? ` · ${left}` : ''}
-            {change !== null ? ` · ${t('member.goals.lastChange', { change: `${change >= 0 ? '+' : ''}${formatGoalNumber(change)}` })}` : ''}
-          </p>
         </dl>
+        <p className="mt-3 text-center text-xs text-muted">
+          <Icon aria-hidden className="mr-1 inline size-3.5" />
+          {goal.goal_type === 'attendance' ? t('member.goals.workoutsAWeek') : goal.unit}
+          {left ? ` · ${left}` : ''}
+          {change !== null ? ` · ${t('member.goals.lastChange', { change: `${change >= 0 ? '+' : ''}${formatGoalNumber(change)}` })}` : ''}
+        </p>
       </section>
 
       <GoalTrendChart goal={goal} />
@@ -222,7 +229,7 @@ function GoalDetail({ goal }: { goal: MemberGoal }) {
         <CheckinHistory goal={goal} />
       </section>
 
-      <section aria-labelledby="goal-reminders" className="rounded-[28px] border border-white/5 bg-surface p-5">
+      <section aria-labelledby="goal-reminders" className="rounded-card border border-white/[0.07] bg-surface p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="goal-reminders" className="flex items-center gap-2 font-display text-lg font-semibold"><BellRing aria-hidden className="size-5" /> {t('member.goals.reminders')}</h2>
@@ -323,7 +330,7 @@ function CheckinForm({ goal }: { goal: MemberGoal }) {
     <form
       noValidate
       aria-label={t('member.goals.logProgress')}
-      className="space-y-3 rounded-[28px] border border-white/5 bg-surface p-5"
+      className="space-y-3 rounded-card border border-white/[0.07] bg-surface p-5"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
@@ -348,7 +355,7 @@ function CheckinForm({ goal }: { goal: MemberGoal }) {
       </div>
       <Input label={t('member.body.note')} optional maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('member.goals.howDidItGo')} />
       <p className="text-xs text-muted">{t('member.goals.oneEntryPerDay')}</p>
-      <Button type="submit" loading={save.isPending} fullWidth>{t('member.goals.saveProgress')}</Button>
+      <GradientButton type="submit" disabled={save.isPending}>{t('member.goals.saveProgress')}</GradientButton>
     </form>
   );
 }
@@ -368,7 +375,7 @@ function CheckinHistory({ goal }: { goal: MemberGoal }) {
     return <p className="rounded-[24px] border border-dashed border-line p-4 text-sm text-muted">{t('member.goals.noCheckins', { value: formatGoalValue(goal, goal.start_value), date: formatDate(goal.start_date) })}</p>;
   }
   return (
-    <ul aria-label={t('member.goals.checkinHistory')} className="divide-y divide-line overflow-hidden rounded-[24px] border border-white/5 bg-surface">
+    <ul aria-label={t('member.goals.checkinHistory')} className="divide-y divide-line overflow-hidden rounded-card border border-white/[0.07] bg-surface">
       {rows.map((c) => (
         <li key={c.id} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
           <span className="min-w-0 flex-1">

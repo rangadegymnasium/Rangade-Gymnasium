@@ -2896,6 +2896,8 @@ declare
     -- 11.11 fitness goals (members: own goals; staff/admin: read-only list)
     'goal_my_list()', 'goal_save(uuid, jsonb)', 'goal_set_status(uuid, text)', 'goal_delete(uuid)',
     'goal_checkin_save(uuid, jsonb)', 'goal_checkin_delete(uuid)', 'goal_notifications_my()', 'goal_list_for_member(uuid)',
+    -- 11.13 steps and water intake (members: own data only)
+    'activity_my_range(date, date)', 'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)',
     -- 11.7 staff salary and payroll
     'staff_salary_list(uuid)', 'staff_salary_save(uuid, jsonb)',
     'salary_advance_list(uuid)', 'salary_advance_create(jsonb)', 'salary_advance_cancel(uuid, text)',
@@ -3952,10 +3954,14 @@ declare
     -- 11.9: members read the timetable (everyone + own personal entries)
     'timetable_list(jsonb)',
     -- 11.11: members list their own goals and in-app goal reminders
-    'goal_my_list()', 'goal_notifications_my()'];
+    'goal_my_list()', 'goal_notifications_my()',
+    -- 11.13: members read and change their own steps, water and goals (no member-id argument)
+    'activity_my_range(date, date)', 'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)'];
   v_member_mutate text[] := array[
     'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)', 'member_portal_support_request(text, text)',
-    'member_portal_update_preferences(jsonb)', 'member_portal_update_profile(jsonb)'];
+    'member_portal_update_preferences(jsonb)', 'member_portal_update_profile(jsonb)',
+    -- 11.13: own daily activity row / own goals
+    'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)'];
   -- SOP 2: staff work with member records, attendance, notes and tasks; no finance,
   -- health (without permission), settings, roles or reports.
   v_staff_ok text[] := array[
@@ -7404,5 +7410,245 @@ begin
     raise exception '11.12: profile_set_language must take only the language (no user id)';
   end if;
   raise notice '11.12 preferred language: ok';
+end $$;
+rollback;
+
+-- ===========================================================================
+-- 11.13 Steps and water intake: members only, own data only, step log
+-- (completed days only, idempotent, manual correction, caps, no today / old
+-- days), water +/- with floor and
+-- daily cap, goals, merge, RLS and privileges.
+-- ===========================================================================
+begin;
+create function pg_temp.t1113_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception
+  when insufficient_privilege then return 'DENIED';
+  when others then return sqlerrm;
+end $f$;
+
+create function pg_temp.t1113_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t1113_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.13: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+grant execute on function pg_temp.t1113_expect(text, text, text) to anon, authenticated;
+grant execute on function pg_temp.t1113_err(text) to anon, authenticated;
+
+do $$
+declare
+  v_gym uuid := 'fd100000-0000-0000-0000-000000000001';
+  v_other uuid := 'fd100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('fd000000-0000-0000-0000-000000000001', 'act.owner@example.test'),
+    ('fd000000-0000-0000-0000-000000000002', 'act.staff@example.test'),
+    ('fd000000-0000-0000-0000-000000000003', 'act.member1@example.test'),
+    ('fd000000-0000-0000-0000-000000000004', 'act.member2@example.test'),
+    ('fd000000-0000-0000-0000-000000000005', 'act.other@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    (v_gym, 'Activity Gym LLP', 'Activity Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543220', 'act@example.test'),
+    (v_other, 'Other Activity Gym LLP', 'Other Activity Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543221', 'act2@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('fd000000-0000-0000-0000-000000000001', v_gym, 'act.owner@example.test', 'Owner', 'active'),
+    ('fd000000-0000-0000-0000-000000000002', v_gym, 'act.staff@example.test', 'Staff', 'active'),
+    ('fd000000-0000-0000-0000-000000000003', v_gym, 'act.member1@example.test', 'Member One', 'active'),
+    ('fd000000-0000-0000-0000-000000000004', v_gym, 'act.member2@example.test', 'Member Two', 'active'),
+    ('fd000000-0000-0000-0000-000000000005', v_other, 'act.other@example.test', 'Other Owner', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('fd000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('fd000000-0000-0000-0000-000000000002', v_gym, 'staff', '{"health_access": true}'),
+    ('fd000000-0000-0000-0000-000000000003', v_gym, 'member', '{}'),
+    ('fd000000-0000-0000-0000-000000000004', v_gym, 'member', '{}'),
+    ('fd000000-0000-0000-0000-000000000005', v_other, 'admin', '{}');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('fd200000-0000-0000-0000-000000000001', v_gym, 'ACT-0001', 'fd000000-0000-0000-0000-000000000003', 'Member One', '+919876500401', 'EC One', '+919876500411', current_date, 'active'),
+    ('fd200000-0000-0000-0000-000000000002', v_gym, 'ACT-0002', 'fd000000-0000-0000-0000-000000000004', 'Member Two', '+919876500402', 'EC Two', '+919876500412', current_date, 'active');
+end $$;
+
+-- Member: empty start, step sync, water, goals, validation
+do $$
+declare
+  v jsonb;
+begin
+  perform test.login('fd000000-0000-0000-0000-000000000003');
+  v := activity_my_range(null, null);
+  if jsonb_array_length(v -> 'days') <> 0 or (v ->> 'from')::date <> business_today() - 6 or (v ->> 'to')::date <> business_today()
+     or (v -> 'goals' ->> 'step_goal')::int <> 8000 or (v -> 'goals' ->> 'water_goal_ml')::int <> 2500 then
+    raise exception '11.13: empty range %', v;
+  end if;
+
+  -- step sync: validation
+  perform pg_temp.t1113_expect($q$select activity_log_steps('{}')$q$, 'VALIDATION', 'object instead of list');
+  perform pg_temp.t1113_expect($q$select activity_log_steps(null)$q$, 'VALIDATION', 'null list');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() + 1, 'steps', 10))),
+    'VALIDATION', 'future day');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today(), 'steps', 10))),
+    'VALIDATION', 'today is never logged');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() - 32, 'steps', 10))),
+    'VALIDATION', 'more than 31 days back');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 100001))),
+    'VALIDATION', 'too many steps');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', -5))),
+    'VALIDATION', 'negative steps');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 12.5))),
+    'VALIDATION', 'fractional steps');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 5, 'source', 'fitbit'))),
+    'VALIDATION', 'unknown source');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(jsonb_build_object('steps', 5))),
+    'VALIDATION', 'missing day');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', jsonb_build_array(
+      jsonb_build_object('day', business_today() - 1, 'steps', 5), jsonb_build_object('day', business_today() - 1, 'steps', 6))),
+    'VALIDATION', 'duplicate day');
+  perform pg_temp.t1113_expect(format('select activity_log_steps(%L)', (select jsonb_agg(jsonb_build_object('day', business_today() - 1, 'steps', 1)) from generate_series(1, 41))),
+    'VALIDATION', 'too many days');
+
+  -- step log: completed days, once per day; a manual entry corrects
+  v := activity_log_steps(jsonb_build_array(
+    jsonb_build_object('day', business_today() - 2, 'steps', 9000, 'source', 'health_connect'),
+    jsonb_build_object('day', business_today() - 1, 'steps', 1200, 'source', 'health_connect')));
+  if (v ->> 'logged')::int <> 2 or (v ->> 'ignored')::int <> 0 then raise exception '11.13: log result %', v; end if;
+  v := activity_log_steps(jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 4000, 'source', 'healthkit')));
+  if (v ->> 'logged')::int <> 0 or (v ->> 'ignored')::int <> 1
+     or (select steps from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today() - 1) <> 1200 then
+    raise exception '11.13: re-logging a day must be ignored %', v;
+  end if;
+  v := activity_log_steps(jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 4321, 'source', 'manual')));
+  if (v ->> 'logged')::int <> 1
+     or (select steps from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today() - 1) <> 4321
+     or (select steps_source from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today() - 1) <> 'manual'
+     or (select count(*) from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001') <> 2 then
+    raise exception '11.13: manual correction';
+  end if;
+
+  -- water: +/-, floor at zero, daily cap, validation
+  v := activity_add_water(null, 250);
+  if (v ->> 'water_ml')::int <> 250 or (v ->> 'steps')::int <> 0 or v ->> 'steps_source' is not null then raise exception '11.13: water add %', v; end if;
+  v := activity_add_water(business_today(), 500);
+  if (v ->> 'water_ml')::int <> 750 then raise exception '11.13: water add 2 %', v; end if;
+  v := activity_add_water(business_today(), -500);
+  if (v ->> 'water_ml')::int <> 250 then raise exception '11.13: water undo %', v; end if;
+  v := activity_add_water(business_today(), -1000);
+  if (v ->> 'water_ml')::int <> 0 then raise exception '11.13: water floor %', v; end if;
+  v := activity_add_water(business_today() - 2, 300);
+  if (v ->> 'water_ml')::int <> 300 or (v ->> 'steps')::int <> 9000 then raise exception '11.13: water past day %', v; end if;
+  -- a water-only past day can still get its step log
+  perform activity_add_water(business_today() - 3, 200);
+  v := activity_log_steps(jsonb_build_array(jsonb_build_object('day', business_today() - 3, 'steps', 500, 'source', 'health_connect')));
+  if (v ->> 'logged')::int <> 1 then raise exception '11.13: log after water %', v; end if;
+  perform pg_temp.t1113_expect('select activity_add_water(business_today(), 0)', 'VALIDATION', 'zero water');
+  perform pg_temp.t1113_expect('select activity_add_water(business_today(), 5001)', 'VALIDATION', 'water per call');
+  perform pg_temp.t1113_expect('select activity_add_water(business_today() + 1, 250)', 'VALIDATION', 'future water');
+  perform pg_temp.t1113_expect('select activity_add_water(business_today() - 40, 250)', 'VALIDATION', 'old water');
+  perform activity_add_water(business_today(), 5000);
+  perform activity_add_water(business_today(), 5000);
+  perform pg_temp.t1113_expect('select activity_add_water(business_today(), 1)', 'VALIDATION', 'daily water cap');
+
+  -- goals
+  perform pg_temp.t1113_expect('select activity_set_goals(999, null)', 'VALIDATION', 'step goal too low');
+  perform pg_temp.t1113_expect('select activity_set_goals(null, 7000)', 'VALIDATION', 'water goal too high');
+  v := activity_set_goals(10000, null);
+  if (v ->> 'step_goal')::int <> 10000 or (v ->> 'water_goal_ml')::int <> 2500 then raise exception '11.13: goals %', v; end if;
+  v := activity_set_goals(null, 3000);
+  if (v ->> 'step_goal')::int <> 10000 or (v ->> 'water_goal_ml')::int <> 3000 then raise exception '11.13: goals keep %', v; end if;
+
+  -- range
+  v := activity_my_range(business_today() - 6, business_today());
+  if jsonb_array_length(v -> 'days') <> 4 or (v -> 'days' -> 0 ->> 'day')::date <> business_today() - 3
+     or (v -> 'goals' ->> 'step_goal')::int <> 10000 then
+    raise exception '11.13: range %', v;
+  end if;
+  perform pg_temp.t1113_expect('select activity_my_range(business_today(), business_today() - 1)', 'VALIDATION', 'reversed range');
+  perform pg_temp.t1113_expect('select activity_my_range(business_today() - 400, business_today())', 'VALIDATION', 'range too long');
+  perform test.logout();
+end $$;
+
+-- Member two sees nothing of member one; staff, owner and anonymous are refused
+do $$
+declare v jsonb;
+begin
+  perform test.login('fd000000-0000-0000-0000-000000000004');
+  v := activity_my_range(business_today() - 30, business_today());
+  if jsonb_array_length(v -> 'days') <> 0 or (v -> 'goals' ->> 'step_goal')::int <> 8000 then raise exception '11.13: member two sees %', v; end if;
+  perform activity_add_water(business_today(), 400);
+  perform test.login('fd000000-0000-0000-0000-000000000002');
+  perform pg_temp.t1113_expect('select activity_my_range(null, null)', 'FORBIDDEN', 'staff range');
+  perform pg_temp.t1113_expect('select activity_add_water(null, 250)', 'FORBIDDEN', 'staff water');
+  perform test.login('fd000000-0000-0000-0000-000000000001');
+  perform pg_temp.t1113_expect('select activity_log_steps(''[]'')', 'FORBIDDEN', 'owner sync');
+  perform test.logout();
+  if (select water_ml from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today()) <> 10000 then
+    raise exception '11.13: member two changed member one';
+  end if;
+end $$;
+select test.logout();
+set local role anon;
+select pg_temp.t1113_expect('select activity_my_range(null, null)', 'DENIED', 'anonymous');
+reset role;
+
+-- Privileges and RLS (grants exist only inside this rolled-back transaction)
+do $$
+begin
+  if has_table_privilege('authenticated', 'public.member_daily_activity', 'select')
+     or has_table_privilege('authenticated', 'public.member_activity_goals', 'select')
+     or has_table_privilege('anon', 'public.member_daily_activity', 'select') then
+    raise exception '11.13: clients must not read the tables directly';
+  end if;
+  if has_function_privilege('authenticated', 'public.activity_day_internal(text)', 'execute')
+     or has_function_privilege('authenticated', 'public.activity_goals_json_internal(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.activity_add_water(date, integer)', 'execute')
+     or not has_function_privilege('authenticated', 'public.activity_log_steps(jsonb)', 'execute') then
+    raise exception '11.13: function privileges';
+  end if;
+end $$;
+grant select on member_daily_activity, member_activity_goals to authenticated;
+select test.login('fd000000-0000-0000-0000-000000000003');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from member_daily_activity) <> 4 or exists (select 1 from member_daily_activity where member_id <> 'fd200000-0000-0000-0000-000000000001')
+     or (select count(*) from member_activity_goals) <> 1 then
+    raise exception '11.13: member RLS';
+  end if;
+end $$;
+reset role;
+select test.login('fd000000-0000-0000-0000-000000000002');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from member_daily_activity) + (select count(*) from member_activity_goals) <> 0 then raise exception '11.13: staff RLS'; end if;
+end $$;
+reset role;
+select test.login('fd000000-0000-0000-0000-000000000005');
+set local role authenticated;
+do $$
+begin
+  if (select count(*) from member_daily_activity) <> 0 then raise exception '11.13: other gym RLS'; end if;
+end $$;
+reset role;
+
+-- Merge: days both have keep the higher steps and summed (capped) water; goals stay with the kept record
+do $$
+begin
+  perform test.login('fd000000-0000-0000-0000-000000000004');
+  perform activity_log_steps(jsonb_build_array(jsonb_build_object('day', business_today() - 1, 'steps', 12000, 'source', 'manual'),
+                                                jsonb_build_object('day', business_today() - 5, 'steps', 700, 'source', 'manual')));
+  perform activity_set_goals(6000, 2000);
+  perform test.login('fd000000-0000-0000-0000-000000000001');
+  perform member_merge('fd200000-0000-0000-0000-000000000002', 'fd200000-0000-0000-0000-000000000001', 'Same person registered twice');
+  perform test.logout();
+  if exists (select 1 from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000002')
+     or exists (select 1 from member_activity_goals where member_id = 'fd200000-0000-0000-0000-000000000002')
+     or (select count(*) from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001') <> 5
+     or (select steps from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today() - 1) <> 12000
+     or (select water_ml from member_daily_activity where member_id = 'fd200000-0000-0000-0000-000000000001' and day = business_today()) <> 10000
+     or (select step_goal from member_activity_goals where member_id = 'fd200000-0000-0000-0000-000000000001') <> 10000 then
+    raise exception '11.13: merge did not move activity correctly';
+  end if;
+  raise notice '11.13 steps and water intake: ok';
 end $$;
 rollback;

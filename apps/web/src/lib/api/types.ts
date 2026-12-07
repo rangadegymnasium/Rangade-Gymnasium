@@ -4,6 +4,7 @@ import type { UpiApi } from '@/types/upi';
 import type { PayrollApi } from '@/types/payroll';
 import type { TimetableApi } from '@/types/timetable';
 import type { BodyApi } from '@/types/body';
+import type { ActivityApi } from '@/types/activity';
 import type { GoalsApi } from '@/types/goals';
 import type { PublicSiteApi } from '@/types/public-site';
 import type { InvoiceShareApi, WhatsappApi } from '@/types/whatsapp';
@@ -392,4 +393,6 @@ export interface AppApi {
   body: BodyApi;
   /** Fitness goals with reminders: a member manages their own; admin/staff read-only (weight goals need health access). */
   goals: GoalsApi;
+  /** Daily steps (finished days logged once; today stays on the phone) and water intake: a member's own data only. */
+  activity: ActivityApi;
 }

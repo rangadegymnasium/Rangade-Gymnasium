@@ -1,42 +1,35 @@
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Scale } from 'lucide-react';
+import { Scale } from 'lucide-react';
 import { api } from '@/lib/api/client';
-import { formatDate } from '@/lib/dates';
-import { bmiCategory } from '@/lib/bmi';
+import { bmiCategory, type BmiCategory } from '@/lib/bmi';
 import { useT } from '@/lib/i18n';
-import { BmiCategoryChip, bmiCategoryLabel, bodyKeys, formatKg } from './body-ui';
+import { MiniBars, StatCard } from '@/components/member-ui';
+import { bmiCategoryLabel, bodyKeys, formatKg } from './body-ui';
 
-/** Member Home: latest BMI at a glance (or a prompt to record it). Hidden while loading or on error. */
-export function BodyHomeCard() {
+const CATEGORY_INDEX: Record<BmiCategory, number> = { underweight: 0, normal: 1, overweight: 2, obese: 3 };
+
+/** Member Home: latest BMI at a glance as a stat card (or a prompt to record it). Hidden while loading or on error. */
+export function BodyHomeCard({ className }: { className?: string }) {
   const t = useT();
   const latest = useQuery({ queryKey: bodyKeys.latest(), queryFn: () => api.body.latest() });
   if (latest.isPending || latest.isError) return null;
   const row = latest.data;
+  const icon = <Scale className="text-brand" />;
+  if (!row) {
+    return <StatCard to="/member/body" className={className} icon={icon} label={t('member.body.checkBmi')} unit={t('member.body.checkBmiHint')} />;
+  }
+  const category = bmiCategory(row.bmi);
   return (
-    <Link
+    <StatCard
       to="/member/body"
-      aria-label={row ? t('member.body.homeAria', { bmi: row.bmi.toFixed(1), category: bmiCategoryLabel(bmiCategory(row.bmi), t) }) : undefined}
-      className="focus-ring flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5 transition-colors hover:bg-surface-raised"
-    >
-      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand/15 text-brand"><Scale className="size-6" /></span>
-      {row ? (
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-display text-lg font-semibold">BMI <span className="tabular">{row.bmi.toFixed(1)}</span></span>
-            <BmiCategoryChip bmi={row.bmi} />
-          </span>
-          <span className="block text-sm text-muted">
-            <span className="tabular">{formatKg(row.weight_kg)}</span> · <span className="tabular">{formatDate(row.measured_on)}</span>
-          </span>
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-lg font-semibold">{t('member.body.checkBmi')}</span>
-          <span className="block text-sm text-muted">{t('member.body.checkBmiHint')}</span>
-        </span>
-      )}
-      <ArrowRight aria-hidden className="size-5 shrink-0 text-muted" />
-    </Link>
+      className={className}
+      icon={icon}
+      label="BMI"
+      // Named by its visible text ("BMI 23.5, Overweight · 68 kg"); the comma is for screen readers only.
+      value={<>{row.bmi.toFixed(1)}<span className="sr-only">,</span></>}
+      unit={<>{bmiCategoryLabel(category, t)} · <span className="tabular">{formatKg(row.weight_kg)}</span></>}
+      // Four bars = the four BMI bands, rising; the member's band is highlighted.
+      viz={<MiniBars values={[2, 3, 4, 5]} highlight={CATEGORY_INDEX[category]} color="#F5C542" />}
+    />
   );
 }

@@ -10,7 +10,7 @@ import { formatDate } from '@/lib/dates';
 import { T, useT } from '@/lib/i18n';
 import { Button, EmptyState, ErrorState, Notice, PageHeader, PermissionDenied, Skeleton, StatusChip, cn, toast } from '@/components/ui';
 import type { Invoice } from '@/types/domain';
-import { canSharePdf, downloadPdf, memberKeys, openPdf, sharePdf } from './shared';
+import { canSharePdf, downloadPdf, glowCta, memberKeys, openPdf, sharePdf } from './shared';
 
 type PdfAction = 'open' | 'download' | 'share';
 
@@ -89,25 +89,25 @@ export default function MemberInvoiceViewer() {
       <InvoiceDocument invoice={inv} />
 
       {pdfFailed && (
-        <Notice tone="warn" title={t('member.invoice.pdfError')} action={<Button size="sm" variant="secondary" onClick={() => void run('download')}>{t('member.invoice.tryAgain')}</Button>}>
+        <Notice tone="warn" className="print:hidden" title={t('member.invoice.pdfError')} action={<Button size="sm" variant="secondary" onClick={() => void run('download')}>{t('member.invoice.tryAgain')}</Button>}>
           {t('member.invoice.pdfErrorHint', { error: pdfFailed })}
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Button size="lg" fullWidth loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-5" />} onClick={() => void run('download')}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 print:hidden">
+        <Button size="lg" fullWidth className={glowCta} loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-5" />} onClick={() => void run('download')}>
           {t('member.invoice.downloadPdf')}
         </Button>
-        <Button size="lg" variant="secondary" fullWidth loading={busy === 'open'} disabled={busy !== null} leftIcon={<ExternalLink aria-hidden className="size-5" />} onClick={() => void run('open')}>
+        <Button size="lg" variant="secondary" fullWidth className="rounded-full border-white/10" loading={busy === 'open'} disabled={busy !== null} leftIcon={<ExternalLink aria-hidden className="size-5" />} onClick={() => void run('open')}>
           {t('member.invoice.open')}
         </Button>
         {canSharePdf() && (
-          <Button size="lg" variant="secondary" fullWidth loading={busy === 'share'} disabled={busy !== null} leftIcon={<Share2 aria-hidden className="size-5" />} onClick={() => void run('share')}>
+          <Button size="lg" variant="secondary" fullWidth className="rounded-full border-white/10" loading={busy === 'share'} disabled={busy !== null} leftIcon={<Share2 aria-hidden className="size-5" />} onClick={() => void run('share')}>
             {t('member.invoice.share')}
           </Button>
         )}
       </div>
-      <p className="text-center text-xs text-muted">{t('member.invoice.footer')}</p>
+      <p className="text-center text-xs text-muted print:hidden">{t('member.invoice.footer')}</p>
     </div>
   );
 }
@@ -124,17 +124,20 @@ function InvoiceDocument({ invoice: inv }: { invoice: Invoice }) {
   const due = inv.status === 'finalised' && inv.balance_minor > 0;
 
   return (
-    <article aria-label={t('member.invoice.named', { no: inv.invoice_no })} className="overflow-hidden rounded-[28px] border border-white/5 bg-surface">
+    <article
+      aria-label={t('member.invoice.named', { no: inv.invoice_no })}
+      className="overflow-hidden rounded-[28px] border border-white/5 bg-surface print:rounded-none print:border-black/30 print:bg-white print:text-black print:[&_*]:!text-black"
+    >
       <div className="flex items-start justify-between gap-3 p-5 pb-4">
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">{t('member.invoice.title')}</p>
-          <p className="mt-0.5 break-all font-display text-xl font-bold tabular">{inv.invoice_no}</p>
+          <p className="mt-0.5 break-all font-display text-2xl font-semibold tabular">{inv.invoice_no}</p>
           <p className="mt-1 text-sm text-muted"><T k="member.invoice.issuedOn" values={{ date: <span className="tabular">{formatDate(inv.invoice_date)}</span> }} /></p>
         </div>
         <StatusChip status={inv.status} kind="invoice" size="md" />
       </div>
 
-      <div className="mx-5 grid grid-cols-2 gap-3 rounded-2xl bg-surface-sunken p-4 text-sm">
+      <div className="mx-5 grid grid-cols-2 gap-3 rounded-[20px] border border-white/5 bg-surface-raised p-4 text-sm print:border-black/20 print:bg-white">
         <div className="min-w-0">
           <p className="text-xs text-muted">{t('member.invoice.billedTo')}</p>
           <p className="truncate font-semibold">{inv.member_name_snapshot}</p>
@@ -147,7 +150,7 @@ function InvoiceDocument({ invoice: inv }: { invoice: Invoice }) {
         </div>
       </div>
 
-      <dl className="mx-5 mt-2 divide-y divide-line">
+      <dl className="mx-5 mt-2 divide-y divide-line print:divide-black/20">
         {lines.map((l) => (
           <div key={l.label} className="flex items-center justify-between py-3 text-sm">
             <dt className={cn(l.tone === 'strong' ? 'font-semibold text-fg' : 'text-muted')}>{l.label}</dt>
@@ -156,12 +159,12 @@ function InvoiceDocument({ invoice: inv }: { invoice: Invoice }) {
         ))}
       </dl>
 
-      <div className={cn('mt-2 flex items-center justify-between px-5 py-4', due ? 'bg-brand text-ink' : 'bg-mint/15')}>
+      <div className={cn('mt-2 flex items-center justify-between px-5 py-4 print:border-t print:border-black/30 print:bg-white', due ? 'bg-brand text-ink' : 'bg-mint/15')}>
         <div>
           <p className={cn('text-xs font-semibold', due ? 'text-ink/70' : 'text-muted')}>{due ? t('member.home.balanceDue') : t('member.membership.balance')}</p>
           {due && <p className="text-xs font-medium text-ink/80"><T k="member.invoice.by" values={{ date: <span className="tabular">{formatDate(inv.due_date)}</span> }} /></p>}
         </div>
-        <p className={cn('font-display text-2xl font-bold tabular', !due && 'text-positive-fg')}>{formatINR(inv.balance_minor)}</p>
+        <p className={cn('font-display text-[1.75rem] font-semibold leading-none tabular', !due && 'text-positive-fg')}>{formatINR(inv.balance_minor)}</p>
       </div>
     </article>
   );

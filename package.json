@@ -34,7 +34,8 @@
     "@capacitor/network": "^8.0.0",
     "@capacitor/preferences": "^8.0.0",
     "@capacitor/splash-screen": "^8.0.0",
-    "@capacitor/status-bar": "^8.0.0"
+    "@capacitor/status-bar": "^8.0.0",
+    "@capgo/capacitor-health": "8.14.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

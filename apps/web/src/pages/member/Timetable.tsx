@@ -5,7 +5,8 @@ import { api } from '@/lib/api/client';
 import { compareEntries, countByDay, gymDayOfWeek } from '@/lib/timetable';
 import { useT } from '@/lib/i18n';
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '@/components/ui';
-import { DayPicker, TimetableEntryCard, weekdayName } from '@/components/timetable/timetable-ui';
+import { TimetableEntryRow, weekdayName } from '@/components/timetable/timetable-ui';
+import { DayStrip } from '@/components/member-ui';
 
 /**
  * Member app: the gym's weekly exercise timetable (read-only, the same for everyone). Today's day is selected
@@ -23,15 +24,15 @@ export default function MemberTimetable() {
   return (
     <div className="space-y-5">
       <PageHeader title={t('member.timetable.title')} description={t('member.timetable.description')} backTo="/member" />
-      <DayPicker value={day} onChange={setDay} today={today} counts={list.data ? counts : undefined} />
+      <DayStrip value={day} onChange={setDay} today={today} counts={list.data ? counts : undefined} />
       <section aria-labelledby="timetable-day" className="space-y-3">
-        <h2 id="timetable-day" className="font-display text-lg font-semibold">
+        <h2 id="timetable-day" className="font-display text-[1.25rem] font-medium">
           {weekdayName(day)}{day === today && <span className="ml-2 text-sm font-medium text-muted">{t('member.timetable.today')}</span>}
         </h2>
         {list.isPending && (
           <div role="status" aria-live="polite" className="space-y-3">
             <span className="sr-only">{t('member.timetable.loading')}</span>
-            {[0, 1].map((i) => <Skeleton key={i} rounded="card" className="h-32 rounded-[24px]" />)}
+            {[0, 1].map((i) => <Skeleton key={i} rounded="card" className="h-24" />)}
           </div>
         )}
         {list.isError && <ErrorState error={list.error} title={t('member.timetable.loadError')} onRetry={() => void list.refetch()} retrying={list.isRefetching} />}
@@ -43,7 +44,7 @@ export default function MemberTimetable() {
             description={entries.length === 0 ? t('member.timetable.emptyHint') : t('member.timetable.nothingOnHint')}
           />
         )}
-        {ofDay.map((entry) => <TimetableEntryCard key={entry.id} entry={entry} />)}
+        {ofDay.map((entry) => <TimetableEntryRow key={entry.id} entry={entry} />)}
       </section>
     </div>
   );

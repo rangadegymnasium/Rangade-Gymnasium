@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { Download, FileText, Receipt, Share2 } from 'lucide-react';
+import { CircleDollarSign, Download, FileText, Receipt, Share2, Wallet } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
@@ -12,7 +12,6 @@ import {
   Chip,
   EmptyState,
   ErrorState,
-  IconBubble,
   IconButton,
   ListItem,
   LoadingState,
@@ -23,6 +22,7 @@ import {
   cn,
   toast,
 } from '@/components/ui';
+import { ListRow } from '@/components/member-ui';
 import type { Invoice, Payment } from '@/types/domain';
 import { canSharePdf, downloadPdf, memberKeys, paymentModeLabel, sharePdf } from './shared';
 
@@ -44,13 +44,13 @@ export default function MemberPayments() {
       <PageHeader title={t('member.payments.title')} description={t('member.payments.description')} />
 
       <section aria-label={t('member.payments.summary')} className="grid grid-cols-2 gap-3">
-        <div className="rounded-[24px] border border-white/5 bg-surface p-4">
-          <p className="text-xs font-medium text-muted">{t('member.payments.totalPaid')}</p>
-          {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(paidTotal)}</p>}
+        <div className="min-w-0 rounded-[24px] border border-white/5 bg-surface p-4">
+          <p className="flex items-center gap-2 text-sm font-medium text-fg"><Wallet aria-hidden className="size-[1.125rem] shrink-0 text-glow-mint" /> <span className="min-w-0 truncate">{t('member.payments.totalPaid')}</span></p>
+          {summaryLoading ? <div className="skeleton mt-3 h-8 w-24 rounded-lg" /> : <p className="mt-3 break-words font-display text-[1.6rem] font-semibold leading-none tabular">{formatINR(paidTotal)}</p>}
         </div>
-        <div className={cn('rounded-[24px] p-4', balance > 0 ? 'bg-brand text-ink' : 'border border-white/5 bg-surface')}>
-          <p className={cn('text-xs font-medium', balance > 0 ? 'text-ink/70' : 'text-muted')}>{t('member.home.balanceDue')}</p>
-          {summaryLoading ? <div className="skeleton mt-2 h-8 w-24 rounded-lg" /> : <p className="mt-1 font-display text-[1.65rem] font-bold leading-tight tabular">{formatINR(balance)}</p>}
+        <div className={cn('min-w-0 rounded-[24px] p-4', balance > 0 ? 'bg-brand text-ink' : 'border border-white/5 bg-surface')}>
+          <p className="flex items-center gap-2 text-sm font-medium"><CircleDollarSign aria-hidden className={cn('size-[1.125rem] shrink-0', balance > 0 ? 'text-ink' : 'text-brand')} /> <span className="min-w-0 truncate">{t('member.home.balanceDue')}</span></p>
+          {summaryLoading ? <div className="skeleton mt-3 h-8 w-24 rounded-lg" /> : <p className="mt-3 break-words font-display text-[1.6rem] font-semibold leading-none tabular">{formatINR(balance)}</p>}
         </div>
       </section>
 
@@ -81,7 +81,7 @@ function PaymentTimeline({ query }: { query: UseQueryResult<Payment[]> }) {
   if (query.data.length === 0) return <EmptyState icon={<Receipt />} title={t('member.payments.noPayments')} description={t('member.payments.noPaymentsHint')} />;
 
   return (
-    <ol aria-label={t('member.payments.history')} className="relative grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <ol aria-label={t('member.payments.history')} className="relative grid grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start">
       {query.data.map((p) => <PaymentRow key={p.id} payment={p} />)}
     </ol>
   );
@@ -112,18 +112,15 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
   };
 
   return (
-    <li className="rounded-[24px] border border-white/5 bg-surface p-4">
-      <div className="flex items-start gap-3">
-        <IconBubble tone={reversed ? 'default' : 'positive'}><Receipt /></IconBubble>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className={cn('font-display text-xl font-bold leading-tight tabular', reversed && 'text-muted line-through')}>{formatINR(p.amount_minor)}</p>
-              <p className="mt-0.5 text-xs text-muted tabular">{formatDateTime(p.received_at)}</p>
-            </div>
-            <StatusChip status={p.status} kind="payment" />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-1.5">
+    <li>
+      <ListRow
+        icon={<Receipt className={reversed ? 'text-muted' : 'text-glow-mint'} />}
+        title={<span className={cn('tabular', reversed && 'text-muted line-through')}>{formatINR(p.amount_minor)}</span>}
+        meta={<span className="tabular">{formatDateTime(p.received_at)}</span>}
+        action={<span className="shrink-0 self-start"><StatusChip status={p.status} kind="payment" /></span>}
+      >
+        <div className="mt-3 px-1">
+          <div className="flex flex-wrap gap-1.5">
             <Chip tone="info">{paymentModeLabel(p.mode)}</Chip>
             {p.membership_plan_name && <Chip>{p.membership_plan_name}</Chip>}
           </div>
@@ -136,16 +133,16 @@ function PaymentRow({ payment: p }: { payment: Payment }) {
           {reversed && p.reversal_reason && <p className="mt-2 text-xs text-muted"><T k="member.payments.reversedOn" values={{ date: <span className="tabular">{formatDate(p.reversed_at)}</span> }} /></p>}
           {p.receipt_no && !reversed && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" className="flex-1 rounded-full" loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-4" />} onClick={() => void run('download')}>
+              <Button size="sm" variant="secondary" className="flex-1 rounded-full border-white/10" loading={busy === 'download'} disabled={busy !== null} leftIcon={<Download aria-hidden className="size-4" />} onClick={() => void run('download')}>
                 {t('member.payments.receiptPdf')}
               </Button>
               {shareable && (
-                <IconButton label={t('member.payments.shareReceipt')} variant="secondary" loading={busy === 'share'} disabled={busy !== null} icon={<Share2 aria-hidden className="size-4" />} onClick={() => void run('share')} />
+                <IconButton label={t('member.payments.shareReceipt')} variant="primary" className="rounded-full" loading={busy === 'share'} disabled={busy !== null} icon={<Share2 aria-hidden className="size-4" />} onClick={() => void run('share')} />
               )}
             </div>
           )}
         </div>
-      </div>
+      </ListRow>
     </li>
   );
 }
@@ -162,12 +159,13 @@ function InvoiceList({ query }: { query: UseQueryResult<Invoice[]> }) {
         <li key={inv.id}>
           <ListItem
             to={`/member/invoices/${inv.id}`}
-            leading={<IconBubble tone={inv.balance_minor > 0 && inv.status === 'finalised' ? 'accent' : 'info'}><FileText /></IconBubble>}
+            className="min-h-[4.5rem]"
+            leading={<span aria-hidden className={cn('flex size-12 items-center justify-center rounded-2xl bg-surface-raised [&>svg]:size-5', inv.balance_minor > 0 && inv.status === 'finalised' ? 'text-brand' : 'text-teal')}><FileText /></span>}
             title={<span className="tabular">{inv.invoice_no}</span>}
             subtitle={<>{inv.plan_name_snapshot} · <span className="tabular">{formatDate(inv.invoice_date)}</span></>}
             trailing={
               <span className="flex flex-col items-end gap-1">
-                <span className="font-display font-semibold tabular">{formatINR(inv.total_minor)}</span>
+                <span className="font-display text-[17px] font-semibold tabular">{formatINR(inv.total_minor)}</span>
                 {inv.status === 'finalised' && inv.balance_minor > 0 ? (
                   <StatusChip status="due" kind="invoice" label={t('member.membership.amountDue', { amount: formatINR(inv.balance_minor) })} />
                 ) : (
