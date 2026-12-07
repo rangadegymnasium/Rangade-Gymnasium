@@ -16,7 +16,7 @@ export function BodyHomeCard() {
   return (
     <Link
       to="/member/body"
-      aria-label={row ? t('member.body.homeAria', { bmi: row.bmi.toFixed(1), category: bmiCategoryLabel(bmiCategory(row.bmi), t) }) : t('member.body.checkBmi')}
+      aria-label={row ? t('member.body.homeAria', { bmi: row.bmi.toFixed(1), category: bmiCategoryLabel(bmiCategory(row.bmi), t) }) : undefined}
       className="focus-ring flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5 transition-colors hover:bg-surface-raised"
     >
       <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-brand/15 text-brand"><Scale className="size-6" /></span>

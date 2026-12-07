@@ -53,15 +53,18 @@ test.describe('landing on phones', () => {
 test.describe('landing SEO', () => {
   test('canonical, description and JSON-LD carry only verified facts', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle(/Rangade Gymnasium — Gym in Nalasopara East/);
+    await expect(page).toHaveTitle(/Gym in Nalasopara East \| Rangade Gymnasium & Rangade Fitness Point/);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://rangade-gymnasium.vercel.app/');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /Nalasopara East/);
-    const ld = JSON.parse((await page.locator('#gym-jsonld').textContent()) ?? '{}') as Record<string, unknown>;
-    expect(ld['@type']).toEqual(['ExerciseGym', 'LocalBusiness']);
-    expect(ld.telephone).toBe('+917385541771');
-    expect(ld.address).toMatchObject({ postalCode: '401209', addressRegion: 'Maharashtra', addressCountry: 'IN' });
+    const ld = JSON.parse((await page.locator('#gym-jsonld').textContent()) ?? '{}') as { '@graph'?: Array<Record<string, unknown>> };
+    const gyms = (ld['@graph'] ?? []).filter((node) => JSON.stringify(node['@type']) === JSON.stringify(['ExerciseGym', 'LocalBusiness']));
+    expect(gyms).toHaveLength(2);
+    for (const gym of gyms) {
+      expect(gym.telephone).toBe('+917385541771');
+      expect(gym.address).toMatchObject({ postalCode: '401209', addressRegion: 'Maharashtra', addressCountry: 'IN' });
+    }
     // Never invented ratings, reviews, prices or opening hours.
-    for (const key of ['aggregateRating', 'review', 'priceRange', 'openingHours', 'openingHoursSpecification']) expect(ld).not.toHaveProperty(key);
+    for (const node of ld['@graph'] ?? []) for (const key of ['aggregateRating', 'review', 'priceRange', 'openingHours', 'openingHoursSpecification']) expect(node).not.toHaveProperty(key);
   });
 
   test('robots.txt keeps private and one-time-link pages out of search', async ({ request }) => {

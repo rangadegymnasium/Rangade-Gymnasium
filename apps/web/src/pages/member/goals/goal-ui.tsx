@@ -142,7 +142,7 @@ export function GoalsHomeCard() {
     <Link
       to={top ? `/member/goals?goal=${top.id}` : '/member/goals'}
       className="focus-ring flex items-center gap-4 rounded-[28px] border border-white/5 bg-surface p-5 transition-colors hover:bg-surface-raised"
-      aria-label={top ? t('member.goals.homeAria', { title: top.title, pct: top.progress_pct }) : t('member.goals.setGoal')}
+      aria-label={top ? t('member.goals.homeAria', { title: top.title, pct: top.progress_pct }) : undefined}
     >
       <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-teal/15 text-info-fg"><Target className="size-6" /></span>
       {top ? (

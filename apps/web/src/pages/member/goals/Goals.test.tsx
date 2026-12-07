@@ -38,7 +38,7 @@ describe('member goals page (demo adapter)', () => {
 
   it('home card invites the member to set a goal', async () => {
     renderAt(<GoalsHomeCard />, '/member');
-    expect(await screen.findByRole('link', { name: 'Set a fitness goal' }, { timeout: 4000 })).toHaveAttribute('href', '/member/goals');
+    expect(await screen.findByRole('link', { name: /^Set a fitness goal/ }, { timeout: 4000 })).toHaveAttribute('href', '/member/goals');
   });
 
   it('creates a custom goal with a weekly reminder, logs progress and celebrates when achieved', async () => {
