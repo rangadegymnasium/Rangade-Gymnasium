@@ -268,7 +268,7 @@ function ResolveDialog({ request, onClose }: { request: PrivacyRequest | null; o
           />
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted">{t('adminOps.privacy.membersRequest')}</p>
-            <p className="mt-1 whitespace-pre-wrap rounded-xl bg-surface-sunken p-3 text-sm">{request.details}</p>
+            <p className="mt-1 whitespace-pre-wrap rounded-2xl bg-surface-sunken p-3 text-sm">{request.details}</p>
           </div>
           {request.resolution_note && (
             <div>
@@ -373,7 +373,7 @@ function CreateRequestDialog({ open, onOpenChange, defaultMemberId }: { open: bo
             {t('adminOps.privacy.member')}<span className="ml-0.5 text-danger-fg" aria-hidden>*</span>
           </p>
           {selected && (selectedRow || selected === defaultMemberId) ? (
-            <div className="flex items-center justify-between rounded-xl border border-line px-3 py-2 text-sm">
+            <div className="flex items-center justify-between rounded-2xl border border-line px-3 py-2 text-sm">
               <span>{selectedRow ? `${selectedRow.full_name} · ${selectedRow.member_code}` : t('adminOps.privacy.selectedMember')}</span>
               <Button size="sm" variant="ghost" onClick={() => setValue('member_id', '')}>{t('adminOps.privacy.change')}</Button>
             </div>
@@ -381,7 +381,7 @@ function CreateRequestDialog({ open, onOpenChange, defaultMemberId }: { open: bo
             <>
               <SearchInput value={memberSearch} onChange={setMemberSearch} label={t('adminOps.privacy.searchMember')} placeholder={t('adminOps.privacy.memberSearchPlaceholder')} />
               {q.length >= 2 && (
-                <ul className="mt-2 max-h-48 divide-y divide-line overflow-auto rounded-xl border border-line">
+                <ul className="mt-2 max-h-48 divide-y divide-line overflow-auto rounded-2xl border border-line">
                   {members.isPending && <li className="p-3 text-sm text-muted">{t('adminOps.searching')}</li>}
                   {members.data?.rows.map((m) => (
                     <li key={m.id}>

@@ -363,7 +363,7 @@ function CouponDialog({ coupon, plans, onClose }: { coupon: Coupon | null; plans
         </div>
 
         {example && (
-          <div className="rounded-xl border border-line bg-surface-sunken p-3 text-sm" aria-live="polite">
+          <div className="rounded-2xl border border-line bg-surface-sunken p-3 text-sm" aria-live="polite">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <TicketPercent aria-hidden className="size-4 text-muted" />
               <span className="font-medium text-fg">{t('adminFinance.coupons.example')}</span>
@@ -382,7 +382,7 @@ function CouponDialog({ coupon, plans, onClose }: { coupon: Coupon | null; plans
           </div>
         )}
 
-        <fieldset className="rounded-xl border border-line p-3">
+        <fieldset className="rounded-2xl border border-line p-3">
           <legend className="px-1 text-sm font-semibold text-fg">{t('adminFinance.coupons.validityAndLimits')}</legend>
           <div className="grid gap-4 sm:grid-cols-2">
             <DateInput label={t('adminFinance.coupons.validFrom')} optional {...register('valid_from')} error={errors.valid_from?.message} />
@@ -392,7 +392,7 @@ function CouponDialog({ coupon, plans, onClose }: { coupon: Coupon | null; plans
           </div>
         </fieldset>
 
-        <fieldset className="rounded-xl border border-line p-3">
+        <fieldset className="rounded-2xl border border-line p-3">
           <legend className="px-1 text-sm font-semibold text-fg">{t('adminFinance.coupons.plans')}</legend>
           <Checkbox label={t('adminFinance.labels.allPlans')} description={t('adminFinance.coupons.allPlansHint')} {...register('all_plans')} />
           {!values.all_plans && (

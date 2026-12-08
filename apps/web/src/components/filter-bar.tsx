@@ -28,7 +28,7 @@ export function SearchInput({ value, onChange, label, placeholder, className, ..
         onChange={(e) => onChange(e.target.value)}
         enterKeyHint="search"
         {...props}
-        className="block min-h-11 w-full rounded-xl border border-line bg-surface py-2.5 pl-10 pr-11 text-base text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 lg:min-h-10 lg:text-sm coarse:min-h-11 coarse:text-base [&::-webkit-search-cancel-button]:hidden"
+        className="block min-h-11 w-full rounded-full border border-line bg-surface py-2.5 pl-10 pr-11 text-base text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 lg:min-h-10 lg:text-sm coarse:min-h-11 coarse:text-base [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button

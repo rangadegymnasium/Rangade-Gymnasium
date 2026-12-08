@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
+import { GradientButton } from '@/components/member-ui';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
 import { formatDate, gymToday } from '@/lib/dates';
@@ -136,7 +137,7 @@ export default function AdminMemberships() {
         title={t('adminFinance.membershipsPage.title')}
         description={t('adminFinance.membershipsPage.description')}
         actions={tab === 'periods'
-          ? <Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => set({ new: '1' })}>{t('adminFinance.membership.newTitle')}</Button>
+          ? <GradientButton onClick={() => set({ new: '1' })} className="min-h-11 w-auto px-5 text-sm [&>svg]:size-4"><Plus aria-hidden /> {t('adminFinance.membership.newTitle')}</GradientButton>
           : undefined}
       />
       <Tabs
@@ -148,6 +149,8 @@ export default function AdminMemberships() {
           { value: 'followups', label: t('adminFinance.membershipsPage.followUps') },
           { value: 'plans', label: t('adminFinance.membershipsPage.catalogue') },
         ]}
+        variant="pill"
+        listClassName="sm:max-w-lg"
         className="mb-4"
       />
 

@@ -4,6 +4,7 @@ import { Check, Globe, Languages } from 'lucide-react';
 import { useChangeLanguage } from '@/app/language';
 import { LANGUAGES, isLanguage, useLanguage, useT, type Language } from '@/lib/i18n';
 import { cn } from './cn';
+import { portalThemeClass } from './portal-theme';
 
 function nativeName(code: Language): string {
   return LANGUAGES.find((option) => option.code === code)?.nativeName ?? code;
@@ -71,7 +72,7 @@ export function LanguageMenu({ className }: { className?: string }) {
   const t = useT();
   const language = useLanguage();
   const changeLanguage = useChangeLanguage();
-  const theme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'theme-light' : 'theme-dark';
+  const theme = portalThemeClass();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>

@@ -283,7 +283,7 @@ export function MemberPicker({ label: labelProp, value, onChange, error, require
     return (
       <div>
         <Label htmlFor={id} required={required}>{label}</Label>
-        <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-sunken px-3 py-2">
+        <div className="mt-1.5 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface-sunken px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-fg">{value.full_name}</div>
             <div className="truncate text-xs text-muted tabular">{value.member_code} · {value.phone}</div>
@@ -387,14 +387,24 @@ export function Money({ minor, className, muted }: { minor: number; className?: 
   return <span className={cn('tabular', muted && 'text-muted', className)}>{formatINR(minor)}</span>;
 }
 
-export function TotalsStrip({ items }: { items: Array<{ label: string; value: React.ReactNode; tone?: 'default' | 'positive' | 'warn' | 'danger' }> }) {
+/**
+ * KPI tiles in the member app's stat-card look (dark rounded card, small coloured icon + label, big number).
+ * Tone colours the number; the icon is decorative (the label says what it is).
+ */
+export function TotalsStrip({ items }: { items: Array<{ label: string; value: React.ReactNode; tone?: 'default' | 'positive' | 'warn' | 'danger'; icon?: React.ReactNode }> }) {
   const toneClass = { default: 'text-fg', positive: 'text-positive-fg', warn: 'text-warn-fg', danger: 'text-danger-fg' };
+  const iconClass = { default: 'bg-surface-raised text-brand', positive: 'bg-mint/15 text-positive-fg', warn: 'bg-brand/15 text-warn-fg', danger: 'bg-danger/15 text-danger-fg' };
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {items.map((item) => (
-        <div key={item.label} className="rounded-card border border-line bg-surface p-3 shadow-card sm:p-4">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">{item.label}</dt>
-          <dd className={cn('mt-1 font-display text-xl font-bold tabular sm:text-2xl', toneClass[item.tone ?? 'default'])}>{item.value}</dd>
+        <div key={item.label} className="flex min-w-0 flex-col gap-3 rounded-card border border-white/[0.07] bg-surface p-4">
+          <dt className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted">
+            {item.icon && (
+              <span aria-hidden className={cn('flex size-8 shrink-0 items-center justify-center rounded-full [&>svg]:size-4', iconClass[item.tone ?? 'default'])}>{item.icon}</span>
+            )}
+            <span className="min-w-0 break-words">{item.label}</span>
+          </dt>
+          <dd className={cn('break-words font-display text-[1.6rem] font-semibold leading-none tabular', toneClass[item.tone ?? 'default'])}>{item.value}</dd>
         </div>
       ))}
     </dl>

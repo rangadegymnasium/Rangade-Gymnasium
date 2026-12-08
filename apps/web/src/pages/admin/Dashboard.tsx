@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
+import type React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   AlertTriangle,
   BellOff,
+  BellRing,
   CalendarCheck,
+  CheckCircle2,
   ClipboardList,
   Download,
   FileText,
@@ -33,13 +36,16 @@ import {
   ErrorState,
   ListItem,
   MetricCard,
-  PageHeader,
   QuickAction,
   Skeleton,
   StatusChip,
   Tabs,
   buttonStyles,
+  cn,
+  greeting,
 } from '@/components/ui';
+import { GradientBanner, MiniBars, MiniRing, SectionLink, SectionTitle } from '@/components/member-ui';
+import { upiKeys } from '@/components/upi/upi-order-panel';
 import type { DashboardData, MemberListItem, Paged, PaymentReviewItem, PrivacyRequest } from '@/types/domain';
 import { PRIVACY_TYPE_KEY } from './members/shared';
 import { UpiPendingTile } from './upi/UpiPendingTile';
@@ -76,37 +82,76 @@ export default function AdminDashboard() {
 
   const totals = dashboard.data?.totals;
   const loading = dashboard.isPending;
+  const trend = dashboard.data?.collection_trend ?? [];
+  const firstName = (user?.display_name ?? '').trim().split(/\s+/)[0];
 
   return (
-    <div>
-      <PageHeader
-        title={t('adminMembers.dashboard.title')}
-        description={t('adminMembers.dashboard.description', { date: formatDate(today, 'EEEE, dd MMM yyyy') })}
-        actions={
-          <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>
+    <div className="space-y-7">
+      {/* Member-app header: small muted greeting over a big title; the one primary action on the right. */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 pt-1">
+          <p className="text-sm text-muted">{firstName ? t('adminMembers.dashboard.greeting', { greeting: greeting(), name: firstName }) : greeting()}</p>
+          <h1 className="mt-0.5 break-words font-display text-[2rem] font-medium leading-tight tracking-tight text-fg">{t('adminMembers.dashboard.title')}</h1>
+          <p className="mt-1 text-sm text-muted">{t('adminMembers.dashboard.description', { date: formatDate(today, 'EEEE, dd MMM yyyy') })}</p>
+        </div>
+        <div data-page-actions="" className="flex [&>*]:flex-1 sm:[&>*]:flex-none">
+          <Link to="/admin/members/new" className={cn(buttonStyles({ variant: 'primary' }), 'rounded-full px-5')}>
             <UserPlus aria-hidden className="size-4" /> {t('adminMembers.common.registerMember')}
           </Link>
-        }
-      />
+        </div>
+      </header>
 
       {dashboard.isError ? (
         <ErrorState title={t('adminMembers.dashboard.loadFailed')} error={dashboard.error} onRetry={() => void dashboard.refetch()} retrying={dashboard.isRefetching} />
       ) : (
         <>
-          <section aria-label={t('adminMembers.dashboard.summary')}>
+          <AttentionBanner data={dashboard.data} />
+
+          <section aria-labelledby="dashboard-summary">
+            <SectionTitle id="dashboard-summary">{t('adminMembers.dashboard.summary')}</SectionTitle>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <MetricCard label={t('adminMembers.dashboard.metrics.activeMembers')} value={totals?.active_members ?? 0} icon={<Users />} tone="positive" hint={totals ? t('adminMembers.dashboard.metrics.totalOnRegister', { count: totals.total_members }) : undefined} to="/admin/members?status=active" linkLabel={t('adminMembers.dashboard.metrics.viewMembers')} loading={loading} />
+              <MetricCard
+                label={t('adminMembers.dashboard.metrics.activeMembers')}
+                value={totals?.active_members ?? 0}
+                icon={<Users />}
+                tone="positive"
+                hint={totals ? t('adminMembers.dashboard.metrics.totalOnRegister', { count: totals.total_members }) : undefined}
+                viz={totals && totals.total_members > 0 ? <MiniRing pct={(totals.active_members / totals.total_members) * 100} color="#ABD4BF" size={44} thickness={5} /> : undefined}
+                to="/admin/members?status=active"
+                linkLabel={t('adminMembers.dashboard.metrics.viewMembers')}
+                loading={loading}
+              />
               <MetricCard label={t('adminMembers.dashboard.metrics.expiringSoon')} value={totals?.expiring_memberships ?? 0} icon={<Hourglass />} tone="warn" to="/admin/members?membership=expiring&sort=expiry" linkLabel={t('adminMembers.dashboard.metrics.viewList')} loading={loading} />
               <MetricCard label={t('adminMembers.dashboard.metrics.expired')} value={totals?.expired_memberships ?? 0} icon={<TimerOff />} tone="danger" to="/admin/members?membership=expired&sort=expiry" linkLabel={t('adminMembers.dashboard.metrics.viewList')} loading={loading} />
               <MetricCard label={t('adminMembers.dashboard.metrics.feesDue')} value={formatINR(totals?.fees_due_minor ?? 0)} icon={<IndianRupee />} tone="warn" hint={t('adminMembers.dashboard.metrics.onCurrentMemberships')} to="/admin/members?has_outstanding=1&membership=active&sort=outstanding" linkLabel={t('adminMembers.dashboard.metrics.viewDues')} loading={loading} />
-              <MetricCard label={t('adminMembers.dashboard.metrics.collectedThisMonth')} value={formatINR(totals?.collected_this_month_minor ?? 0)} icon={<Wallet />} tone="positive" to={`/admin/payments?from=${thisMonth.from}&to=${thisMonth.to}`} linkLabel={t('adminMembers.dashboard.metrics.viewPayments')} loading={loading} />
+              <MetricCard
+                label={t('adminMembers.dashboard.metrics.collectedThisMonth')}
+                value={formatINR(totals?.collected_this_month_minor ?? 0)}
+                icon={<Wallet />}
+                tone="positive"
+                // Month-by-month collections (the chart below has the numbers); phones keep the row for the amount.
+                viz={trend.length > 1 ? <span className="hidden sm:block"><MiniBars values={trend.slice(-6).map((r) => r.collected_minor)} highlight={Math.min(trend.length, 6) - 1} color="#ABD4BF" height={36} /></span> : undefined}
+                to={`/admin/payments?from=${thisMonth.from}&to=${thisMonth.to}`}
+                linkLabel={t('adminMembers.dashboard.metrics.viewPayments')}
+                loading={loading}
+              />
               <MetricCard label={t('adminMembers.dashboard.metrics.outstanding')} value={formatINR(totals?.outstanding_minor ?? 0)} icon={<AlertTriangle />} tone="danger" hint={t('adminMembers.dashboard.metrics.unpaidBalances')} to="/admin/members?has_outstanding=1&sort=outstanding" linkLabel={t('adminMembers.dashboard.metrics.viewBalances')} loading={loading} />
-              <MetricCard label={t('adminMembers.dashboard.metrics.staffPresentToday')} value={totals ? `${totals.staff_present_today}/${totals.staff_total}` : '0/0'} icon={<UserCheck />} tone="info" to={`/admin/attendance?date=${today}`} linkLabel={t('adminMembers.dashboard.metrics.viewAttendance')} loading={loading} />
+              <MetricCard
+                label={t('adminMembers.dashboard.metrics.staffPresentToday')}
+                value={totals ? `${totals.staff_present_today}/${totals.staff_total}` : '0/0'}
+                icon={<UserCheck />}
+                tone="info"
+                viz={totals && totals.staff_total > 0 ? <MiniRing pct={(totals.staff_present_today / totals.staff_total) * 100} color="#29B8C8" size={44} thickness={5} /> : undefined}
+                to={`/admin/attendance?date=${today}`}
+                linkLabel={t('adminMembers.dashboard.metrics.viewAttendance')}
+                loading={loading}
+              />
               <MetricCard label={t('adminMembers.dashboard.metrics.newRegistrations')} value={totals?.new_registrations_this_month ?? 0} icon={<UserPlus />} tone="accent" hint={t('adminMembers.dashboard.metrics.thisMonth')} to={`/admin/members?joined_from=${monthStart}&sort=newest`} linkLabel={t('adminMembers.dashboard.metrics.viewMembers')} loading={loading} />
             </div>
           </section>
 
-          <section aria-label={t('adminMembers.dashboard.needsReview')} className="mt-3">
+          <section aria-labelledby="dashboard-needs-review">
+            <SectionTitle id="dashboard-needs-review">{t('adminMembers.dashboard.needsReview')}</SectionTitle>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
               <MetricCard label={t('adminMembers.dashboard.metrics.paymentsUnderReview')} value={totals?.payments_under_review ?? reviewQueue.data?.length ?? 0} icon={<ShieldAlert />} tone={(totals?.payments_under_review ?? 0) > 0 ? 'danger' : 'default'} hint={t('adminMembers.dashboard.metrics.disputedOrReversed')} to="/admin/payments?review=under_review" linkLabel={t('adminMembers.dashboard.metrics.reviewPayments')} loading={loading} />
               <MetricCard label={t('adminMembers.dashboard.metrics.openPrivacyRequests')} value={totals?.open_privacy_requests ?? privacyQueue.data?.length ?? 0} icon={<ShieldCheck />} tone={(totals?.open_privacy_requests ?? 0) > 0 ? 'warn' : 'default'} hint={t('adminMembers.dashboard.metrics.respondWithin30')} to="/admin/privacy-requests?status=pending" linkLabel={t('adminMembers.dashboard.metrics.viewRequests')} loading={loading} />
@@ -116,15 +161,15 @@ export default function AdminDashboard() {
             </div>
           </section>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 xl:grid-cols-5">
-            <PriorityQueue className="xl:col-span-3" data={dashboard.data} loading={loading} expiring={expiring} reviewQueue={reviewQueue} privacyQueue={privacyQueue} />
-            <CollectionOverview className="xl:col-span-2" data={dashboard.data} loading={loading} />
+          <div className="grid grid-cols-1 gap-7 xl:grid-cols-5 xl:gap-6">
+            <PriorityQueue className="min-w-0 xl:col-span-3" data={dashboard.data} loading={loading} expiring={expiring} reviewQueue={reviewQueue} privacyQueue={privacyQueue} />
+            <CollectionOverview className="min-w-0 xl:col-span-2" data={dashboard.data} loading={loading} />
           </div>
         </>
       )}
 
-      <section aria-labelledby="quick-actions" className="mt-6">
-        <h2 id="quick-actions" className="mb-3 font-display text-lg font-semibold">{t('adminMembers.dashboard.quickActions.title')}</h2>
+      <section aria-labelledby="quick-actions">
+        <SectionTitle id="quick-actions">{t('adminMembers.dashboard.quickActions.title')}</SectionTitle>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <QuickAction to="/admin/members/new" icon={<UserPlus />} label={t('adminMembers.common.registerMember')} tone="accent" />
           <QuickAction to="/admin/payments?action=record" icon={<Receipt />} label={t('adminMembers.dashboard.quickActions.recordPayment')} tone="positive" />
@@ -139,6 +184,38 @@ export default function AdminDashboard() {
 }
 
 /* ------------------------------------------------------------------ */
+
+/**
+ * Mint→peach hero (member Home): how many things wait for the owner today (UPI to verify, payments under review,
+ * privacy requests, failed reminders), with the counts spelled out; "All caught up" otherwise. Only real counts.
+ */
+function AttentionBanner({ data }: { data: DashboardData | undefined }) {
+  const t = useT();
+  const upi = useQuery({ queryKey: upiKeys.pending, queryFn: () => api.upi.pendingCount(), refetchInterval: 60_000 });
+  if (!data) return <Skeleton className="h-20" rounded="card" />;
+  const totals = data.totals;
+  const upiCount = upi.data?.submitted ?? 0;
+  const review = totals.payments_under_review ?? 0;
+  const privacy = totals.open_privacy_requests ?? 0;
+  const failed = totals.failed_notifications ?? data.failed_notifications.length;
+  const attention = upiCount + review + privacy + failed;
+  const parts = [
+    upiCount > 0 ? t('adminMembers.dashboard.banner.upi', { count: upiCount }) : null,
+    review > 0 ? t('adminMembers.dashboard.banner.review', { count: review }) : null,
+    privacy > 0 ? t('adminMembers.dashboard.banner.privacy', { count: privacy }) : null,
+    failed > 0 ? t('adminMembers.dashboard.banner.failed', { count: failed }) : null,
+    totals.expiring_memberships > 0 ? t('adminMembers.dashboard.banner.expiring', { count: totals.expiring_memberships }) : null,
+  ].filter((part): part is string => Boolean(part));
+  return (
+    <GradientBanner
+      label={t('adminMembers.dashboard.banner.label')}
+      icon={attention > 0 ? <BellRing /> : <CheckCircle2 />}
+      title={attention > 0 ? t('adminMembers.dashboard.banner.attention', { count: attention }) : t('adminMembers.dashboard.banner.allClear')}
+      subtitle={parts.length ? parts.join(' · ') : t('adminMembers.dashboard.banner.nothingWaiting')}
+    />
+  );
+}
+
 
 type ExpiringQuery = UseQueryResult<Paged<MemberListItem>>;
 
@@ -182,21 +259,23 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
   function body() {
     if (loading || (tab === 'expiring' && expiring.isPending) || (tab === 'review' && reviewQueue.isPending) || (tab === 'privacy' && privacyQueue.isPending)) {
       return (
-        <div className="space-y-3 p-4" aria-hidden>
-          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-10" />)}
+        <div className="space-y-2" aria-hidden>
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[4.5rem]" rounded="card" />)}
         </div>
       );
     }
     if (!data) return null;
     switch (tab) {
       case 'expiring':
-        if (expiring.isError) return <ErrorState compact error={expiring.error} onRetry={() => void expiring.refetch()} />;
-        if (!expiringRows.length) return <EmptyState compact title={t('adminMembers.dashboard.queue.empty.expiringTitle')} description={t('adminMembers.dashboard.queue.empty.expiringDescription')} />;
+        if (expiring.isError) return <ErrorState className={STATE_CLASS} compact error={expiring.error} onRetry={() => void expiring.refetch()} />;
+        if (!expiringRows.length) return <EmptyState className={STATE_CLASS} compact title={t('adminMembers.dashboard.queue.empty.expiringTitle')} description={t('adminMembers.dashboard.queue.empty.expiringDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {expiringRows.map((m) => (
               <li key={m.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={`/admin/members/${m.id}`}
                   title={m.full_name}
                   subtitle={<span className="tabular">{m.member_code} · {m.plan_name ?? t('adminMembers.common.noPlan')} · {t('adminMembers.common.endsOn', { date: formatDate(m.membership_end_date) })}</span>}
@@ -207,12 +286,14 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'overdue':
-        if (!data.overdue_members.length) return <EmptyState compact title={t('adminMembers.dashboard.queue.empty.overdueTitle')} description={t('adminMembers.dashboard.queue.empty.overdueDescription')} />;
+        if (!data.overdue_members.length) return <EmptyState className={STATE_CLASS} compact title={t('adminMembers.dashboard.queue.empty.overdueTitle')} description={t('adminMembers.dashboard.queue.empty.overdueDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {data.overdue_members.map((m) => (
               <li key={`${m.member_id}-${m.end_date}`}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={`/admin/members/${m.member_id}?tab=payments`}
                   title={m.member_name}
                   subtitle={<span className="tabular">{m.member_code} · {m.plan_name}</span>}
@@ -228,12 +309,14 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'failed':
-        if (!data.failed_notifications.length) return <EmptyState compact icon={<BellOff />} title={t('adminMembers.dashboard.queue.empty.failedTitle')} description={t('adminMembers.dashboard.queue.empty.failedDescription')} />;
+        if (!data.failed_notifications.length) return <EmptyState className={STATE_CLASS} compact icon={<BellOff />} title={t('adminMembers.dashboard.queue.empty.failedTitle')} description={t('adminMembers.dashboard.queue.empty.failedDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {data.failed_notifications.map((n) => (
               <li key={n.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={n.member_id ? `/admin/members/${n.member_id}?tab=notifications` : '/admin/notifications'}
                   title={n.member_name ?? n.member_code ?? t('adminMembers.common.member')}
                   subtitle={<span>{categoryLabel(language, n.category)} · {n.channel === 'whatsapp' ? 'WhatsApp' : t('adminMembers.common.email')} · {formatDate(n.scheduled_at)}</span>}
@@ -244,14 +327,16 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'review': {
-        if (reviewQueue.isError) return <ErrorState compact error={reviewQueue.error} onRetry={() => void reviewQueue.refetch()} />;
+        if (reviewQueue.isError) return <ErrorState className={STATE_CLASS} compact error={reviewQueue.error} onRetry={() => void reviewQueue.refetch()} />;
         const reviewRows = reviewQueue.data ?? [];
-        if (!reviewRows.length) return <EmptyState compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.reviewTitle')} description={t('adminMembers.dashboard.queue.empty.reviewDescription')} />;
+        if (!reviewRows.length) return <EmptyState className={STATE_CLASS} compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.reviewTitle')} description={t('adminMembers.dashboard.queue.empty.reviewDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {reviewRows.slice(0, 8).map((p) => (
               <li key={p.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={p.member_id ? `/admin/members/${p.member_id}?tab=payments` : '/admin/payments?review=under_review'}
                   title={p.member_name ?? p.member_code ?? t('adminMembers.common.member')}
                   subtitle={<span className="tabular">{p.receipt_no ?? ''} · {formatDate(p.received_at)} · {t('adminMembers.dashboard.queue.balance', { amount: formatINR(p.invoice_balance_minor) })}</span>}
@@ -268,14 +353,16 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
         );
       }
       case 'privacy': {
-        if (privacyQueue.isError) return <ErrorState compact error={privacyQueue.error} onRetry={() => void privacyQueue.refetch()} />;
+        if (privacyQueue.isError) return <ErrorState className={STATE_CLASS} compact error={privacyQueue.error} onRetry={() => void privacyQueue.refetch()} />;
         const privacyRows = privacyQueue.data ?? [];
-        if (!privacyRows.length) return <EmptyState compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.privacyTitle')} description={t('adminMembers.dashboard.queue.empty.privacyDescription')} />;
+        if (!privacyRows.length) return <EmptyState className={STATE_CLASS} compact icon={<ShieldCheck />} title={t('adminMembers.dashboard.queue.empty.privacyTitle')} description={t('adminMembers.dashboard.queue.empty.privacyDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {privacyRows.slice(0, 8).map((r) => (
               <li key={r.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={r.member_id ? `/admin/privacy-requests?member=${r.member_id}` : '/admin/privacy-requests'}
                   title={r.member_name ?? r.member_code ?? t('adminMembers.common.member')}
                   subtitle={<span className="tabular">{t(PRIVACY_TYPE_KEY[r.request_type])} · {t('adminMembers.dashboard.queue.respondBy', { date: formatDate(r.due_by) })}</span>}
@@ -291,12 +378,14 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
         );
       }
       case 'followups':
-        if (!data.pending_follow_ups.length) return <EmptyState compact icon={<ListTodo />} title={t('adminMembers.dashboard.queue.empty.followupsTitle')} />;
+        if (!data.pending_follow_ups.length) return <EmptyState className={STATE_CLASS} compact icon={<ListTodo />} title={t('adminMembers.dashboard.queue.empty.followupsTitle')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {data.pending_follow_ups.map((task) => (
               <li key={task.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={`/admin/members/${task.member_id}`}
                   title={task.title}
                   subtitle={<span className="tabular">{task.member_name ?? task.member_code ?? ''} · {t('adminMembers.dashboard.queue.dueOn', { date: formatDate(task.due_date) })}{task.assignee_name ? ` · ${task.assignee_name}` : ''}</span>}
@@ -307,12 +396,14 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
           </ul>
         );
       case 'attendance':
-        if (!data.attendance_exceptions.length) return <EmptyState compact icon={<ClipboardList />} title={t('adminMembers.dashboard.queue.empty.attendanceTitle')} description={t('adminMembers.dashboard.queue.empty.attendanceDescription')} />;
+        if (!data.attendance_exceptions.length) return <EmptyState className={STATE_CLASS} compact icon={<ClipboardList />} title={t('adminMembers.dashboard.queue.empty.attendanceTitle')} description={t('adminMembers.dashboard.queue.empty.attendanceDescription')} />;
         return (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-2">
             {data.attendance_exceptions.map((r) => (
               <li key={r.id}>
                 <ListItem
+                  className={ROW_CLASS}
+                  leading={<RowIcon tab={tab} />}
                   to={`/admin/attendance?date=${r.attendance_date}`}
                   title={r.staff_name ?? r.staff_code ?? t('adminMembers.common.staff')}
                   subtitle={<span className="tabular">{formatDate(r.attendance_date)} · {r.check_in_at && !r.check_out_at ? t('adminMembers.dashboard.queue.missingCheckout') : t('adminMembers.dashboard.queue.correctedEntry')}</span>}
@@ -328,21 +419,39 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
   }
 
   return (
-    <Card padding="none" as="section" className={className} aria-labelledby="priority-queue-title">
-      <div className="flex items-end justify-between gap-3 px-4 pt-4 sm:px-5">
-        <div>
-          <h2 id="priority-queue-title" className="font-display text-lg font-semibold">{t('adminMembers.dashboard.queue.title')}</h2>
-          <p className="text-sm text-muted">{t('adminMembers.dashboard.queue.description')}</p>
-        </div>
-        <Link to={current.to} className="focus-ring inline-flex min-h-11 shrink-0 items-center rounded text-sm font-semibold text-info-fg hover:underline">
-          {current.label}
-        </Link>
-      </div>
-      <Tabs label={t('adminMembers.dashboard.queue.tabsLabel')} value={tab} onValueChange={setTab} items={items} className="mt-2" listClassName="px-3 sm:px-4" />
-      <div role="tabpanel" aria-label={items.find((i) => i.value === tab)?.label} className="min-h-[16rem]">
+    <section className={className} aria-labelledby="priority-queue-title">
+      <SectionTitle id="priority-queue-title" className="mb-1" action={<SectionLink to={current.to}>{current.label}</SectionLink>}>
+        {t('adminMembers.dashboard.queue.title')}
+      </SectionTitle>
+      <p className="text-sm text-muted">{t('adminMembers.dashboard.queue.description')}</p>
+      <Tabs label={t('adminMembers.dashboard.queue.tabsLabel')} value={tab} onValueChange={setTab} items={items} className="-mx-1 mt-3" />
+      <div role="tabpanel" aria-label={items.find((i) => i.value === tab)?.label} className="mt-3 min-h-[16rem]">
         {body()}
       </div>
-    </Card>
+    </section>
+  );
+}
+
+/** Row frame for the priority queue (member ListRow look: separate dark rounded rows). */
+const ROW_CLASS = 'rounded-2xl border border-line bg-surface';
+const STATE_CLASS = 'rounded-card border border-line bg-surface';
+
+const TAB_ICON: Record<string, React.ReactNode> = {
+  expiring: <Hourglass />,
+  overdue: <IndianRupee />,
+  review: <ShieldAlert />,
+  failed: <MailWarning />,
+  privacy: <ShieldCheck />,
+  followups: <ListTodo />,
+  attendance: <ClipboardList />,
+};
+
+/** Rounded leading icon tile (decorative): the tab's icon in brand yellow. */
+function RowIcon({ tab }: { tab: string }) {
+  return (
+    <span aria-hidden className="flex size-11 items-center justify-center rounded-2xl bg-surface-raised text-brand [&>svg]:size-5">
+      {TAB_ICON[tab] ?? <ListTodo />}
+    </span>
   );
 }
 
@@ -368,8 +477,8 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
     <Card as="section" className={className} aria-labelledby="collection-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="collection-title" className="font-display text-lg font-semibold">{t('adminMembers.dashboard.collection.title')}</h2>
-          <p className="text-sm text-muted">{t('adminMembers.dashboard.collection.description')}</p>
+          <h2 id="collection-title" className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminMembers.dashboard.collection.title')}</h2>
+          <p className="mt-1 text-sm text-muted">{t('adminMembers.dashboard.collection.description')}</p>
         </div>
         <div role="radiogroup" aria-label={t('adminMembers.dashboard.collection.period')} className="flex gap-1 rounded-full bg-surface-sunken p-1">
           {PERIOD_OPTIONS.map((option) => (
@@ -389,13 +498,13 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
 
       {/* Links can't be <dl> children (axe definition-list), so the label/value pairs are plain blocks. */}
       <div className="mt-4 grid grid-cols-2 gap-3">
-        <Link to="/admin/reports?type=fee_collection" className="focus-ring rounded-2xl bg-mint/15 p-3 hover:bg-mint/25">
-          <span className="block text-xs font-medium text-muted">{t('adminMembers.dashboard.collection.collected')}</span>
-          <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalCollected)}</span>
+        <Link to="/admin/reports?type=fee_collection" className="focus-ring rounded-2xl bg-surface-raised p-3 transition-colors hover:bg-mint/15">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-muted"><span aria-hidden className="size-2 rounded-full bg-mint" />{t('adminMembers.dashboard.collection.collected')}</span>
+          <span className="mt-1 block font-display text-xl font-semibold tabular">{loading ? '—' : formatINR(totalCollected)}</span>
         </Link>
-        <Link to="/admin/reports?type=outstanding_fees" className="focus-ring rounded-2xl bg-danger/10 p-3 hover:bg-danger/15">
-          <span className="block text-xs font-medium text-muted">{t('adminMembers.dashboard.collection.unpaidOfBilled')}</span>
-          <span className="block font-display text-xl font-bold tabular">{loading ? '—' : formatINR(totalOutstanding)}</span>
+        <Link to="/admin/reports?type=outstanding_fees" className="focus-ring rounded-2xl bg-surface-raised p-3 transition-colors hover:bg-danger/15">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-muted"><span aria-hidden className="size-2 rounded-full bg-[#FF8A75]" />{t('adminMembers.dashboard.collection.unpaidOfBilled')}</span>
+          <span className="mt-1 block font-display text-xl font-semibold tabular">{loading ? '—' : formatINR(totalOutstanding)}</span>
         </Link>
       </div>
 
@@ -408,13 +517,18 @@ function CollectionOverview({ data, loading, className }: { data: DashboardData 
           <figure className="h-full" aria-label={t('adminMembers.dashboard.collection.chartLabel', { period: t(PERIOD_OPTIONS.find((p) => p.value === period)?.labelKey ?? 'adminMembers.dashboard.collection.last6').toLowerCase() })}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={rows} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-line" strokeOpacity={0.6} />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
-                <YAxis tickLine={false} axisLine={false} fontSize={12} width={56} tickFormatter={(v: number) => formatINR(v * 100, { compact: true })} />
-                <Tooltip formatter={(value) => formatINR(Number(value) * 100)} cursor={{ fillOpacity: 0.08 }} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="collected" name={t('adminMembers.dashboard.collection.collected')} fill="#6FAF8F" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="outstanding" name={t('adminMembers.dashboard.collection.unpaid')} fill="#E4634C" radius={[6, 6, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#343434" />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} tick={{ fill: '#AAB1B0' }} />
+                <YAxis tickLine={false} axisLine={false} fontSize={12} width={56} tick={{ fill: '#AAB1B0' }} tickFormatter={(v: number) => formatINR(v * 100, { compact: true })} />
+                <Tooltip
+                  formatter={(value) => formatINR(Number(value) * 100)}
+                  cursor={{ fill: '#FFFFFF', fillOpacity: 0.05 }}
+                  contentStyle={{ background: '#282828', border: '1px solid #343434', borderRadius: 16, color: '#F5F6F3' }}
+                  labelStyle={{ color: '#F5F6F3', fontWeight: 600 }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12, color: '#AAB1B0' }} />
+                <Bar dataKey="collected" name={t('adminMembers.dashboard.collection.collected')} fill="#ABD4BF" radius={[999, 999, 999, 999]} maxBarSize={14} />
+                <Bar dataKey="outstanding" name={t('adminMembers.dashboard.collection.unpaid')} fill="#FF8A75" radius={[999, 999, 999, 999]} maxBarSize={14} />
               </BarChart>
             </ResponsiveContainer>
             {/* Text alternative for screen readers */}

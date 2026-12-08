@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Download, Flag, Plus, RotateCcw, Scale, Share2 } from 'lucide-react';
+import { AlertTriangle, Download, Flag, Hash, IndianRupee, Plus, RotateCcw, Scale, Share2, Undo2 } from 'lucide-react';
+import { GradientButton } from '@/components/member-ui';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
 import { formatDateTime, formatDate } from '@/lib/dates';
@@ -149,20 +150,21 @@ export default function AdminPayments() {
       <PageHeader
         title={t('adminFinance.paymentsPage.title')}
         description={t('adminFinance.paymentsPage.description')}
-        actions={<div className="flex flex-wrap gap-2"><Link to="/admin/payments/upi" className={buttonStyles({ variant: 'secondary' })}>{t('adminFinance.paymentsPage.upiVerification')}</Link><Button leftIcon={<Plus aria-hidden className="size-4" />} onClick={() => setRecording(true)}>{t('adminFinance.labels.recordPayment')}</Button></div>}
+        actions={<div className="flex flex-wrap gap-2"><Link to="/admin/payments/upi" className={buttonStyles({ variant: 'secondary' })}>{t('adminFinance.paymentsPage.upiVerification')}</Link><GradientButton onClick={() => setRecording(true)} className="min-h-11 w-auto px-5 text-sm [&>svg]:size-4"><Plus aria-hidden /> {t('adminFinance.labels.recordPayment')}</GradientButton></div>}
       />
 
       <TotalsStrip
         items={[
-          { label: t('adminFinance.paymentsPage.collected'), value: pending(formatINR(collected)), tone: 'positive' },
-          { label: t('adminFinance.paymentsPage.payments'), value: pending(String(totals?.count ?? list.data?.total ?? 0)) },
-          { label: t('adminFinance.paymentsPage.reversed'), value: pending(formatINR(reversed)), tone: reversed > 0 ? 'warn' : 'default' },
+          { label: t('adminFinance.paymentsPage.collected'), value: pending(formatINR(collected)), tone: 'positive', icon: <IndianRupee /> },
+          { label: t('adminFinance.paymentsPage.payments'), value: pending(String(totals?.count ?? list.data?.total ?? 0)), icon: <Hash /> },
+          { label: t('adminFinance.paymentsPage.reversed'), value: pending(formatINR(reversed)), tone: reversed > 0 ? 'warn' : 'default', icon: <Undo2 /> },
           {
             label: t('adminFinance.paymentsPage.underReview'),
             value: underReview > 0 && review !== 'under_review' ? (
               <button type="button" className="focus-ring inline-flex min-h-11 min-w-11 items-center rounded hover:underline" onClick={() => set({ review: 'under_review' })} aria-label={t('adminFinance.paymentsPage.showUnderReview', { count: underReview })}>{underReview}</button>
             ) : pending(String(underReview)),
             tone: underReview > 0 ? 'danger' : 'default',
+            icon: <AlertTriangle />,
           },
         ]}
       />
@@ -188,7 +190,7 @@ export default function AdminPayments() {
                   {p.review_kind === 'disputed' ? (
                     <Button size="sm" onClick={() => setDialog({ kind: 'resolve', payment: p })}>{t('adminFinance.paymentsPage.resolve')}</Button>
                   ) : (
-                    <Link to={`/admin/members/${p.member_id}`} className="text-sm font-semibold text-info-fg hover:underline">{t('adminFinance.labels.openMember')}</Link>
+                    <Link to={`/admin/members/${p.member_id}`} className="focus-ring inline-flex min-h-11 items-center rounded-full px-2 text-sm font-semibold text-info-fg hover:underline">{t('adminFinance.labels.openMember')}</Link>
                   )}
                 </div>
               </li>

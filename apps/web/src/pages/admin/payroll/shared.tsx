@@ -31,14 +31,14 @@ export function PayslipStatusChip({ status }: { status: PayslipStatus }) {
 }
 
 const DAY_STYLE: Record<PayrollDayStatus, string> = {
-  present: 'bg-positive/15 text-positive-fg border-positive/30',
+  present: 'bg-mint/15 text-positive-fg border-mint/30',
   late: 'bg-warn/15 text-warn-fg border-warn/30',
-  half_day: 'bg-info/15 text-info-fg border-info/30',
+  half_day: 'bg-teal/15 text-info-fg border-teal/30',
   leave: 'bg-brand/15 text-fg border-brand/40',
   absent: 'bg-danger/15 text-danger-fg border-danger/30',
-  weekly_off: 'bg-surface-2 text-muted border-line',
+  weekly_off: 'bg-surface-raised text-muted border-line',
   pending: 'bg-transparent text-muted border-dashed border-line',
-  not_joined: 'bg-transparent text-muted/60 border-transparent',
+  not_joined: 'bg-transparent text-muted border-transparent',
 };
 const WEEK = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
@@ -93,9 +93,9 @@ export function PayslipFigures({ payslip }: { payslip: Payslip }) {
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {stats.map(([label, value]) => (
-        <div key={label} className="rounded-xl border border-line bg-surface px-3 py-2">
+        <div key={label} className="rounded-2xl border border-line bg-surface px-3 py-2">
           <dt className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</dt>
-          <dd className="font-display text-lg font-bold tabular">{value}</dd>
+          <dd className="font-display text-lg font-semibold tabular">{value}</dd>
         </div>
       ))}
     </dl>
@@ -147,9 +147,9 @@ export function PayslipLines({ payslip, items, onRemove, removingId }: {
         {items.filter((i) => isAddition(i.kind)).map(line)}
         {items.filter((i) => !isAddition(i.kind)).map(line)}
       </ul>
-      <div className="mt-2 flex items-center justify-between rounded-xl bg-surface-2 px-3 py-3">
+      <div className="mt-2 flex items-center justify-between rounded-2xl bg-surface-raised px-3 py-3">
         <span className="font-semibold">{t('adminFinance.payroll.netPay')}</span>
-        <span className={cn('font-display text-xl font-bold tabular', p.net_minor < 0 && 'text-danger-fg')}>{formatINR(p.net_minor)}</span>
+        <span className={cn('font-display text-xl font-semibold tabular', p.net_minor < 0 && 'text-danger-fg')}>{formatINR(p.net_minor)}</span>
       </div>
     </div>
   );

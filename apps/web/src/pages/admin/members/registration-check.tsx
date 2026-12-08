@@ -100,7 +100,7 @@ export function DuplicateCheckStep({ initial, onContinue }: { initial: Duplicate
   return (
     <div className="space-y-5">
       <Card as="section" aria-labelledby="dup-title">
-        <h2 id="dup-title" className="font-display text-lg font-semibold">{t('adminMembers.check.title')}</h2>
+        <h2 id="dup-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.check.title')}</h2>
         <p className="mt-1 text-sm text-muted">{t('adminMembers.check.description')}</p>
         <form noValidate onSubmit={runCheck} className="mt-4 space-y-4">
           <RadioGroup
@@ -156,7 +156,7 @@ export function DuplicateCheckStep({ initial, onContinue }: { initial: Duplicate
           <div className="flex items-start gap-3">
             <AlertTriangle aria-hidden className="mt-0.5 size-5 shrink-0 text-warn-fg" />
             <div>
-              <h2 id="dup-found" className="font-display text-lg font-semibold">{t('adminMembers.check.foundTitle')}</h2>
+              <h2 id="dup-found" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.check.foundTitle')}</h2>
               <p className="mt-1 text-sm text-muted">
                 {t('adminMembers.check.foundDescription')}
               </p>

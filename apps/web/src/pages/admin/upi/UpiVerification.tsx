@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Eye, Plus, Settings2, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, Plus, Settings2, Timer, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
@@ -154,10 +154,10 @@ export default function AdminUpiVerification() {
 
       <TotalsStrip
         items={[
-          { label: t('adminFinance.upi.awaitingVerification'), value: counts?.submitted ?? '—', tone: (counts?.submitted ?? 0) > 0 ? 'warn' : 'default' },
-          { label: t('adminFinance.upi.awaitingPayment'), value: counts?.pending ?? '—' },
-          { label: t('adminFinance.upi.verified'), value: counts?.verified ?? '—', tone: 'positive' },
-          { label: t('adminFinance.upi.rejectedExpired'), value: counts ? counts.rejected + counts.expired : '—' },
+          { label: t('adminFinance.upi.awaitingVerification'), value: counts?.submitted ?? '—', tone: (counts?.submitted ?? 0) > 0 ? 'warn' : 'default', icon: <Eye /> },
+          { label: t('adminFinance.upi.awaitingPayment'), value: counts?.pending ?? '—', icon: <Timer /> },
+          { label: t('adminFinance.upi.verified'), value: counts?.verified ?? '—', tone: 'positive', icon: <CheckCircle2 /> },
+          { label: t('adminFinance.upi.rejectedExpired'), value: counts ? counts.rejected + counts.expired : '—', icon: <XCircle /> },
         ]}
       />
 

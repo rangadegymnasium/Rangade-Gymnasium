@@ -62,7 +62,7 @@ function BodyContent({ member }: { member: MemberDetail }) {
       </div>
       <div className="min-w-0 space-y-4">
         <Card as="section" aria-labelledby="body-admin-entry">
-          <h2 id="body-admin-entry" className="mb-3 font-display text-lg font-semibold">{editing ? t('adminMembers.body.editEntry') : t('adminMembers.body.recordMeasurement')}</h2>
+          <h2 id="body-admin-entry" className="mb-3 font-display text-[1.25rem] font-medium leading-tight">{editing ? t('adminMembers.body.editEntry') : t('adminMembers.body.recordMeasurement')}</h2>
           <BodyEntryForm memberId={member.id} lastHeight={last_height_cm} editing={editing} onDone={editing ? () => setEditing(null) : undefined} subject="member" />
         </Card>
         <BmiCutoffsNote />

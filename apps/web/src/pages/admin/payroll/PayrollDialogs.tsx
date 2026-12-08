@@ -113,7 +113,7 @@ export function SalaryDialog({ staff, onClose }: { staff: PayrollStaffRef; onClo
         {salary.data && salary.data.history.length > 0 && (
           <section aria-label={t('adminFinance.payroll.salaryHistory')}>
             <h3 className="mb-2 text-sm font-semibold">{t('adminFinance.payroll.history')}</h3>
-            <ul className="divide-y divide-line rounded-xl border border-line">
+            <ul className="divide-y divide-line rounded-2xl border border-line">
               {salary.data.history.map((row) => (
                 <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                   <span className="tabular">{t('adminFinance.payroll.fromDate', { date: formatDate(row.effective_from) })}</span>
@@ -174,7 +174,7 @@ export function AdvancesDialog({ staff, staffOptions, onClose }: {
       footer={<Button variant="secondary" onClick={onClose}>{t('common.close')}</Button>}
     >
       <div className="space-y-4 pb-2">
-        <form noValidate className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-2"
+        <form noValidate className="grid gap-3 rounded-2xl border border-line p-3 sm:grid-cols-2"
           onSubmit={(e) => { e.preventDefault(); setTouched(true); if (!errors.staff && !errors.amount && !errors.date) create.mutate(); }}>
           {!staff && (
             <Select label={t('adminFinance.payroll.staffMember')} value={staffId} onChange={(e) => setStaffId(e.target.value)} placeholder={t('adminFinance.payroll.choose')} error={touched && errors.staff}
@@ -192,7 +192,7 @@ export function AdvancesDialog({ staff, staffOptions, onClose }: {
         {advances.isError && <Notice tone="danger">{errorText(advances.error)}</Notice>}
         {advances.data && advances.data.length === 0 && <p className="text-sm text-muted">{t('adminFinance.payroll.noAdvances')}</p>}
         {advances.data && advances.data.length > 0 && (
-          <ul className="divide-y divide-line rounded-xl border border-line" aria-label={t('adminFinance.payroll.advances')}>
+          <ul className="divide-y divide-line rounded-2xl border border-line" aria-label={t('adminFinance.payroll.advances')}>
             {advances.data.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <div className="min-w-0">

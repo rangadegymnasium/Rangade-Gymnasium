@@ -101,7 +101,7 @@ export function RulesPanel() {
       <Card as="section" padding="none">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.rules.scheduleTitle')}</h2>
+            <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.rules.scheduleTitle')}</h2>
             <p className="text-sm text-muted">{t('adminComms.rules.scheduleIntro')}</p>
           </div>
           <Button variant="secondary" onClick={() => newRule(missing[0])} leftIcon={<Plus aria-hidden className="size-4" />} disabled={!online}>{t('adminComms.rules.addRule')}</Button>
@@ -259,7 +259,7 @@ function OverduePolicyCard() {
 
   return (
     <Card as="section">
-      <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.policy.title')}</h2>
+      <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.policy.title')}</h2>
       <p className="mb-4 text-sm text-muted">{t('adminComms.policy.intro')}</p>
       <QueryState query={gymQ} loading={<LoadingState label={t('adminComms.policy.loading')} />}>
         {() => (

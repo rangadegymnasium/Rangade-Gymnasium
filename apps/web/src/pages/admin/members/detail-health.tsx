@@ -121,7 +121,7 @@ function HealthContent({ member }: { member: MemberDetail }) {
         <Card as="section" aria-labelledby="hd-title">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 id="hd-title" className="font-display text-lg font-semibold">{t('adminMembers.health.versionTitle', { version: current.version })}</h2>
+              <h2 id="hd-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.health.versionTitle', { version: current.version })}</h2>
               <p className="text-sm tabular text-muted">{t('adminMembers.health.submitted', { date: formatDateTime(current.submitted_at), version: current.acknowledgement_version })}</p>
             </div>
             <div className="flex flex-wrap items-end gap-2">

@@ -301,7 +301,7 @@ export function AddExistingInvoiceDialog({ member, open, onOpenChange }: { membe
           />
         )}
         {(mode === 'payment' || (withPayment && status === 'issued')) && (
-          <fieldset className="grid gap-4 rounded-xl border border-line p-3 sm:grid-cols-2">
+          <fieldset className="grid gap-4 rounded-2xl border border-line p-3 sm:grid-cols-2">
             <legend className="px-1 text-sm font-semibold">{t('adminComms.manual.paymentReceived')}</legend>
             <DateInput label={t('adminComms.manual.paymentDate')} required max={gymToday()} {...register('payment_date')} error={errors.payment_date?.message} />
             <Input label={t('adminComms.manual.amount')} required inputMode="decimal" {...register('amount')} error={errors.amount?.message} />

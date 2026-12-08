@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertTriangle, X } from 'lucide-react';
 import { cn } from './cn';
+import { portalThemeClass } from './portal-theme';
 import { Button, IconButton } from './button';
 import { Textarea } from './form';
 import { useT } from '@/lib/i18n';
@@ -341,6 +342,5 @@ function useThemeClass(className?: string): string {
 }
 
 function currentTheme(): string {
-  if (typeof document === 'undefined') return 'theme-dark';
-  return document.documentElement.dataset.theme === 'light' ? 'theme-light' : 'theme-dark';
+  return portalThemeClass();
 }

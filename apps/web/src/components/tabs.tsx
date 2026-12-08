@@ -23,7 +23,10 @@ export interface TabsProps {
   onValueChange?: (value: string) => void;
   /** Accessible name for the tab list. */
   label: string;
-  /** "underline" for admin detail pages, "pill" for mobile segmented controls. */
+  /**
+   * "underline" (admin sections): a row of separate rounded chips, the active one filled yellow (member-app look; the
+   * name is kept for compatibility). "pill": segmented control in one rounded track (mobile).
+   */
   variant?: 'underline' | 'pill';
   className?: string;
   listClassName?: string;
@@ -126,7 +129,7 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, variant
         className={cn(
           'scrollbar-none flex snap-x overflow-x-auto overscroll-x-contain',
           fade,
-          variant === 'underline' ? 'gap-1 border-b border-line' : 'gap-1 rounded-full bg-surface-sunken p-1',
+          variant === 'underline' ? 'scroll-px-1 gap-2 p-1' : 'gap-1 rounded-full bg-surface-sunken p-1',
           listClassName,
         )}
       >
@@ -138,15 +141,15 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, variant
             // Without `content` the caller renders the panel itself, so Radix's generated panel id would dangle (axe aria-valid-attr-value).
             {...(item.content === undefined ? { 'aria-controls': undefined } : {})}
             className={cn(
-              'focus-ring inline-flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap text-sm font-semibold text-muted transition-colors hover:text-fg disabled:opacity-40',
+              'group focus-ring inline-flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold text-muted transition-colors hover:text-fg disabled:opacity-40 data-[state=active]:bg-brand data-[state=active]:text-ink',
               variant === 'underline'
-                ? '-mb-px border-b-2 border-transparent px-3 data-[state=active]:border-brand data-[state=active]:text-fg lg:min-h-10 coarse:min-h-11'
-                : 'flex-1 justify-center rounded-full px-4 data-[state=active]:bg-brand data-[state=active]:text-ink',
+                ? 'border border-line bg-surface px-4 hover:bg-surface-raised data-[state=active]:border-brand data-[state=active]:hover:bg-brand'
+                : 'flex-1 justify-center px-4',
             )}
           >
             {item.label}
             {item.count !== undefined && (
-              <span className="rounded-full bg-line px-1.5 text-[11px] font-bold leading-5 tabular text-fg">{item.count}</span>
+              <span className="rounded-full bg-line px-1.5 text-[11px] font-bold leading-5 tabular text-fg group-data-[state=active]:bg-ink/15 group-data-[state=active]:text-ink">{item.count}</span>
             )}
           </TabsPrimitive.Trigger>
         ))}

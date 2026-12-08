@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Clock, IndianRupee, KeyRound, LogOut, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { CalendarDays, Clock, IndianRupee, KeyRound, LogOut, MessageCircle, Pencil, Plus, ShieldCheck, UserCheck, UserMinus, UserX, UsersRound } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatDate, formatTime } from '@/lib/dates';
 import {
@@ -160,12 +160,12 @@ export default function AdminStaff() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-1">
-          <div className="text-sm font-medium text-muted">{t('adminOps.staff.activeStaff')}</div>
-          <div className="mt-1 font-display text-3xl font-bold tabular">{staff.isPending ? '…' : counts.active}</div>
+          <div className="flex items-center gap-2 text-sm font-medium text-fg"><UsersRound aria-hidden className="size-[1.125rem] shrink-0 text-brand" />{t('adminOps.staff.activeStaff')}</div>
+          <div className="mt-3 font-display text-[2rem] font-semibold leading-none tabular">{staff.isPending ? '…' : counts.active}</div>
           <div className="mt-1 text-sm text-muted tabular">{staff.isPending ? '' : t('adminOps.staff.checkedInToday', { count: counts.present })}</div>
           <div className="mt-3 flex flex-wrap gap-x-4">
-            <Link to="/admin/attendance" className="inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">{t('adminOps.staff.viewAttendance')}</Link>
-            <Link to="/admin/payroll" className="inline-flex min-h-11 items-center text-sm font-semibold text-info-fg hover:underline">{t('adminOps.staff.payroll')}</Link>
+            <Link to="/admin/attendance" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline">{t('adminOps.staff.viewAttendance')}</Link>
+            <Link to="/admin/payroll" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand hover:underline">{t('adminOps.staff.payroll')}</Link>
           </div>
         </Card>
         <Card className="lg:col-span-2" as="section" aria-label={t('adminOps.staff.shiftSettings')}>

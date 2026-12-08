@@ -315,7 +315,7 @@ export default function AdminMemberRegistration() {
 
         {step === 4 && state.member && (
           <Card as="section" aria-labelledby="plan-title">
-            <h2 id="plan-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.planTitle')}</h2>
+            <h2 id="plan-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.registration.planTitle')}</h2>
             <p className="mt-1 text-sm text-muted">{t('adminMembers.registration.planDescription')}</p>
             <div className="mt-4">
               {plans.isPending ? (
@@ -389,7 +389,7 @@ function Stepper({ current }: { current: number }) {
         <span className="tabular text-muted">{t('adminMembers.registration.stepOf', { step: current + 1, total: STEPS.length })}</span>{t(STEPS[current]!)}
       </p>
       <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken sm:hidden">
-        <div className="h-full rounded-full bg-brand" style={{ width: `${((current + 1) / STEPS.length) * 100}%` }} />
+        <div className="h-full rounded-full bg-member-glow" style={{ width: `${((current + 1) / STEPS.length) * 100}%` }} />
       </div>
       <ol className="hidden flex-wrap gap-2 pb-1 sm:flex">
         {STEPS.map((stepKey, i) => {
@@ -402,7 +402,7 @@ function Stepper({ current }: { current: number }) {
                 className={cn(
                   'flex size-7 items-center justify-center rounded-full text-xs font-bold tabular',
                   done && 'bg-mint text-ink',
-                  active && 'bg-brand text-ink',
+                  active && 'bg-member-glow text-ink',
                   !done && !active && 'bg-surface-sunken text-muted',
                 )}
               >
@@ -444,7 +444,7 @@ function PaymentStep({
   const [choice, setChoice] = useState<'now' | 'pending'>(canRecord && hasInvoice && balanceMinor > 0 ? 'now' : 'pending');
   return (
     <Card as="section" aria-labelledby="pay-title">
-      <h2 id="pay-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.payment.title')}</h2>
+      <h2 id="pay-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.registration.payment.title')}</h2>
       <p className="mt-1 text-sm text-muted">
         <T k="adminMembers.registration.payment.totalPayable" values={{ amount: <span className="font-semibold tabular text-fg">{formatINR(totalMinor)}</span> }} />
       </p>
@@ -458,7 +458,7 @@ function PaymentStep({
             disabled={value === 'now' && (!canRecord || !hasInvoice || balanceMinor <= 0)}
             onClick={() => setChoice(value)}
             className={cn(
-              'focus-ring min-h-14 rounded-xl border px-4 py-3 text-left text-sm disabled:opacity-50',
+              'focus-ring min-h-14 rounded-2xl border px-4 py-3 text-left text-sm disabled:opacity-50',
               choice === value ? 'border-brand bg-brand/10' : 'border-line bg-surface',
             )}
           >
@@ -550,7 +550,7 @@ function DoneStep({ state }: { state: WizardState }) {
 
       {(invoice || payment) && (
         <Card as="section" aria-labelledby="docs-title">
-          <h2 id="docs-title" className="font-display text-lg font-semibold">{t('adminMembers.registration.done.shareTitle')}</h2>
+          <h2 id="docs-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.registration.done.shareTitle')}</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {invoice && (
               <>

@@ -73,7 +73,7 @@ export function DetailsStep({
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <Card as="section" aria-labelledby="details-title">
-        <h2 id="details-title" className="font-display text-lg font-semibold">{t('adminMembers.details.title')}</h2>
+        <h2 id="details-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.details.title')}</h2>
         <p className="mt-1 text-sm text-muted">{t('adminMembers.details.description')}</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Input label={t('adminMembers.profileForm.fullName')} required autoComplete="off" {...register('full_name')} error={errors.full_name?.message} />
@@ -187,7 +187,7 @@ export function PrivacyConsentStep({
         <div className="flex items-start gap-3">
           <ShieldCheck aria-hidden className="mt-0.5 size-6 shrink-0 text-info-fg" />
           <div className="min-w-0">
-            <h2 id="privacy-title" className="font-display text-lg font-semibold">{t('adminMembers.consent.privacyTitle')}</h2>
+            <h2 id="privacy-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.consent.privacyTitle')}</h2>
             <p className="text-xs tabular text-muted">{t('adminMembers.consent.wordingVersion', { version: PRIVACY_NOTICE_VERSION })}</p>
           </div>
         </div>

@@ -122,7 +122,7 @@ export function CorrectionDialog({ record, onClose }: { record: AttendanceRecord
           <DateInput type="time" label={t('adminOps.attendance.checkInIst')} {...register('check_in')} error={errors.check_in?.message} />
           <DateInput type="time" label={t('adminOps.attendance.checkOutIst')} {...register('check_out')} error={errors.check_out?.message} />
         </div>
-        <div className="rounded-xl border border-line p-3">
+        <div className="rounded-2xl border border-line p-3">
           <table className="w-full text-sm">
             <caption className="mb-1 text-left text-sm font-semibold text-fg">{t('adminOps.attendance.originalToCorrected')}</caption>
             <tbody>
@@ -154,7 +154,7 @@ export function CorrectionHistory({ attendanceId }: { attendanceId: string }) {
   const t = useT();
   const history = useQuery({ queryKey: ['attendance', 'corrections', attendanceId], queryFn: () => api.attendance.corrections(attendanceId) });
   return (
-    <section aria-labelledby={`corr-history-${attendanceId}`} className="rounded-xl border border-line p-3">
+    <section aria-labelledby={`corr-history-${attendanceId}`} className="rounded-2xl border border-line p-3">
       <h3 id={`corr-history-${attendanceId}`} className="mb-2 text-sm font-semibold text-fg">{t('adminOps.attendance.correctionHistory')}</h3>
       {history.isPending && <p className="text-sm text-muted">{t('adminOps.loading')}</p>}
       {history.isError && (

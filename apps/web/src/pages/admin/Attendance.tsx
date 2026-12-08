@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Pencil, Plus } from 'lucide-react';
+import { AlarmClock, CalendarOff, ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Pencil, Plus, Timer, UserCheck } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { addDaysToDate, formatDate, formatTime, gymToday, monthKey } from '@/lib/dates';
 import {
@@ -20,7 +20,9 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import type { AttendanceMonthSummary, AttendanceRecord, StaffProfile } from '@/types/domain';
-import { TotalsStrip, downloadText, toCsv, usePdfDelivery, usePermissions, useUrlFilters } from './finance/shared';
+import { downloadText, toCsv, usePdfDelivery, usePermissions, useUrlFilters } from './finance/shared';
+import { MiniRing } from '@/components/member-ui';
+import { KpiTiles } from './ops/KpiTiles';
 import { CorrectionDialog, ManualEntryDialog, formatHours } from './ops/AttendanceDialogs';
 import { T, useT } from '@/lib/i18n';
 import type { TKey } from '@/lib/i18n';
@@ -103,6 +105,8 @@ export default function AdminAttendance() {
       minutes: rows.reduce((s, r) => s + (r.worked_minutes ?? 0), 0),
     };
   })();
+
+  const activeStaff = staff.data?.filter((s) => s.employment_status === 'active').length;
 
   const correctBtn = (r: AttendanceRecord) => (
     <Button size="sm" variant="ghost" leftIcon={<Pencil aria-hidden className="size-4" />} onClick={(e) => { e.stopPropagation(); setCorrecting(r); }} aria-label={t('adminOps.attendance.correctFor', { name: r.staff_name ?? '' })}>{t('adminOps.attendance.correct')}</Button>
@@ -196,12 +200,18 @@ export default function AdminAttendance() {
 
       {values.tab === 'daily' && (
         <>
-          <TotalsStrip
+          <KpiTiles
             items={[
-              { label: t('adminOps.attendance.totals.present'), value: daily.isPending ? '…' : `${dailyStats.present}/${staff.data?.filter((s) => s.employment_status === 'active').length ?? '—'}`, tone: 'positive' },
-              { label: t('adminOps.attendance.totals.late'), value: daily.isPending ? '…' : String(dailyStats.late), tone: dailyStats.late ? 'warn' : 'default' },
-              { label: t('adminOps.attendance.totals.leaveAbsent'), value: daily.isPending ? '…' : String(dailyStats.leave) },
-              { label: t('adminOps.attendance.totals.recordedHours'), value: daily.isPending ? '…' : formatHours(dailyStats.minutes) },
+              {
+                label: t('adminOps.attendance.totals.present'),
+                value: daily.isPending ? '…' : `${dailyStats.present}/${activeStaff ?? '—'}`,
+                tone: 'positive',
+                icon: <UserCheck />,
+                viz: !daily.isPending && activeStaff ? <MiniRing pct={(dailyStats.present / activeStaff) * 100} color="#ABD4BF" size={44} thickness={5} /> : undefined,
+              },
+              { label: t('adminOps.attendance.totals.late'), value: daily.isPending ? '…' : String(dailyStats.late), tone: dailyStats.late ? 'warn' : 'default', icon: <AlarmClock /> },
+              { label: t('adminOps.attendance.totals.leaveAbsent'), value: daily.isPending ? '…' : String(dailyStats.leave), tone: 'info', icon: <CalendarOff /> },
+              { label: t('adminOps.attendance.totals.recordedHours'), value: daily.isPending ? '…' : formatHours(dailyStats.minutes), tone: 'accent', icon: <Timer /> },
             ]}
           />
           <DataTable

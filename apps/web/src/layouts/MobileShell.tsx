@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import type React from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, LogOut, type LucideIcon } from 'lucide-react';
+import { Bell, ChevronRight, LogOut, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { Avatar, Button, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
@@ -212,7 +212,20 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
  * mint→peach circle (ink icon, AA), the others are outline icons. Labels stay visible (small) so every tab is named by
  * its text and readable for members who don't know the icons. Landscape phones (short): flat, no raised bubble.
  */
-function MemberTabBar({ tabs, labelOf }: { tabs: MobileTab[]; labelOf: (item: { label: string; labelKey?: TKey }) => string }) {
+export function MemberTabBar({
+  tabs,
+  labelOf,
+  onMore,
+  moreLabel,
+  moreActive,
+}: {
+  tabs: MobileTab[];
+  labelOf: (item: { label: string; labelKey?: TKey }) => string;
+  /** Optional last button (admin "More"): opens a menu instead of navigating. */
+  onMore?: () => void;
+  moreLabel?: string;
+  moreActive?: boolean;
+}) {
   return (
     <ul className="pointer-events-auto mx-auto flex max-w-md items-end justify-between gap-0.5 rounded-full border border-white/[0.08] bg-[#1E1E1E]/95 px-1.5 pb-1 pt-1.5 shadow-dock backdrop-blur-md short:max-w-xl short:items-center short:p-1">
       {tabs.map((tab) => (
@@ -246,6 +259,22 @@ function MemberTabBar({ tabs, labelOf }: { tabs: MobileTab[]; labelOf: (item: { 
           </NavLink>
         </li>
       ))}
+      {onMore && moreLabel && (
+        <li className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onMore}
+            aria-haspopup="dialog"
+            aria-expanded={moreActive}
+            className="focus-ring flex min-h-[3.25rem] w-full min-w-0 flex-col items-center justify-end gap-1 rounded-full px-0.5 pb-0.5 text-[10.5px] font-semibold text-muted transition-colors hover:text-fg short:min-h-11 short:flex-row short:justify-center short:gap-1.5 short:pb-0 short:text-xs"
+          >
+            <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full">
+              <MoreHorizontal className="size-[1.375rem]" strokeWidth={1.8} />
+            </span>
+            <span className="max-w-full truncate leading-none">{moreLabel}</span>
+          </button>
+        </li>
+      )}
     </ul>
   );
 }

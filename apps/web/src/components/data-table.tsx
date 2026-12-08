@@ -4,6 +4,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from './cn';
+import { portalThemeClass } from './portal-theme';
 import { EmptyState, ErrorState } from './feedback';
 import { Button, IconButton } from './button';
 import { useT } from '@/lib/i18n';
@@ -405,7 +406,7 @@ function RowCard<T>({ row, index, columns, interactive, onActivate, actions }: {
 function RowActionsMenu({ actions, className }: { actions: DataTableRowAction[]; className?: string }) {
   const t = useT();
   if (actions.length === 0) return null;
-  const theme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'theme-light' : 'theme-dark';
+  const theme = portalThemeClass();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>

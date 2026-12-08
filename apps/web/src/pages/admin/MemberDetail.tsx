@@ -11,6 +11,7 @@ import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone, preferredChannelLabel } from '@/lib/phone';
 import { useT } from '@/lib/i18n';
+import { SectionTitle } from '@/components/member-ui';
 import {
   Avatar,
   Button,
@@ -139,9 +140,9 @@ export default function AdminMemberDetail() {
                   </button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
-                  <DropdownMenu.Content align="end" sideOffset={6} className="theme-light z-[70] min-w-52 rounded-2xl border border-line bg-surface p-1 text-fg shadow-lift">
+                  <DropdownMenu.Content align="end" sideOffset={6} className="theme-dark member-shell z-[70] min-w-52 rounded-3xl border border-white/[0.07] bg-surface p-1.5 text-fg shadow-lift">
                     {canCreateLogin && (
-                      <DropdownMenu.Item onSelect={() => setDialog('create-login')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                      <DropdownMenu.Item onSelect={() => setDialog('create-login')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <KeyRound aria-hidden className="size-4" />
                         <span>
                           {t('adminMembers.detail.menu.createLogin')}
@@ -150,29 +151,29 @@ export default function AdminMemberDetail() {
                       </DropdownMenu.Item>
                     )}
                     {canResetPassword && (
-                      <DropdownMenu.Item onSelect={() => setDialog('reset-password')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                      <DropdownMenu.Item onSelect={() => setDialog('reset-password')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <KeyRound aria-hidden className="size-4" /> {t('adminMembers.detail.menu.resetPassword')}
                       </DropdownMenu.Item>
                     )}
                     {canAddExisting && (
-                      <DropdownMenu.Item onSelect={() => setDialog('existing-membership')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                      <DropdownMenu.Item onSelect={() => setDialog('existing-membership')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <History aria-hidden className="size-4" /> {t('adminMembers.detail.menu.addExistingMembership')}
                       </DropdownMenu.Item>
                     )}
                     {canAddExisting && (
-                      <DropdownMenu.Item onSelect={() => setDialog('existing-invoice')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                      <DropdownMenu.Item onSelect={() => setDialog('existing-invoice')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <FilePlus2 aria-hidden className="size-4" /> {t('adminMembers.detail.menu.addExistingInvoice')}
                       </DropdownMenu.Item>
                     )}
                     {canMerge && (
-                      <DropdownMenu.Item onSelect={() => setDialog('merge')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
+                      <DropdownMenu.Item onSelect={() => setDialog('merge')} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
                         <GitMerge aria-hidden className="size-4" /> {t('adminMembers.detail.menu.merge')}
                       </DropdownMenu.Item>
                     )}
                     <DropdownMenu.Item
                       disabled={cancelled}
                       onSelect={() => setDialog('deactivate')}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm text-danger-fg outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
+                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm text-danger-fg outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
                     >
                       <Ban aria-hidden className="size-4" /> {t('adminMembers.detail.menu.deactivate')}
                     </DropdownMenu.Item>
@@ -211,6 +212,7 @@ export default function AdminMemberDetail() {
           { value: 'notes', label: t('adminMembers.detail.tabs.notes') },
           { value: 'activity', label: t('adminMembers.detail.tabs.activity') },
         ]}
+        variant="pill"
       />
       <div role="tabpanel" aria-label={t(`adminMembers.detail.tabs.${tab}`)} className="mt-4">
         {panel[tab]}
@@ -275,7 +277,7 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card as="section" aria-labelledby="ov-profile" className="min-w-0">
-          <h2 id="ov-profile" className="mb-3 font-display text-lg font-semibold">{t('adminMembers.detail.overview.profile')}</h2>
+          <SectionTitle id="ov-profile">{t('adminMembers.detail.overview.profile')}</SectionTitle>
           <DescriptionList
             items={[
               { label: t('adminMembers.detail.overview.mobile'), value: <a className="tabular hover:underline" href={`tel:${m.phone}`}>{displayPhone(m.phone)}</a> },
@@ -287,7 +289,7 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
             ]}
           />
           {m.notes && (
-            <div className="mt-4 rounded-xl bg-surface-sunken p-3 text-sm">
+            <div className="mt-4 rounded-2xl bg-surface-sunken p-4 text-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.detail.overview.internalNote')}</p>
               <p className="mt-1 whitespace-pre-wrap">{m.notes}</p>
             </div>
@@ -295,13 +297,18 @@ function Overview({ member: m, onOpenTab, onChangeDates }: { member: MemberDetai
         </Card>
 
         <Card as="section" aria-labelledby="ov-ms" className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h2 id="ov-ms" className="font-display text-lg font-semibold">{t('adminMembers.detail.overview.currentMembership')}</h2>
-            <div className="-mr-2 flex flex-wrap gap-1">
-              {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>{t('adminMembers.detail.overview.changeDates')}</Button>}
-              <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>{t('adminMembers.detail.overview.manage')}</Button>
-            </div>
-          </div>
+          <SectionTitle
+            id="ov-ms"
+            className="flex-wrap gap-y-1"
+            action={
+              <div className="-mr-2 flex flex-wrap gap-1">
+                {cm && onChangeDates && cm.status !== 'cancelled' && <Button size="sm" variant="ghost" onClick={onChangeDates}>{t('adminMembers.detail.overview.changeDates')}</Button>}
+                <Button size="sm" variant="ghost" onClick={() => onOpenTab('memberships')}>{t('adminMembers.detail.overview.manage')}</Button>
+              </div>
+            }
+          >
+            {t('adminMembers.detail.overview.currentMembership')}
+          </SectionTitle>
           {cm ? (
             <DescriptionList
               items={[

@@ -100,7 +100,7 @@ export function MembershipsTab({ member }: { member: MemberDetail }) {
         <Card as="section" aria-labelledby="current-ms">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 id="current-ms" className="font-display text-lg font-semibold">{current.plan_name}</h2>
+              <h2 id="current-ms" className="font-display text-[1.25rem] font-medium leading-tight">{current.plan_name}</h2>
               <p className="text-sm tabular text-muted">{formatDate(current.start_date)} – {formatDate(current.end_date)} · {relativeDaysLabel(current.days_remaining)}</p>
             </div>
             <StatusChip status={current.effective_status} kind="membership" size="md" />
@@ -138,7 +138,7 @@ export function MembershipsTab({ member }: { member: MemberDetail }) {
       )}
 
       <section aria-labelledby="ms-history">
-        <h2 id="ms-history" className="mb-2 font-display text-lg font-semibold">{t('adminMembers.memberships.history')}</h2>
+        <h2 id="ms-history" className="mb-2 font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.memberships.history')}</h2>
         <DataTable
           caption={t('adminMembers.memberships.historyCaption')}
           columns={columns}

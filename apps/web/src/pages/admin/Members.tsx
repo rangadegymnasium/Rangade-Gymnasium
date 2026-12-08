@@ -10,6 +10,7 @@ import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
 import { userMessageForError } from '@/lib/api/errors';
 import { useT } from '@/lib/i18n';
+import { GradientButton } from '@/components/member-ui';
 import {
   Avatar,
   Button,
@@ -219,9 +220,9 @@ export default function AdminMembers() {
                 {t('adminMembers.list.exportCsv')}
               </Button>
             )}
-            <Link to="/admin/members/new" className={buttonStyles({ variant: 'primary' })}>
-              <UserPlus aria-hidden className="size-4" /> {t('adminMembers.common.registerMember')}
-            </Link>
+            <GradientButton to="/admin/members/new" className="min-h-11 w-auto px-5 text-sm [&>svg]:size-4">
+              <UserPlus aria-hidden /> {t('adminMembers.common.registerMember')}
+            </GradientButton>
           </>
         }
       />

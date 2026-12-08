@@ -8,6 +8,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { formatINR } from '@/lib/money';
 import { formatDate, formatDateTime } from '@/lib/dates';
 import { T, useT } from '@/lib/i18n';
+import { GradientButton } from '@/components/member-ui';
 import {
   Button,
   ConfirmDialog,
@@ -112,9 +113,9 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
         />
         <div className="col-span-2 flex items-center justify-center rounded-card border border-dashed border-line p-4 lg:col-span-1">
           {canRecord ? (
-            <Button leftIcon={<Plus aria-hidden className="size-4" />} disabled={!payable} onClick={() => setRecordOpen(true)}>
-              {payable ? t('adminMembers.payments.record') : t('adminMembers.payments.nothingToPay')}
-            </Button>
+            <GradientButton disabled={!payable} onClick={() => setRecordOpen(true)} className="min-h-11 w-auto px-5 text-sm [&>svg]:size-4">
+              <Plus aria-hidden /> {payable ? t('adminMembers.payments.record') : t('adminMembers.payments.nothingToPay')}
+            </GradientButton>
           ) : (
             <p className="text-center text-sm text-muted">{t('adminMembers.payments.cannotRecord')}</p>
           )}

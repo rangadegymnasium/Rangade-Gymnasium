@@ -40,6 +40,18 @@ export const adminMembers = {
     loadFailed: 'Couldn’t load the dashboard',
     summary: 'Summary',
     needsReview: 'Needs review',
+    greeting: '{greeting}, {name}',
+    banner: {
+      label: 'Today at a glance',
+      attention: { one: '{count} item needs you today', other: '{count} items need you today' },
+      allClear: 'All caught up',
+      nothingWaiting: 'Nothing is waiting for review.',
+      upi: { one: '{count} UPI payment to verify', other: '{count} UPI payments to verify' },
+      review: { one: '{count} payment under review', other: '{count} payments under review' },
+      privacy: { one: '{count} privacy request', other: '{count} privacy requests' },
+      failed: { one: '{count} failed reminder', other: '{count} failed reminders' },
+      expiring: { one: '{count} membership expiring soon', other: '{count} memberships expiring soon' },
+    },
     metrics: {
       activeMembers: 'Active members',
       totalOnRegister: '{count} total on register',

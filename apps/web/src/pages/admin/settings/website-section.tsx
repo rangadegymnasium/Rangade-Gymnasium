@@ -44,7 +44,7 @@ export function WebsiteAppsSection() {
   const t = useT();
   return (
     <Card as="section" className="mb-4">
-      <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.website.title')}</h2>
+      <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.website.title')}</h2>
       <p className="mb-4 text-sm text-muted">
         {t('adminComms.website.intro')}
       </p>

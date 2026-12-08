@@ -219,7 +219,7 @@ function AuditDetail({ entry, onClose, onRecordHistory, onActorHistory }: {
             <section>
               <h3 className="mb-2 font-semibold text-fg">{t('adminOps.audit.changes')}</h3>
               {changes.length === 0 ? <p className="text-muted">{t('adminOps.audit.noChanges')}</p> : (
-                <div className="overflow-x-auto rounded-xl border border-line">
+                <div className="overflow-x-auto rounded-2xl border border-line">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-surface-sunken text-muted"><tr><th scope="col" className="p-2">{t('adminOps.audit.field')}</th><th scope="col" className="p-2">{t('adminOps.audit.before')}</th><th scope="col" className="p-2">{t('adminOps.audit.after')}</th></tr></thead>
                     <tbody className="divide-y divide-line">

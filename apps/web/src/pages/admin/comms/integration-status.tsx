@@ -55,7 +55,7 @@ function ChannelRow({ icon, name, channel }: { icon: React.ReactNode; name: stri
   const state = channelState(channel);
   const t = useT();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-3 text-sm">
       <div className="flex items-center gap-3">
         <span aria-hidden className="text-muted [&>svg]:size-5">{icon}</span>
         <div>
@@ -78,7 +78,7 @@ export function IntegrationStatusCard({ title }: { title?: string }) {
   const t = useT();
   return (
     <Card as="section">
-      <h2 className="mb-1 font-display text-lg font-bold text-fg">{title ?? t('adminComms.channels.integrations')}</h2>
+      <h2 className="mb-1 font-display text-[1.25rem] font-medium leading-tight text-fg">{title ?? t('adminComms.channels.integrations')}</h2>
       <p className="mb-3 text-sm text-muted">{t('adminComms.channels.secretsNote')}</p>
       {q.isPending ? (
         <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>
@@ -88,7 +88,7 @@ export function IntegrationStatusCard({ title }: { title?: string }) {
         <div className="space-y-2">
           <ChannelRow icon={<MessageCircle />} name={t('adminComms.shared.whatsapp')} channel={q.data.whatsapp} />
           <ChannelRow icon={<Mail />} name={t('adminComms.channels.emailResend')} channel={q.data.email} />
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-3 text-sm">
             <div className="flex items-center gap-3">
               <CheckCircle2 aria-hidden className="size-5 text-muted" />
               <div>

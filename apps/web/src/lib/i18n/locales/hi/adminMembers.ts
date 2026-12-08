@@ -41,6 +41,18 @@ export const adminMembers: Dictionary['adminMembers'] = {
     loadFailed: 'डैशबोर्ड लोड नहीं हुआ',
     summary: 'सारांश',
     needsReview: 'जाँच ज़रूरी',
+    greeting: '{greeting}, {name}',
+    banner: {
+      label: 'आज एक नज़र में',
+      attention: { one: 'आज {count} काम आपका इंतज़ार कर रहा है', other: 'आज {count} काम आपका इंतज़ार कर रहे हैं' },
+      allClear: 'सब काम पूरे',
+      nothingWaiting: 'जाँच के लिए कुछ बाकी नहीं है।',
+      upi: { one: '{count} UPI भुगतान जाँचना है', other: '{count} UPI भुगतान जाँचने हैं' },
+      review: { one: '{count} भुगतान जाँच में', other: '{count} भुगतान जाँच में' },
+      privacy: { one: '{count} प्राइवेसी अनुरोध', other: '{count} प्राइवेसी अनुरोध' },
+      failed: { one: '{count} रिमाइंडर नहीं पहुँचा', other: '{count} रिमाइंडर नहीं पहुँचे' },
+      expiring: { one: '{count} सदस्यता जल्द खत्म हो रही है', other: '{count} सदस्यताएँ जल्द खत्म हो रही हैं' },
+    },
     metrics: {
       activeMembers: 'चालू सदस्य',
       totalOnRegister: 'रजिस्टर में कुल {count}',

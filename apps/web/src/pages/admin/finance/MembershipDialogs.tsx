@@ -152,7 +152,7 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
     >
       <form id="period-form" noValidate onSubmit={submit} className="space-y-4 pb-2">
         {renewFrom ? (
-          <div className="rounded-xl border border-line bg-surface-sunken p-3 text-sm">
+          <div className="rounded-2xl border border-line bg-surface-sunken p-3 text-sm">
             <div className="font-semibold text-fg">{renewFrom.member_name} <span className="font-normal text-muted tabular">{renewFrom.member_code}</span></div>
             <div className="mt-1 text-muted">
               <T k="adminFinance.membership.current" values={{ plan: renewFrom.plan_name, period: <span className="tabular">{formatDate(renewFrom.start_date)} – {formatDate(renewFrom.end_date)}</span> }} />
@@ -189,7 +189,7 @@ export function MembershipPeriodDialog({ renewFrom, member: initialMember, onClo
         />
         {overlap && <Notice tone="warn">{t('adminFinance.membership.overlap', { date: formatDate(renewFrom!.end_date) })}</Notice>}
         {preview && (
-          <div className="rounded-xl border border-line p-3">
+          <div className="rounded-2xl border border-line p-3">
             <DescriptionList
               columns={3}
               items={[
@@ -425,7 +425,7 @@ export function MembershipSheet({ membership, onClose, onAction }: { membership:
           {history.isPending && <p className="text-sm text-muted">{t('adminFinance.membership.loadingHistory')}</p>}
           {history.isError && <Notice tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void history.refetch()}>{t('common.retry')}</Button>}>{errorText(history.error)}</Notice>}
           {history.data && (
-            <ol className="divide-y divide-line rounded-xl border border-line">
+            <ol className="divide-y divide-line rounded-2xl border border-line">
               {history.data.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <div className="min-w-0">

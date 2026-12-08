@@ -229,7 +229,7 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
           />
         )}
         {selected && (
-          <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-sunken p-3 text-center text-sm">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl bg-surface-sunken p-3 text-center text-sm">
             <div><div className="text-xs text-muted">{t('adminFinance.labels.total')}</div><div className="font-semibold tabular">{formatINR(selected.total_minor)}</div></div>
             <div><div className="text-xs text-muted">{t('adminFinance.labels.paid')}</div><div className="font-semibold tabular text-positive-fg">{formatINR(selected.paid_minor)}</div></div>
             <div><div className="text-xs text-muted">{t('adminFinance.payment.outstanding')}</div><div className="font-semibold tabular text-warn-fg">{formatINR(selected.outstanding_minor)}</div></div>

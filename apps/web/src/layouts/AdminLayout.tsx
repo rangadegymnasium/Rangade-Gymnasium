@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Receipt,
   RefreshCw,
   ScrollText,
   Search,
@@ -37,6 +38,7 @@ import { displayLoginId } from '@/lib/login-id';
 import { applyWebUpdate, openExternalUrl, useAppUpdate } from '@/app/app-update';
 import { appUpdateMessage } from '@/components/app-update-row';
 import { LanguageMenuRadioItems } from '@/components/language-picker';
+import { MemberTabBar, type MobileTab } from '@/layouts/MobileShell';
 import { useChangeLanguage } from '@/app/language';
 import { hasKey, translateIn, useLanguage, useT, type TKey } from '@/lib/i18n';
 
@@ -98,6 +100,14 @@ export const adminNav: NavEntry[] = [
   { to: '/admin/audit', label: 'Audit Log', labelKey: 'shell.admin.nav.audit', icon: ScrollText },
 ];
 
+/** Bottom pill menu below lg: the four most used places, then "More" (the full menu). */
+const adminTabs: MobileTab[] = [
+  { to: '/admin', label: 'Dashboard', labelKey: 'shell.admin.nav.dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/members', label: 'Members', labelKey: 'shell.admin.nav.members', icon: Users },
+  { to: '/admin/payments', label: 'Payments', labelKey: 'shell.admin.nav.payments', icon: Receipt },
+  { to: '/admin/attendance', label: 'Attendance', labelKey: 'shell.admin.nav.attendance', icon: UserCog },
+];
+
 const COLLAPSE_KEY = 'rg:admin-nav-collapsed';
 
 function isActivePath(pathname: string, to: string, end?: boolean) {
@@ -118,9 +128,9 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
   const linkClass = (active: boolean, nested = false) =>
     cn(
-      'focus-ring flex min-h-11 items-center gap-3 rounded-xl text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
+      'focus-ring flex min-h-11 items-center gap-3 rounded-full text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
       nested ? 'pl-11 pr-3' : collapsed ? 'justify-center px-0' : 'px-3',
-      active ? 'bg-brand text-ink' : 'text-muted hover:bg-white/5 hover:text-fg',
+      active ? 'bg-member-glow font-semibold text-ink shadow-[0_8px_20px_-10px_rgba(242,195,139,0.6)]' : 'text-muted hover:bg-surface-raised hover:text-fg',
     );
 
   return (
@@ -159,8 +169,8 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
               aria-controls={groupId}
               onClick={() => setOpen((s) => ({ ...s, [entry.label]: !expanded }))}
               className={cn(
-                'focus-ring flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
-                groupActive ? 'text-fg' : 'text-muted hover:bg-white/5 hover:text-fg',
+                'focus-ring flex min-h-11 w-full items-center gap-3 rounded-full px-3 text-left text-sm font-medium transition-colors lg:min-h-10 coarse:min-h-11',
+                groupActive ? 'text-fg' : 'text-muted hover:bg-surface-raised hover:text-fg',
               )}
             >
               <Icon aria-hidden className="size-[18px] shrink-0" />
@@ -223,7 +233,7 @@ function GlobalSearch({ className, autoFocus, onSubmitted }: { className?: strin
         placeholder={t('shell.admin.searchPlaceholder')}
         enterKeyHint="search"
         autoFocus={autoFocus}
-        className="block h-11 w-full rounded-xl border border-line bg-surface-raised pl-10 pr-3 text-base text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 lg:h-10 lg:text-sm coarse:h-11 coarse:text-base"
+        className="block h-11 w-full rounded-full border border-line bg-surface pl-10 pr-3 text-base text-fg placeholder:text-subtle focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 lg:h-10 lg:text-sm coarse:h-11 coarse:text-base"
       />
     </form>
   );
@@ -286,7 +296,7 @@ function UserMenu() {
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={8} className="theme-light z-[70] min-w-56 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in">
+        <DropdownMenu.Content align="end" sideOffset={8} className="theme-dark member-shell z-[70] min-w-56 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in">
           <div className="px-3 py-2">
             <p className="truncate text-sm font-semibold">{user?.display_name}</p>
             <p className="truncate text-xs text-muted">{displayLoginId(user?.email)}</p>
@@ -322,9 +332,10 @@ function UserMenu() {
  * choice is remembered. Top bar: member search (an icon that opens a search row on phones) and user menu.
  */
 export default function AdminLayout() {
-  useDocumentTheme('light', '#1A1A1A');
+  useDocumentTheme('dark', '#141414');
   const t = useT();
   const { gymName } = useAuth();
+  const language = useLanguage();
   const location = useLocation();
   const isXl = useMediaQuery('(min-width: 1280px)');
   // null = no explicit choice: rail on lg (1024–1279, e.g. landscape tablets), full sidebar from xl.
@@ -348,13 +359,13 @@ export default function AdminLayout() {
   useEffect(() => { if (isLg) setDrawerOpen(false); }, [isLg]);
 
   return (
-    <div className="theme-light flex min-h-dvh bg-canvas text-fg">
+    <div className="theme-dark member-shell flex min-h-dvh bg-canvas text-fg">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand focus:px-4 focus:py-2 focus:text-ink">
         {t('shell.skipToContent')}
       </a>
 
       {/* The column wrapper stretches to the page height so the dark sidebar never ends above long pages; the aside inside stays sticky. */}
-      <div className="theme-dark hidden shrink-0 bg-canvas lg:block">
+      <div className="hidden shrink-0 border-r border-line bg-canvas lg:block">
       <aside
         aria-label={t('shell.admin.navigation')}
         className={cn('sticky top-[var(--demo-banner-h,0px)] flex h-[calc(100dvh_-_var(--demo-banner-h,0px))] flex-col bg-canvas pl-safe transition-[width] duration-200', collapsed ? 'w-[76px]' : 'w-64')}
@@ -381,7 +392,7 @@ export default function AdminLayout() {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-[var(--demo-banner-h,0px)] z-30 border-b border-line bg-surface/95 pt-safe backdrop-blur">
+        <header className="sticky top-[var(--demo-banner-h,0px)] z-30 bg-canvas/90 pt-safe backdrop-blur-md">
           <div className="flex h-16 items-center gap-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] short:h-14 sm:gap-3 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8">
             <IconButton className="lg:hidden" label={t('shell.admin.openNav')} aria-expanded={drawerOpen} icon={<Menu aria-hidden className="size-5" />} onClick={() => setDrawerOpen(true)} />
             <div className="lg:hidden">
@@ -408,7 +419,7 @@ export default function AdminLayout() {
         </header>
 
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-          <div className="mx-auto w-full max-w-7xl py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:py-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8 lg:py-8 2xl:max-w-screen-2xl">
+          <div className="mx-auto w-full max-w-7xl py-5 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:py-6 sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:px-8 lg:py-8 2xl:max-w-screen-2xl">
             <Suspense fallback={<LoadingState className="py-6" />}>
               <Outlet />
             </Suspense>
@@ -416,7 +427,15 @@ export default function AdminLayout() {
         </main>
       </div>
 
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} side="left" title="Rangade Gymnasium" className="theme-dark bg-canvas">
+      {/* Phones and portrait tablets: the member app's floating pill menu; "More" opens the full menu. */}
+      <nav
+        aria-label={t('shell.admin.quickNav')}
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:hidden short:pb-[max(0.375rem,env(safe-area-inset-bottom))] [.keyboard-open_&]:hidden [.web-keyboard-open_&]:hidden"
+      >
+        <MemberTabBar tabs={adminTabs} labelOf={(item) => (item.labelKey ? translateIn(language, item.labelKey) : item.label)} onMore={() => setDrawerOpen(true)} moreLabel={t('shell.admin.more')} moreActive={drawerOpen} />
+      </nav>
+
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen} side="left" title="Rangade Gymnasium" className="theme-dark member-shell bg-canvas">
         <GlobalSearch className="mb-4 sm:hidden" />
         <nav aria-label={t('shell.primaryNav')}>
           <NavItems collapsed={false} onNavigate={() => setDrawerOpen(false)} />

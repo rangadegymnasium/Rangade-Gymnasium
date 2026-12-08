@@ -1,6 +1,6 @@
 import type React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChevronRight, Minus } from 'lucide-react';
 import { cn } from './cn';
 import { useT } from '@/lib/i18n';
 
@@ -36,13 +36,14 @@ export function AccentCard({ className, ...props }: CardProps) {
 
 export type Tone = 'default' | 'accent' | 'positive' | 'info' | 'warn' | 'danger';
 
+/** Icon colour per tone (member-app stat cards: a small coloured icon, no bubble). */
 const toneIcon: Record<Tone, string> = {
-  default: 'bg-surface-raised text-fg',
-  accent: 'bg-brand text-ink',
-  positive: 'bg-mint/20 text-positive-fg',
-  info: 'bg-teal/15 text-info-fg',
-  warn: 'bg-warn/20 text-warn-fg',
-  danger: 'bg-danger/15 text-danger-fg',
+  default: 'text-muted',
+  accent: 'text-brand',
+  positive: 'text-positive-fg',
+  info: 'text-info-fg',
+  warn: 'text-warn-fg',
+  danger: 'text-danger-fg',
 };
 
 export interface MetricTrend {
@@ -64,32 +65,44 @@ export interface MetricCardProps {
   trend?: MetricTrend;
   /** Makes the whole card a link to the filtered register (DSD 4.3: metrics must link to the relevant list). */
   to?: string;
-  /** Text for the link affordance; default "View". */
+  /** Extra words for screen readers on linked cards (e.g. "View list"); the chevron is the visible affordance. */
   linkLabel?: string;
   loading?: boolean;
   className?: string;
   /** Visual size of the number. */
   size?: 'md' | 'lg';
+  /**
+   * Small decorative chart beside the number (member-ui MiniRing / MiniBars / Sparkline). Rendered aria-hidden:
+   * the number it illustrates must be in `value`/`hint`.
+   */
+  viz?: React.ReactNode;
 }
 
-export function MetricCard({ label, value, unit, hint, icon, tone = 'default', trend, to, linkLabel, loading, className, size = 'md' }: MetricCardProps) {
-  const t = useT();
+/**
+ * Stat card in the member-app style: [coloured icon] label  ›  /  big number (+ unit) [mini chart]  /  hint.
+ * A link (whole card) when `to` is set; its accessible name is the visible text (+ optional `linkLabel`).
+ */
+export function MetricCard({ label, value, unit, hint, icon, tone = 'default', trend, to, linkLabel, loading, className, size = 'md', viz }: MetricCardProps) {
   const trendGood = trend ? (trend.direction === 'flat' ? null : (trend.direction === 'up') === (trend.upIsGood ?? true)) : null;
   const TrendIcon = trend?.direction === 'up' ? ArrowUpRight : trend?.direction === 'down' ? ArrowDownRight : Minus;
   const body = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 break-words text-sm font-medium text-muted">{label}</div>
-        {icon && <span aria-hidden className={cn('flex size-9 shrink-0 items-center justify-center rounded-full [&>svg]:size-[18px]', toneIcon[tone])}>{icon}</span>}
+      <div className="flex items-center gap-2">
+        {icon && <span aria-hidden className={cn('flex shrink-0 [&>svg]:size-[1.125rem]', toneIcon[tone])}>{icon}</span>}
+        <div className="min-w-0 flex-1 break-words text-sm font-medium text-fg">{label}</div>
+        {to && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" />}
       </div>
-      {loading ? (
-        <div className="skeleton mt-2 h-9 w-24 rounded-lg" aria-hidden />
-      ) : (
-        <div className={cn('mt-1 break-words font-display font-bold leading-none tracking-tight tabular text-fg', size === 'lg' ? 'text-4xl sm:text-5xl' : 'text-[1.75rem] sm:text-3xl')}>
-          {value}
-          {unit && <span className="ml-1 text-base font-medium text-muted">{unit}</span>}
-        </div>
-      )}
+      <div className="mt-3 flex items-end justify-between gap-2">
+        {loading ? (
+          <div className="skeleton h-8 w-24 rounded-lg" aria-hidden />
+        ) : (
+          <div className={cn('min-w-0 break-words font-display font-semibold leading-none tracking-tight tabular text-fg', size === 'lg' ? 'text-4xl sm:text-5xl' : 'text-[1.6rem] sm:text-[1.75rem]')}>
+            {value}
+            {unit && <span className="ml-1 text-sm font-medium text-muted">{unit}</span>}
+          </div>
+        )}
+        {viz && !loading && <span aria-hidden className="-mb-0.5 shrink-0">{viz}</span>}
+      </div>
       {(hint || trend) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {trend && (
@@ -101,20 +114,16 @@ export function MetricCard({ label, value, unit, hint, icon, tone = 'default', t
           {hint && <span className="text-muted">{hint}</span>}
         </div>
       )}
-      {to && (
-        <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-info-fg">
-          {linkLabel ?? t('common.view')} <ArrowRight aria-hidden className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-        </div>
-      )}
+      {to && linkLabel && <span className="sr-only">{` · ${linkLabel}`}</span>}
     </>
   );
   // min-w-0: metric tiles are grid/flex children; without it a long value widens the track and overflows the page.
-  const classes = cn('group block min-w-0 rounded-card border border-line bg-surface p-4 text-fg shadow-card sm:p-5', className);
+  const classes = cn('group block min-w-0 rounded-card border border-line bg-surface p-4 text-fg shadow-card', className);
   if (to) {
     return (
-      // Accessible name comes from the visible content (label, value, hint, link text); an aria-label that drops
+      // Accessible name comes from the visible content (label, value, hint); an aria-label that drops
       // the hint/trend fails WCAG 2.5.3 label-in-name.
-      <Link to={to} className={cn(classes, 'focus-ring transition-colors hover:border-brand/60')}>
+      <Link to={to} className={cn(classes, 'focus-ring transition-colors hover:bg-surface-raised')}>
         {body}
       </Link>
     );
@@ -175,8 +184,8 @@ export function SectionHeader({ title, description, action, to, toLabel, classNa
       </div>
       {action}
       {!action && to && (
-        <Link to={to} className="focus-ring inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-info-fg hover:underline lg:min-h-0">
-          {toLabel ?? t('common.seeAll')} <ArrowRight aria-hidden className="size-4" />
+        <Link to={to} className="focus-ring -mr-1 inline-flex min-h-11 items-center gap-0.5 rounded-lg px-1 text-sm font-semibold text-brand hover:underline">
+          {toLabel ?? t('common.seeAll')} <ChevronRight aria-hidden className="size-4" />
         </Link>
       )}
     </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileText, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Download, FileText, RefreshCw, ShieldCheck, Sigma } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import type { ReportFilters } from '@/lib/api/types';
 import { userMessageForError } from '@/lib/api/errors';
@@ -25,6 +25,7 @@ import {
 } from '@/components/ui';
 import type { ReportColumn, ReportResult, ReportType } from '@/types/domain';
 import { T, useT } from '@/lib/i18n';
+import { KpiTiles } from './ops/KpiTiles';
 
 type FilterKey = 'from' | 'to' | 'status' | 'plan_id' | 'mode' | 'month' | 'staff_id';
 
@@ -212,14 +213,7 @@ export default function AdminReports() {
       )}
 
       {result && result.totals && result.totals.length > 0 && (
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {result.totals.map((t) => (
-            <Card key={t.label} padding="sm">
-              <p className="text-xs text-muted">{t.label}</p>
-              <p className="tabular font-display text-xl font-bold text-fg">{t.value}</p>
-            </Card>
-          ))}
-        </div>
+        <KpiTiles className="mb-4" items={result.totals.map((total) => ({ label: total.label, value: total.value, icon: <Sigma />, tone: 'accent' as const }))} />
       )}
 
       {result && typeof result.total_rows === 'number' && result.total_rows > result.rows.length && (

@@ -65,7 +65,7 @@ export function PausesPanel() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card as="section">
-        <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.pauses.title')}</h2>
+        <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.pauses.title')}</h2>
         <p className="mb-3 text-sm text-muted">{t('adminComms.pauses.intro')}</p>
         {pausedQ.isPending ? (
           <LoadingState label={t('adminComms.pauses.loading')} />
@@ -74,7 +74,7 @@ export function PausesPanel() {
         ) : paused.length === 0 ? (
           <EmptyState compact icon={<PauseCircle />} title={t('adminComms.pauses.empty')} description={t('adminComms.pauses.emptyHint')} />
         ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line">
+          <ul className="divide-y divide-line rounded-2xl border border-line">
             {paused.map((p) => (
               <li key={p.member_id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                 <div className="min-w-0">
@@ -90,7 +90,7 @@ export function PausesPanel() {
       </Card>
 
       <Card as="section">
-        <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.pauses.pauseTitle')}</h2>
+        <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.pauses.pauseTitle')}</h2>
         <p className="mb-3 text-sm text-muted">{t('adminComms.pauses.pauseIntro')}</p>
         <SearchInput value={search} onChange={setSearch} label={t('adminComms.pauses.findMember')} placeholder={t('adminComms.pauses.findPlaceholder')} />
         <div className="mt-3">
@@ -103,7 +103,7 @@ export function PausesPanel() {
           ) : results.data.rows.length === 0 ? (
             <EmptyState compact title={t('adminComms.pauses.noneFound')} />
           ) : (
-            <ul className="divide-y divide-line rounded-xl border border-line">
+            <ul className="divide-y divide-line rounded-2xl border border-line">
               {results.data.rows.map((m) => (
                 <li key={m.id}>
                   <ListItem title={m.full_name} subtitle={<span className="tabular">{m.member_code} · {m.phone}</span>} hideChevron

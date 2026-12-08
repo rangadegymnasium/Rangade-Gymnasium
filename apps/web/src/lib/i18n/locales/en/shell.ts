@@ -53,6 +53,8 @@ export const shell = {
     searchLabel: 'Search members by name, mobile or member ID',
     searchPlaceholder: 'Search members by name, mobile or ID…',
     searchMembers: 'Search members',
+    quickNav: 'Quick menu',
+    more: 'More',
     closeSearch: 'Close member search',
     settings: 'Settings',
     nav: {

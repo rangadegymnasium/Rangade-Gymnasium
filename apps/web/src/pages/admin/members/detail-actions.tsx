@@ -234,7 +234,7 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
           <>
             <SearchInput value={search} onChange={setSearch} label={t('adminMembers.actions.findRecord')} placeholder={t('adminMembers.actions.searchPlaceholder')} />
             <p className="text-xs text-muted">{term.length >= 2 ? t('adminMembers.actions.searchResults') : t('adminMembers.actions.sameMobile')}</p>
-            <ul className="max-h-64 divide-y divide-line overflow-auto rounded-xl border border-line">
+            <ul className="max-h-64 divide-y divide-line overflow-auto rounded-2xl border border-line">
               {(suggestions.isPending || results.isFetching) && <li className="p-3 text-sm text-muted">{t('adminMembers.actions.searching')}</li>}
               {candidates.map((c) => (
                 <li key={c.id}>
@@ -247,12 +247,12 @@ export function MergeDialog({ member, open, onOpenChange }: { member: MemberDeta
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-line p-3">
+              <div className="rounded-2xl border border-line p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.actions.mergedAway')}</p>
                 <p className="mt-1 font-semibold">{member.full_name}</p>
                 <p className="text-xs tabular text-muted">{member.member_code} · {displayPhone(member.phone)}</p>
               </div>
-              <div className="rounded-xl border border-brand bg-brand/10 p-3">
+              <div className="rounded-2xl border border-brand bg-brand/10 p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('adminMembers.actions.recordKept')}</p>
                 <p className="mt-1 font-semibold">{target.full_name}</p>
                 <p className="text-xs tabular text-muted">{target.member_code} · {displayPhone(target.phone)}</p>

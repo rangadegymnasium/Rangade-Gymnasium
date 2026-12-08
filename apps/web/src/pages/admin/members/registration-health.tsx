@@ -80,7 +80,7 @@ export function HealthStep({
         <div className="flex items-start gap-3">
           <HeartPulse aria-hidden className="mt-0.5 size-6 shrink-0 text-danger-fg" />
           <div className="min-w-0">
-            <h2 id="health-title" className="font-display text-lg font-semibold">{t('adminMembers.healthStep.title')}</h2>
+            <h2 id="health-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.healthStep.title')}</h2>
             <p className="text-xs tabular text-muted">{t('adminMembers.healthStep.noticeVersion', { version: HEALTH_NOTICE_VERSION })}</p>
           </div>
         </div>

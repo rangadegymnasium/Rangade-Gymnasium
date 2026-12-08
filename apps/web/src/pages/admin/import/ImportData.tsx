@@ -286,7 +286,7 @@ export default function ImportData() {
       </Notice>
 
       <Card as="section" aria-labelledby="import-step-1">
-        <h2 id="import-step-1" className="mb-3 font-display text-lg font-semibold">{t('adminComms.import.step1')}</h2>
+        <h2 id="import-step-1" className="mb-3 font-display text-[1.25rem] font-medium leading-tight">{t('adminComms.import.step1')}</h2>
         <div role="radiogroup" aria-label={t('adminComms.import.kindLabel')} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {IMPORT_ORDER.map((option, index) => (
             <button
@@ -297,7 +297,7 @@ export default function ImportData() {
               disabled={busy}
               onClick={() => chooseKind(option)}
               className={cn(
-                'focus-ring rounded-xl border p-3 text-left transition-colors',
+                'focus-ring rounded-2xl border p-4 text-left transition-colors',
                 kind === option ? 'border-brand bg-brand/10' : 'border-line hover:bg-surface-raised',
               )}
             >
@@ -309,7 +309,7 @@ export default function ImportData() {
       </Card>
 
       <Card as="section" aria-labelledby="import-step-2">
-        <h2 id="import-step-2" className="mb-1 font-display text-lg font-semibold">{t('adminComms.import.step2')}</h2>
+        <h2 id="import-step-2" className="mb-1 font-display text-[1.25rem] font-medium leading-tight">{t('adminComms.import.step2')}</h2>
         <p className="mb-3 text-sm text-muted">
           {(() => {
             const required = IMPORT_COLUMNS[kind].filter((c) => c.required).map((c) => c.key).join(', ');
@@ -333,7 +333,7 @@ export default function ImportData() {
       </Card>
 
       <Card as="section" aria-labelledby="import-step-3">
-        <h2 id="import-step-3" className="mb-1 font-display text-lg font-semibold">{t('adminComms.import.step3')}</h2>
+        <h2 id="import-step-3" className="mb-1 font-display text-[1.25rem] font-medium leading-tight">{t('adminComms.import.step3')}</h2>
         <p className="mb-3 text-sm text-muted">{t('adminComms.import.step3Intro', { mb: Math.round(IMPORT_MAX_FILE_BYTES / 1024 / 1024) })}</p>
         <input
           ref={fileInput}
@@ -383,7 +383,7 @@ export default function ImportData() {
               ['ready', t('adminComms.import.filterReady', { count: summary.ready })],
               ['skip', t('adminComms.import.filterSkip', { count: summary.skip })],
             ] as Array<[Filter, string]>).map(([value, text]) => (
-              <Button key={value} size="sm" variant={filter === value ? 'primary' : 'ghost'} aria-pressed={filter === value} onClick={() => setFilter(value)}>{text}</Button>
+              <Button key={value} size="sm" variant={filter === value ? 'primary' : 'outline'} aria-pressed={filter === value} onClick={() => setFilter(value)} className="rounded-full px-4">{text}</Button>
             ))}
           </div>
           <DataTable

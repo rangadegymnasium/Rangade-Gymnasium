@@ -45,7 +45,7 @@ function useGymForm<T extends FieldValues>(schema: z.ZodType<T, T>, gym: Gym, to
 function SectionCard({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
     <Card as="section" className="mb-4">
-      <h2 className="font-display text-lg font-bold text-fg">{title}</h2>
+      <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{title}</h2>
       {description && <p className="mb-4 text-sm text-muted">{description}</p>}
       {children}
     </Card>
@@ -449,7 +449,7 @@ export function RolesSection() {
   const roleLabel = (role: 'admin' | 'staff' | 'member') => t(`adminComms.roles.names.${role}`);
   return (
     <SectionCard title={t('adminComms.roles.title')} description={t('adminComms.roles.description')}>
-      <div className="overflow-x-auto rounded-xl border border-line">
+      <div className="overflow-x-auto rounded-2xl border border-line">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">{t('adminComms.roles.caption')}</caption>
           <thead className="bg-surface-sunken text-xs text-muted">

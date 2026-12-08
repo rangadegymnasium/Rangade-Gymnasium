@@ -54,6 +54,8 @@ export const shell: Dictionary['shell'] = {
     searchLabel: 'नाम, मोबाइल या मेंबर ID से सदस्य खोजें',
     searchPlaceholder: 'नाम, मोबाइल या ID से सदस्य खोजें…',
     searchMembers: 'सदस्य खोजें',
+    quickNav: 'त्वरित मेनू',
+    more: 'और',
     closeSearch: 'सदस्य खोज बंद करें',
     settings: 'सेटिंग्स',
     nav: {

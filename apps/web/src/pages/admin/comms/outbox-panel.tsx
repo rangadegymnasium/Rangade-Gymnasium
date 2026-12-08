@@ -284,7 +284,7 @@ function AttemptsSheet({ item, onClose }: { item: OutboxRow | null; onClose: () 
             ) : (
               <ol className="space-y-2">
                 {q.data.map((a) => (
-                  <li key={a.id} className="rounded-xl border border-line p-3 text-sm">
+                  <li key={a.id} className="rounded-2xl border border-line p-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-fg">{t('adminComms.outbox.attemptN', { n: a.attempt_number })}</span>
                       <span className="tabular text-xs text-muted">{formatDateTime(a.attempted_at)}</span>

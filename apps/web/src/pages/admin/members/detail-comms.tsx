@@ -99,7 +99,7 @@ export function NotificationsTab({ member }: { member: MemberDetail }) {
       <Card as="section" aria-labelledby="prefs-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="prefs-title" className="font-display text-lg font-semibold">{t('adminMembers.comms.prefsTitle')}</h2>
+            <h2 id="prefs-title" className="font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.comms.prefsTitle')}</h2>
             <p className="text-sm text-muted">{t('adminMembers.comms.prefsDescription')}</p>
           </div>
           {prefs.data &&
@@ -135,7 +135,7 @@ export function NotificationsTab({ member }: { member: MemberDetail }) {
       </Card>
 
       <section aria-labelledby="outbox-title">
-        <h2 id="outbox-title" className="mb-2 font-display text-lg font-semibold">{t('adminMembers.comms.recentMessages')}</h2>
+        <h2 id="outbox-title" className="mb-2 font-display text-[1.25rem] font-medium leading-tight">{t('adminMembers.comms.recentMessages')}</h2>
         <DataTable caption={t('adminMembers.comms.recentMessages')} columns={outboxColumns} rows={outbox.data?.rows} getRowId={(n) => n.id} loading={outbox.isPending} error={outbox.error} onRetry={() => void outbox.refetch()} defaultSort={{ id: 'when', direction: 'desc' }} emptyTitle={t('adminMembers.comms.noMessages')} dense />
       </section>
 

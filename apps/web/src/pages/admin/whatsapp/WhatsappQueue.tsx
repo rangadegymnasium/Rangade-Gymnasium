@@ -344,7 +344,7 @@ function SendNextCard({ item, remaining, opened, onOpen, onSent, onSkip, sending
         <p className="font-display text-xl font-bold text-fg">{item.member_name}</p>
         <p className="text-sm text-muted tabular">{item.member_code} · {displayPhone(item.phone)}</p>
       </div>
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-sunken p-3 font-sans text-sm text-fg">{item.text}</pre>
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-2xl border border-line bg-surface-sunken p-3 font-sans text-sm text-fg">{item.text}</pre>
       {link?.truncated && <Notice tone="info">{t('adminComms.queue.shortened')}</Notice>}
       <RowActions link={link?.url ?? null} opened={opened} onOpen={onOpen} onSent={onSent} onSkip={onSkip}
         sending={sending} disabled={!online || sending} name={item.member_name} large />

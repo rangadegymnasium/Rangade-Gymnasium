@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, HandCoins, IndianRupee, RefreshCw } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, HandCoins, IndianRupee, RefreshCw, Wallet, WalletCards } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { gymToday, monthKey } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
@@ -19,9 +19,10 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import type { PayrollMonthRow } from '@/types/payroll';
-import { TotalsStrip, downloadText, errorText, toCsv, usePermissions, useUrlFilters } from '../finance/shared';
+import { downloadText, errorText, toCsv, usePermissions, useUrlFilters } from '../finance/shared';
 import { AdvancesDialog, SalaryDialog, type PayrollStaffRef } from './PayrollDialogs';
 import { PayslipSheet } from './PayslipSheet';
+import { KpiTiles } from '../ops/KpiTiles';
 import { PayslipStatusChip, invalidatePayroll, monthLabel, payTypeLabel } from './shared';
 
 type Action = { kind: 'salary'; staff: PayrollStaffRef } | { kind: 'advances' } | null;
@@ -141,11 +142,11 @@ export default function AdminPayroll() {
       )}
 
       {data && (
-        <TotalsStrip items={[
-          { label: t('adminFinance.payroll.workingDays'), value: <>{data.working_days}</> },
-          { label: t('adminFinance.payroll.gross'), value: formatINR(data.totals.gross_minor) },
-          { label: t('adminFinance.payroll.netPayable'), value: formatINR(data.totals.net_minor) },
-          { label: t('adminFinance.labels.paid'), value: <>{formatINR(data.totals.paid_minor)}</>, tone: data.totals.paid > 0 && data.totals.paid === data.totals.payslips ? 'positive' : 'default' },
+        <KpiTiles items={[
+          { label: t('adminFinance.payroll.workingDays'), value: <>{data.working_days}</>, icon: <CalendarDays /> },
+          { label: t('adminFinance.payroll.gross'), value: formatINR(data.totals.gross_minor), icon: <WalletCards />, tone: 'info' },
+          { label: t('adminFinance.payroll.netPayable'), value: formatINR(data.totals.net_minor), icon: <IndianRupee />, tone: 'accent' },
+          { label: t('adminFinance.labels.paid'), value: <>{formatINR(data.totals.paid_minor)}</>, icon: <Wallet />, tone: data.totals.paid > 0 && data.totals.paid === data.totals.payslips ? 'positive' : 'default' },
         ]} />
       )}
       {data && data.totals.payslips > 0 && (

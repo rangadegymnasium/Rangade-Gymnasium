@@ -120,7 +120,7 @@ export function TemplatesPanel() {
                     return tpl ? (
                       <TemplateRow key={channel} template={tpl} ownClick={ownClick} onEdit={() => setEditing(tpl)} onPreview={() => setPreviewing(tpl)} />
                     ) : (
-                      <div key={channel} className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line p-3 text-sm">
+                      <div key={channel} className="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-line p-3 text-sm">
                         <span className="flex items-center gap-2 text-muted">{channel === 'whatsapp' ? <MessageCircle aria-hidden className="size-4" /> : <Mail aria-hidden className="size-4" />}{channel === 'whatsapp' ? t('adminComms.templates.noWhatsapp') : t('adminComms.templates.noEmail')}</span>
                         <Button size="sm" variant="ghost" onClick={() => startNew(info, channel)} leftIcon={<Plus aria-hidden className="size-4" />}>{t('adminComms.shared.add')}</Button>
                       </div>
@@ -161,7 +161,7 @@ function TemplateRow({ template, ownClick, onEdit, onPreview }: { template: Noti
   const isWa = template.channel === 'whatsapp';
   const needsApproval = isWa && !ownClick;
   return (
-    <div className="rounded-xl border border-line p-3 text-sm">
+    <div className="rounded-2xl border border-line p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2 font-medium text-fg">
           {isWa ? <MessageCircle aria-hidden className="size-4" /> : <Mail aria-hidden className="size-4" />}

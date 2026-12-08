@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { CheckCircle2, FileText, IndianRupee, Wallet } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { formatINR } from '@/lib/money';
 import { formatDate, formatDateTime, financialYearFor, gymToday } from '@/lib/dates';
@@ -140,7 +141,7 @@ export default function AdminInvoices() {
         title={t('adminFinance.invoicesPage.title')}
         description={<T k="adminFinance.invoicesPage.description" values={{ example: <span className="tabular">{gym.data?.invoice_prefix ?? 'RG'}/{financialYearFor(gymToday())}/00001</span> }} />}
       />
-      <Tabs label={t('adminFinance.invoicesPage.sections')} value={values.tab} onValueChange={(tab) => set({ tab })}
+      <Tabs label={t('adminFinance.invoicesPage.sections')} value={values.tab} onValueChange={(tab) => set({ tab })} variant="pill" listClassName="sm:max-w-sm"
         items={[{ value: 'register', label: t('adminFinance.invoicesPage.register') }, { value: 'adjustments', label: t('adminFinance.invoicesPage.adjustments') }]} />
 
       <FilterBar
@@ -166,10 +167,10 @@ export default function AdminInvoices() {
           {totals && totals.count > 0 && (
             <TotalsStrip
               items={[
-                { label: t('adminFinance.invoicesPage.invoices'), value: totals.cancelled_count > 0 ? t('adminFinance.invoicesPage.countWithCancelled', { count: totals.count, cancelled: totals.cancelled_count }) : String(totals.count) },
-                { label: t('adminFinance.invoicesPage.billed'), value: formatINR(totals.total_minor) },
-                { label: t('adminFinance.labels.paid'), value: formatINR(totals.paid_minor), tone: 'positive' },
-                { label: t('adminFinance.labels.balance'), value: formatINR(totals.balance_minor), tone: totals.balance_minor > 0 ? 'warn' : 'default' },
+                { label: t('adminFinance.invoicesPage.invoices'), value: totals.cancelled_count > 0 ? t('adminFinance.invoicesPage.countWithCancelled', { count: totals.count, cancelled: totals.cancelled_count }) : String(totals.count), icon: <FileText /> },
+                { label: t('adminFinance.invoicesPage.billed'), value: formatINR(totals.total_minor), icon: <IndianRupee /> },
+                { label: t('adminFinance.labels.paid'), value: formatINR(totals.paid_minor), tone: 'positive', icon: <CheckCircle2 /> },
+                { label: t('adminFinance.labels.balance'), value: formatINR(totals.balance_minor), tone: totals.balance_minor > 0 ? 'warn' : 'default', icon: <Wallet /> },
               ]}
             />
           )}

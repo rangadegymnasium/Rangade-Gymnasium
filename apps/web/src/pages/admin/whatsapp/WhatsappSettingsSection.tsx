@@ -85,7 +85,7 @@ export function WhatsappSettingsSection({ gym }: { gym: Gym }) {
 
   return (
     <Card as="section" className="mb-4">
-      <h2 className="font-display text-lg font-bold text-fg">{t('adminComms.shared.whatsapp')}</h2>
+      <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminComms.shared.whatsapp')}</h2>
       <p className="mb-4 text-sm text-muted">{t('adminComms.waSettings.intro')}</p>
       <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-5">
         <RadioGroup

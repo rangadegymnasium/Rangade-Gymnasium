@@ -81,7 +81,7 @@ export function UpiSettingsSection({ gym }: { gym: Gym }) {
 
   return (
     <Card as="section" className="mb-4">
-      <h2 className="font-display text-lg font-bold text-fg">{t('adminFinance.upi.settingsTitle')}</h2>
+      <h2 className="font-display text-[1.25rem] font-medium leading-tight text-fg">{t('adminFinance.upi.settingsTitle')}</h2>
       <p className="mb-4 text-sm text-muted">{t('adminFinance.upi.settingsIntro')}</p>
       <Notice tone="info" title={t('adminFinance.upi.merchantTitle')} className="mb-4">
         {t('adminFinance.upi.merchantBody')}

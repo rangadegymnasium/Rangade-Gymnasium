@@ -305,7 +305,7 @@ function PlanDialog({ plan, taxEnabled, onClose }: { plan: MembershipPlan | null
         <Textarea label={t('adminFinance.labels.description')} optional rows={2} {...register('description')} error={errors.description?.message} />
 
         {taxEnabled ? (
-          <fieldset className="rounded-xl border border-line p-3">
+          <fieldset className="rounded-2xl border border-line p-3">
             <legend className="px-1 text-sm font-semibold text-fg">{t('adminFinance.labels.tax')}</legend>
             <div className="grid gap-4 sm:grid-cols-2">
               <Input label={t('adminFinance.plans.taxRatePercent')} inputMode="decimal" {...register('tax_rate_percent')} error={errors.tax_rate_percent?.message} hint={t('adminFinance.plans.taxRateHint')} />
@@ -321,7 +321,7 @@ function PlanDialog({ plan, taxEnabled, onClose }: { plan: MembershipPlan | null
           <p className="flex items-center gap-2 text-xs text-muted"><Tag aria-hidden className="size-4" /> {t('adminFinance.plans.taxFieldsHidden')}</p>
         )}
 
-        <fieldset className="rounded-xl border border-line p-3">
+        <fieldset className="rounded-2xl border border-line p-3">
           <legend className="px-1 text-sm font-semibold text-fg">{t('adminFinance.plans.freezeAndGrace')}</legend>
           <div className="grid gap-4 sm:grid-cols-2">
             <Checkbox label={t('adminFinance.plans.allowFreezes')} description={t('adminFinance.plans.allowFreezesHint')} {...register('freeze_allowed')} />
