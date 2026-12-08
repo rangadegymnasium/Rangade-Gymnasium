@@ -1,6 +1,6 @@
 {
   "name": "rangade-gymnasium",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "private": true,
   "description": "Rangade Gymnasium — role-based gym management application",
   "workspaces": [
