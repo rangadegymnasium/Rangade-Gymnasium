@@ -60,7 +60,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
 
   // Header
   page.drawRectangle({ x: 0, y: page.getHeight() - 154, width, height: 154, color: INK });
-  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46);
+  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46, gym.logo_url);
   page.drawText(gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: WHITE });
   page.drawText(`${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
     x: margin + 50,

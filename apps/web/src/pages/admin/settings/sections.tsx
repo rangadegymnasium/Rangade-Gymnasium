@@ -1,10 +1,10 @@
 import type React from 'react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, type DefaultValues, type FieldValues, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, CheckCircle2, DatabaseBackup, ImageOff, Minus } from 'lucide-react';
+import { Building2, CheckCircle2, DatabaseBackup, ImageOff, ImagePlus, Minus } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import type { GymUpdateInput } from '@/lib/api/types';
 import { userMessageForError } from '@/lib/api/errors';
@@ -14,6 +14,7 @@ import { ADMIN_PERMISSIONS, MEMBER_PERMISSIONS, STAFF_PERMISSIONS } from '@/lib/
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { Button, Card, Checkbox, Chip, DateInput, Fieldset, Input, LoadingState, Notice, QueryState, Select, Switch, Textarea, toast } from '@/components/ui';
 import type { AttendanceSettings, Gym, PaymentMode, RolePermissions } from '@/types/domain';
+import { GymLogoDialog } from '@/components/photo-dialogs';
 import { ALL_PAYMENT_MODES, GSTIN_RE, gymQueryKey, gymUpdateInput, paymentModeLabel, readSettings } from './gym-settings';
 
 const msg = (key: TKey) => ({ error: () => translateIn(getLanguage(), key) });
@@ -90,6 +91,7 @@ export function GymProfileSection({ gym }: { gym: Gym }) {
   const s = readSettings(gym);
   const t = useT();
   const save = useSaveGym(t('adminComms.profile.saved'));
+  const [logoOpen, setLogoOpen] = useState(false);
   const { register, handleSubmit, reset, formState: { errors, isDirty } } = useGymForm(profileSchema, gym, (g) => ({
     legal_name: g.legal_name, display_name: g.display_name, address_line1: g.address_line1, address_line2: g.address_line2 ?? '',
     city: g.city, state: g.state, postal_code: g.postal_code, phone: g.phone, email: g.email,
@@ -101,14 +103,17 @@ export function GymProfileSection({ gym }: { gym: Gym }) {
         legal_name: v.legal_name, display_name: v.display_name, address_line1: v.address_line1, address_line2: v.address_line2 || undefined,
         city: v.city, state: v.state, postal_code: v.postal_code, phone: v.phone, email: v.email,
       }, { support_phone: v.support_phone, support_email: v.support_email })))}>
-        <div className="mb-4 flex items-center gap-4">
-          <div className="flex size-16 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-sunken">
+        <div className="mb-4 flex flex-wrap items-center gap-4">
+          <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-sunken p-1">
             {gym.logo_url ? <img src={gym.logo_url} alt={t('adminComms.profile.logoAlt', { name: gym.display_name })} className="size-full object-contain" /> : <ImageOff aria-hidden className="size-6 text-muted" />}
           </div>
-          <div className="text-sm">
+          <div className="min-w-0 flex-1 text-sm">
             <p className="font-medium text-fg">{t('adminComms.profile.logo')}</p>
-            <p className="text-muted">{gym.logo_url ? t('adminComms.profile.logoUsed') : t('adminComms.profile.noLogo')} {t('adminComms.profile.logoLater')}</p>
+            <p className="text-muted">{gym.logo_url ? t('adminComms.profile.logoUsed') : t('adminComms.profile.noLogo')}</p>
           </div>
+          <Button type="button" variant="secondary" size="sm" leftIcon={<ImagePlus aria-hidden className="size-4" />} onClick={() => setLogoOpen(true)}>
+            {gym.logo_url ? t('photo.changeLogo') : t('photo.uploadLogo')}
+          </Button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label={t('adminComms.profile.legalNameLabel')} required hint={t('adminComms.profile.legalNameHint')} {...register('legal_name')} error={errors.legal_name?.message} />
@@ -127,6 +132,7 @@ export function GymProfileSection({ gym }: { gym: Gym }) {
         <p className="mt-3 text-xs text-muted">{t('adminComms.profile.facts', { country: gym.country, currency: gym.currency, tz: gym.timezone })}{s.member_id_prefix ? ` · ${t('adminComms.profile.memberPrefix', { prefix: s.member_id_prefix })}` : ''}</p>
         <SaveBar pending={save.isPending} dirty={isDirty} error={save.error} onReset={() => reset()} />
       </form>
+      <GymLogoDialog open={logoOpen} onOpenChange={setLogoOpen} gym={gym} queryKey={gymQueryKey} />
     </SectionCard>
   );
 }

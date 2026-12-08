@@ -24,8 +24,60 @@ export function loadLogoPng(fetchImpl: typeof fetch = globalThis.fetch): Promise
   return cached;
 }
 
-/** Draws the gym logo in a size×size box (bottom-left x,y). Falls back to the yellow "R" tile. */
-export async function drawBrandMark(doc: PDFDocument, page: PDFPage, bold: PDFFont, x: number, y: number, size: number): Promise<void> {
+const customCache = new Map<string, Promise<Uint8Array | null>>();
+
+/**
+ * The gym's uploaded logo (gyms.logo_url: WebP/PNG/JPEG public URL, or a data: URL in the demo) re-encoded as PNG
+ * bytes for pdf-lib (which cannot embed WebP). Null when it cannot be fetched or decoded (offline, tests).
+ */
+export function loadCustomLogoPng(url: string): Promise<Uint8Array | null> {
+  let pending = customCache.get(url);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        if (typeof window === 'undefined' || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return null;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const bitmap = await createImageBitmap(await res.blob());
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+        return png ? new Uint8Array(await png.arrayBuffer()) : null;
+      } catch {
+        return null;
+      }
+    })();
+    customCache.set(url, pending);
+    void pending.then((bytes) => { if (!bytes) customCache.delete(url); });
+  }
+  return pending;
+}
+
+/**
+ * Draws the gym logo in a size×size box (bottom-left x,y): the gym's uploaded logo when `logoUrl` is set and loads
+ * (aspect kept, centred), else the built-in logo, else the yellow "R" tile.
+ */
+export async function drawBrandMark(doc: PDFDocument, page: PDFPage, bold: PDFFont, x: number, y: number, size: number, logoUrl?: string | null): Promise<void> {
+  if (logoUrl) {
+    const custom = await loadCustomLogoPng(logoUrl);
+    if (custom) {
+      try {
+        const image = await doc.embedPng(custom);
+        const scale = Math.min(size / image.width, size / image.height);
+        const width = image.width * scale;
+        const height = image.height * scale;
+        page.drawImage(image, { x: x + (size - width) / 2, y: y + (size - height) / 2, width, height });
+        return;
+      } catch {
+        // fall back to the built-in logo
+      }
+    }
+  }
   const bytes = await loadLogoPng();
   if (bytes) {
     try {
@@ -44,4 +96,5 @@ export async function drawBrandMark(doc: PDFDocument, page: PDFPage, bold: PDFFo
 /** Test hook: forget the cached logo. */
 export function resetLogoCache(): void {
   cached = null;
+  customCache.clear();
 }

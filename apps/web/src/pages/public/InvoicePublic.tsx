@@ -23,7 +23,7 @@ export function publicInvoiceToPdfInput(data: PublicInvoice): { gym: Gym; invoic
   const gym = {
     id: '', legal_name: g.legal_name, display_name: g.display_name, address_line1: g.address_line1, address_line2: g.address_line2,
     city: g.city, state: g.state, postal_code: g.postal_code, country: g.country, phone: g.phone, email: g.email,
-    logo_url: null, timezone: 'Asia/Kolkata', currency: 'INR', gst_enabled: g.gst_enabled, gstin: g.gstin, gst_rate_bps: i.tax_rate_bps,
+    logo_url: g.logo_url ?? null, timezone: 'Asia/Kolkata', currency: 'INR', gst_enabled: g.gst_enabled, gstin: g.gstin, gst_rate_bps: i.tax_rate_bps,
     invoice_prefix: '', settings: {} as Gym['settings'],
   } satisfies Gym;
   const invoice: Invoice = {
@@ -119,7 +119,7 @@ function InvoiceSummary({ data, busy, onRun }: { data: PublicInvoice; busy: 'dow
   return (
     <>
       <header className="text-center">
-        <BrandLogo eager className="mx-auto mb-2 size-16" />
+        <BrandLogo eager src={gym.logo_url} className="mx-auto mb-2 size-16" />
         <h1 className="font-display text-2xl font-bold">{gym.display_name}</h1>
         <p className="text-xs text-muted">{[gym.address_line1, gym.address_line2, gym.city, gym.state, gym.postal_code].filter(Boolean).join(', ')}</p>
         <p className="break-anywhere text-xs text-muted tabular">{gym.phone} · {gym.email}{gym.gst_enabled && gym.gstin ? ` · GSTIN ${gym.gstin}` : ''}</p>

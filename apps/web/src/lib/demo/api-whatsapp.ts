@@ -357,7 +357,7 @@ export const demoInvoiceShareApi: InvoiceShareApi = {
       gym: {
         display_name: gym.display_name, legal_name: gym.legal_name, address_line1: gym.address_line1, address_line2: gym.address_line2,
         city: gym.city, state: gym.state, postal_code: gym.postal_code, country: gym.country, phone: gym.phone, email: gym.email,
-        gst_enabled: gym.gst_enabled, gstin: gym.gst_enabled ? gym.gstin : null,
+        gst_enabled: gym.gst_enabled, gstin: gym.gst_enabled ? gym.gstin : null, logo_url: gym.logo_url ?? null,
       },
       invoice: {
         invoice_no: invoice.invoice_no, financial_year: invoice.financial_year, invoice_date: invoice.invoice_date, status: invoice.status,

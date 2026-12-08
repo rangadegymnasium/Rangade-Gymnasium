@@ -83,6 +83,7 @@ export function toAuthUser(profile: DemoProfile): AuthUser {
     staff_id: profile.staff_id,
     permissions: permissionsFor(profile),
     preferred_language: profile.preferred_language ?? null,
+    avatar_url: profile.avatar_url ?? null,
   };
 }
 

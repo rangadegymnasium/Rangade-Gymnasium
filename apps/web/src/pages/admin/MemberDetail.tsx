@@ -2,7 +2,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, FilePlus2, GitMerge, History, KeyRound, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Ban, Camera, FilePlus2, GitMerge, History, KeyRound, MoreHorizontal, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
@@ -38,6 +38,7 @@ import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms'
 import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
 import { canImportData } from '@/lib/imports/csv';
+import { MemberPhotoDialog } from '@/components/photo-dialogs';
 import { LoginPasswordDialog } from './ops/LoginCredentials';
 import { ChangeDatesDialog } from './finance/ChangeDatesDialog';
 
@@ -51,7 +52,7 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'edit' | 'change-dates' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
+  const [dialog, setDialog] = useState<'photo' | 'edit' | 'change-dates' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
   const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
@@ -110,7 +111,21 @@ export default function AdminMemberDetail() {
         backLabel={t('adminMembers.common.members')}
         title={
           <span className="flex items-center gap-3">
-            <Avatar name={m.full_name} size="lg" src={m.photo_url ?? undefined} />
+            {isAdmin && !merged ? (
+              <button
+                type="button"
+                onClick={() => setDialog('photo')}
+                className="focus-ring group relative shrink-0 rounded-full"
+              >
+                <Avatar name={m.full_name} size="lg" src={m.photo_url} />
+                <span aria-hidden className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full border-2 border-canvas bg-brand text-ink group-hover:bg-brand-400">
+                  <Camera className="size-3.5" />
+                </span>
+                <span className="sr-only">{t('photo.changePhotoOf', { name: m.full_name })}</span>
+              </button>
+            ) : (
+              <Avatar name={m.full_name} size="lg" src={m.photo_url} />
+            )}
             <span className="min-w-0">
               {m.full_name}
               <span className="block text-sm font-medium tabular text-muted">{m.member_code}</span>
@@ -219,6 +234,15 @@ export default function AdminMemberDetail() {
       </div>
 
       <EditProfileDialog member={m} open={dialog === 'edit'} onOpenChange={(o) => setDialog(o ? 'edit' : null)} />
+      {isAdmin && (
+        <MemberPhotoDialog
+          open={dialog === 'photo'}
+          onOpenChange={(o) => setDialog(o ? 'photo' : null)}
+          memberId={m.id}
+          name={m.full_name}
+          current={m.photo_url}
+        />
+      )}
       {m.current_membership && (
         <ChangeDatesDialog membership={m.current_membership} open={dialog === 'change-dates'} onOpenChange={(o) => setDialog(o ? 'change-dates' : null)} />
       )}

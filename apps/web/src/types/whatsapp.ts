@@ -123,6 +123,8 @@ export interface PublicInvoice {
     email: string;
     gst_enabled: boolean;
     gstin: string | null;
+    /** Public URL of the gym's uploaded logo (branding bucket, 11.14); absent/null = built-in logo. */
+    logo_url?: string | null;
   };
   invoice: {
     invoice_no: string;

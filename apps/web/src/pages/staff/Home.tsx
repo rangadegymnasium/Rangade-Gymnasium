@@ -30,7 +30,7 @@ import { AttendanceHeroCard, OPEN_TASK_STATUSES, firstName, staffKeys, taskTypeL
 
 export default function StaffHome() {
   const t = useT();
-  const { user } = useAuth();
+  const { user, avatarUrl } = useAuth();
   const navigate = useNavigate();
   const [term, setTerm] = useState('');
   const tasksQuery = useQuery({ queryKey: staffKeys.tasks, queryFn: () => api.tasks.list({ status: 'all' }) });
@@ -84,7 +84,7 @@ export default function StaffHome() {
 
   return (
     <div className="space-y-6">
-      <GreetingHeader name={firstName(user?.display_name)} subtitle={todayLine()} right={<Avatar name={user?.display_name} size="lg" />} />
+      <GreetingHeader name={firstName(user?.display_name)} subtitle={todayLine()} right={<Avatar name={user?.display_name} src={avatarUrl} size="lg" />} />
 
       {/* lg+: attendance, search and shortcuts on the left; follow-ups and notices on the right. */}
       <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">

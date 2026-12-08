@@ -11,6 +11,13 @@ interface AuthContextValue {
   user: AuthUser | null;
   gymName: string;
   gym: Gym | null;
+  /**
+   * The signed-in user's own photo reference (profiles.avatar_url, or members.photo_url for members). Pass it to
+   * <Avatar src> (private-bucket references are signed there). Call refresh() after changing it.
+   */
+  avatarUrl: string | null;
+  /** The gym's uploaded logo (public URL), or null to use the built-in logo. */
+  logoUrl: string | null;
   /** Set when the server stops recognising an active session (suspended, deactivated, revoked). */
   signedOutReason: SignedOutReason;
   loading: boolean;
@@ -110,6 +117,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user: state?.user ?? null,
     gymName: state?.gym?.display_name ?? 'Rangade Gymnasium',
     gym: state?.gym ?? null,
+    avatarUrl: state?.user?.avatar_url ?? state?.member?.photo_url ?? null,
+    logoUrl: state?.gym?.logo_url ?? null,
     signedOutReason,
     loading,
     refresh,

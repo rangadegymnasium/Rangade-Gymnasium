@@ -7,6 +7,7 @@ import type { BodyApi } from '@/types/body';
 import type { ActivityApi } from '@/types/activity';
 import type { GoalsApi } from '@/types/goals';
 import type { PublicSiteApi } from '@/types/public-site';
+import type { PhotosApi } from '@/types/photos';
 import type { InvoiceShareApi, WhatsappApi } from '@/types/whatsapp';
 import type {
   AccountStatus,
@@ -395,4 +396,6 @@ export interface AppApi {
   goals: GoalsApi;
   /** Daily steps (finished days logged once; today stays on the phone) and water intake: a member's own data only. */
   activity: ActivityApi;
+  /** Gym logo and profile/member photos: compressed images in Supabase Storage, references in rows (11.14). */
+  photos: PhotosApi;
 }

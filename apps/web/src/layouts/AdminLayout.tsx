@@ -7,6 +7,7 @@ import {
   BarChart3,
   BellRing,
   MessageCircle,
+  Camera,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
@@ -34,6 +35,7 @@ import { useDocumentTheme } from '@/hooks/useDocumentTheme';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { Avatar, IconButton, LoadingState, Sheet, cn } from '@/components/ui';
 import { BrandLogo } from '@/components/brand-logo';
+import { MyPhotoDialog } from '@/components/photo-dialogs';
 import { displayLoginId } from '@/lib/login-id';
 import { applyWebUpdate, openExternalUrl, useAppUpdate } from '@/app/app-update';
 import { appUpdateMessage } from '@/components/app-update-row';
@@ -197,9 +199,10 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
 
 function Brand({ collapsed, gymName }: { collapsed: boolean; gymName: string }) {
   const t = useT();
+  const { logoUrl } = useAuth();
   return (
     <Link to="/admin" className={cn('focus-ring flex min-h-11 min-w-11 items-center gap-3 rounded-xl', collapsed && 'justify-center')} aria-label={collapsed ? t('shell.admin.dashboardOf', { gym: gymName }) : undefined}>
-      <BrandLogo eager className="size-10" />
+      <BrandLogo eager src={logoUrl} className="size-10" />
       {!collapsed && (
         <span className="min-w-0 leading-tight">
           <span className="block truncate font-display text-base font-bold text-fg">Rangade</span>
@@ -278,31 +281,39 @@ function AppVersionMenuItems() {
 }
 
 function UserMenu() {
-  const { user, signOut } = useAuth();
+  const { user, avatarUrl, signOut } = useAuth();
   const navigate = useNavigate();
   const t = useT();
   const language = useLanguage();
   const changeLanguage = useChangeLanguage();
+  const [photoOpen, setPhotoOpen] = useState(false);
   const roleKey = `shell.roles.${user?.role ?? ''}`;
   return (
+    <>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <button type="button" className="focus-ring flex min-h-11 items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-surface-raised">
           {/* Name comes from content (no aria-label) so it always includes the visible name (WCAG 2.5.3). */}
           <span className="sr-only">{t('shell.accountMenu')}</span>
-          <Avatar name={user?.display_name} size="sm" />
+          <Avatar name={user?.display_name} src={avatarUrl} size="sm" />
           <span className="hidden max-w-[10rem] truncate text-sm font-medium text-fg md:block">{user?.display_name}</span>
           <ChevronDown aria-hidden className="hidden size-4 text-muted md:block" />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={8} className="theme-dark member-shell z-[70] min-w-56 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-lift animate-fade-in">
-          <div className="px-3 py-2">
-            <p className="truncate text-sm font-semibold">{user?.display_name}</p>
-            <p className="truncate text-xs text-muted">{displayLoginId(user?.email)}</p>
-            <p className="mt-0.5 text-xs capitalize text-muted">{hasKey(roleKey) ? translateIn(language, roleKey) : user?.role}</p>
+          <div className="flex items-center gap-3 px-3 py-2">
+            <Avatar name={user?.display_name} src={avatarUrl} size="md" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">{user?.display_name}</p>
+              <p className="truncate text-xs text-muted">{displayLoginId(user?.email)}</p>
+              <p className="mt-0.5 text-xs capitalize text-muted">{hasKey(roleKey) ? translateIn(language, roleKey) : user?.role}</p>
+            </div>
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
+          <DropdownMenu.Item onSelect={() => setPhotoOpen(true)} className={menuItemClass}>
+            <Camera aria-hidden className="size-4 text-muted" /> {t('photo.myPhotoMenu')}
+          </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => navigate('/admin/settings')} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm outline-none data-[highlighted]:bg-surface-raised">
             <Settings aria-hidden className="size-4 text-muted" /> {t('shell.admin.settings')}
           </DropdownMenu.Item>
@@ -323,6 +334,8 @@ function UserMenu() {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    <MyPhotoDialog open={photoOpen} onOpenChange={setPhotoOpen} />
+    </>
   );
 }
 

@@ -12870,7 +12870,7 @@ begin
 
   return jsonb_build_object(
     'gym', jsonb_build_object(
-      'display_name', v_gym.display_name, 'legal_name', v_gym.legal_name,
+      'display_name', v_gym.display_name, 'legal_name', v_gym.legal_name, 'logo_url', v_gym.logo_url,
       'address_line1', v_gym.address_line1, 'address_line2', v_gym.address_line2,
       'city', v_gym.city, 'state', v_gym.state, 'postal_code', v_gym.postal_code, 'country', v_gym.country,
       'phone', coalesce(nullif(v_gym.settings ->> 'support_phone', ''), v_gym.phone),
@@ -23405,3 +23405,182 @@ grant execute on function public.activity_log_steps(jsonb) to authenticated;
 grant execute on function public.activity_add_water(date, integer) to authenticated;
 grant execute on function public.activity_set_goals(integer, integer) to authenticated;
 -- end 11.13
+
+-- ===========================================================================
+-- 11.14 Logo and profile photos (owner, 2026-12-08)
+-- Images are compressed on the phone/browser (small WebP) and stored in Supabase
+-- Storage, never in table rows. Rows keep only a short reference:
+--   gyms.logo_url        public URL in the 'branding' bucket (shown on public invoices)
+--   profiles.avatar_url  'profile-photos/<gym>/<user>/<file>' or 'member-photos/<gym>/<member>/<file>'
+--   members.photo_url    'member-photos/<gym>/<member>/<file>'
+-- ===========================================================================
+do $$
+begin
+  if to_regclass('storage.buckets') is null or to_regclass('storage.objects') is null then
+    raise notice 'storage schema not present; skipping 11.14 buckets';
+    return;
+  end if;
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values
+    ('branding', 'branding', true, 524288, array['image/webp', 'image/png', 'image/jpeg']),
+    ('profile-photos', 'profile-photos', false, 524288, array['image/webp', 'image/jpeg', 'image/png'])
+  on conflict (id) do update set public = excluded.public,
+    file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+  -- Compressed photos are small; keep member photos tight too.
+  update storage.buckets set file_size_limit = 524288, allowed_mime_types = array['image/webp', 'image/jpeg', 'image/png']
+  where id = 'member-photos';
+
+  -- branding: anyone can read (public bucket); only the gym's admins write their own folder.
+  execute 'drop policy if exists rangade_branding_write on storage.objects';
+  execute $p$create policy rangade_branding_write on storage.objects for insert to authenticated
+    with check (bucket_id = 'branding' and (select public.is_admin())
+      and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+  execute 'drop policy if exists rangade_branding_update on storage.objects';
+  execute $p$create policy rangade_branding_update on storage.objects for update to authenticated
+    using (bucket_id = 'branding' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)
+    with check (bucket_id = 'branding' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+  execute 'drop policy if exists rangade_branding_delete on storage.objects';
+  execute $p$create policy rangade_branding_delete on storage.objects for delete to authenticated
+    using (bucket_id = 'branding' and (select public.is_admin()) and (storage.foldername(name))[1] = (select public.current_gym_id())::text)$p$;
+
+  -- profile-photos (staff and admins): the gym's staff/admins can see them; each user writes only their own folder.
+  execute 'drop policy if exists rangade_profile_photos_read on storage.objects';
+  execute $p$create policy rangade_profile_photos_read on storage.objects for select to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and ((select public.is_admin()) or (select public.is_staff()) or (storage.foldername(name))[2] = (select auth.uid())::text))$p$;
+  execute 'drop policy if exists rangade_profile_photos_write on storage.objects';
+  execute $p$create policy rangade_profile_photos_write on storage.objects for insert to authenticated
+    with check (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select auth.uid())::text)$p$;
+  execute 'drop policy if exists rangade_profile_photos_update on storage.objects';
+  execute $p$create policy rangade_profile_photos_update on storage.objects for update to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select auth.uid())::text)
+    with check (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select auth.uid())::text)$p$;
+  execute 'drop policy if exists rangade_profile_photos_delete on storage.objects';
+  execute $p$create policy rangade_profile_photos_delete on storage.objects for delete to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and ((storage.foldername(name))[2] = (select auth.uid())::text or (select public.is_admin())))$p$;
+
+  -- member-photos: members may also upload/replace/remove photos in their own member folder.
+  execute 'drop policy if exists rangade_member_photos_self_write on storage.objects';
+  execute $p$create policy rangade_member_photos_self_write on storage.objects for insert to authenticated
+    with check (bucket_id = 'member-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select public.current_member_id())::text)$p$;
+  execute 'drop policy if exists rangade_member_photos_self_update on storage.objects';
+  execute $p$create policy rangade_member_photos_self_update on storage.objects for update to authenticated
+    using (bucket_id = 'member-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select public.current_member_id())::text)
+    with check (bucket_id = 'member-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select public.current_member_id())::text)$p$;
+  execute 'drop policy if exists rangade_member_photos_self_delete on storage.objects';
+  execute $p$create policy rangade_member_photos_self_delete on storage.objects for delete to authenticated
+    using (bucket_id = 'member-photos' and (storage.foldername(name))[1] = (select public.current_gym_id())::text
+      and (storage.foldername(name))[2] = (select public.current_member_id())::text)$p$;
+end;
+$$;
+
+-- A reference must point into the caller's gym and the right folder; no URLs, no '..'.
+create or replace function image_ref_valid_internal(p_ref text, p_bucket text, p_owner uuid)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select p_ref is not null and length(p_ref) <= 300 and position('..' in p_ref) = 0
+    and p_ref ~ ('^' || p_bucket || '/[0-9a-f-]{36}/' || p_owner::text || '/[A-Za-z0-9._-]{1,80}\.(webp|jpg|jpeg|png)$')
+$$;
+
+-- Signed-in user sets or clears their own photo. Members use member-photos (also sets members.photo_url so
+-- the desk sees it); staff/admins use profile-photos.
+create or replace function profile_set_my_photo(p_ref text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_gym uuid := current_gym_id();
+  v_member_id uuid := current_member_id();
+  v_ref text := nullif(trim(p_ref), '');
+begin
+  if v_uid is null or v_gym is null then perform app_error('FORBIDDEN', 'Sign in to change your photo.'); end if;
+  if v_ref is not null then
+    if v_member_id is not null then
+      if not image_ref_valid_internal(v_ref, 'member-photos', v_member_id) or split_part(v_ref, '/', 2) <> v_gym::text then
+        perform app_error('VALIDATION', 'That photo could not be saved. Try again.');
+      end if;
+    elsif not image_ref_valid_internal(v_ref, 'profile-photos', v_uid) or split_part(v_ref, '/', 2) <> v_gym::text then
+      perform app_error('VALIDATION', 'That photo could not be saved. Try again.');
+    end if;
+  end if;
+  update profiles set avatar_url = v_ref, updated_at = now() where id = v_uid;
+  if v_member_id is not null then
+    update members set photo_url = v_ref, updated_at = now() where id = v_member_id;
+  end if;
+  perform write_audit(case when v_ref is null then 'profile.photo_removed' else 'profile.photo_updated' end,
+    'profile', v_uid, null, jsonb_build_object('member_id', v_member_id));
+  return jsonb_build_object('avatar_url', v_ref);
+end;
+$$;
+
+-- Admin sets or clears a member's photo (e.g. taken at the desk).
+create or replace function admin_set_member_photo(p_member_id uuid, p_ref text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_member members;
+  v_ref text := nullif(trim(p_ref), '');
+begin
+  perform assert_admin();
+  select * into v_member from members where id = p_member_id and gym_id = current_gym_id();
+  if not found then perform app_error('NOT_FOUND', 'Member not found.'); end if;
+  if v_ref is not null and (not image_ref_valid_internal(v_ref, 'member-photos', v_member.id)
+      or split_part(v_ref, '/', 2) <> v_member.gym_id::text) then
+    perform app_error('VALIDATION', 'That photo could not be saved. Try again.');
+  end if;
+  update members set photo_url = v_ref, updated_at = now() where id = v_member.id;
+  if v_member.auth_user_id is not null then
+    update profiles set avatar_url = v_ref, updated_at = now() where id = v_member.auth_user_id;
+  end if;
+  perform write_audit(case when v_ref is null then 'member.photo_removed' else 'member.photo_updated' end,
+    'member', v_member.id, null, null);
+  return jsonb_build_object('photo_url', v_ref);
+end;
+$$;
+
+-- Admin sets or clears the gym logo (public URL of an object in the gym's 'branding' folder).
+create or replace function admin_set_gym_logo(p_url text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_gym uuid := current_gym_id();
+  v_url text := nullif(trim(p_url), '');
+begin
+  perform assert_admin();
+  if v_url is not null and (length(v_url) > 500
+      or v_url !~ ('^https://[A-Za-z0-9.-]+(:[0-9]+)?/storage/v1/object/public/branding/' || v_gym::text || '/[A-Za-z0-9._-]{1,80}\.(webp|png|jpg|jpeg)$')) then
+    perform app_error('VALIDATION', 'That logo could not be saved. Try again.');
+  end if;
+  update gyms set logo_url = v_url, updated_at = now() where id = v_gym;
+  perform write_audit(case when v_url is null then 'settings.logo_removed' else 'settings.logo_updated' end, 'gym', v_gym, null, null);
+  return jsonb_build_object('logo_url', v_url);
+end;
+$$;
+
+revoke all on function public.image_ref_valid_internal(text, text, uuid) from public, anon, authenticated;
+revoke all on function public.profile_set_my_photo(text) from public, anon;
+revoke all on function public.admin_set_member_photo(uuid, text) from public, anon;
+revoke all on function public.admin_set_gym_logo(text) from public, anon;
+grant execute on function public.profile_set_my_photo(text) to authenticated;
+grant execute on function public.admin_set_member_photo(uuid, text) to authenticated;
+grant execute on function public.admin_set_gym_logo(text) to authenticated;
+-- end 11.14

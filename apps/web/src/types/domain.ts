@@ -141,6 +141,11 @@ export interface AuthUser {
   permissions: RolePermissions;
   /** App language chosen by this user (11.12); null/absent = never chosen (English). */
   preferred_language?: 'en' | 'hi' | 'mr' | null;
+  /**
+   * Own photo (profiles.avatar_url, 11.14): a 'bucket/path' reference in a private bucket, an http(s) URL from an
+   * import, or (demo) a data: URL. Display with useImageRef / <Avatar src>.
+   */
+  avatar_url?: string | null;
 }
 
 export interface RolePermissions {

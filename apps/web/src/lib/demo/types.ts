@@ -42,6 +42,8 @@ export interface DemoProfile {
   permissions?: Partial<RolePermissions>;
   /** App language (profiles.preferred_language); absent = never chosen. */
   preferred_language?: 'en' | 'hi' | 'mr' | null;
+  /** Own photo (profiles.avatar_url); the demo stores the compressed image as a data: URL. */
+  avatar_url?: string | null;
 }
 
 export interface AttendanceCorrection {

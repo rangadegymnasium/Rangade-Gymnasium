@@ -29,7 +29,7 @@ export async function buildReceiptPdf(input: ReceiptPdfInput): Promise<Uint8Arra
   const margin = 48;
 
   page.drawRectangle({ x: 0, y: page.getHeight() - 154, width, height: 154, color: INK });
-  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46);
+  await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46, gym.logo_url);
   page.drawText(gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: rgb(1, 1, 1) });
   page.drawText(`${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
     x: margin + 50, y: page.getHeight() - 76, size: 8.5, font, color: rgb(0.72, 0.75, 0.74),

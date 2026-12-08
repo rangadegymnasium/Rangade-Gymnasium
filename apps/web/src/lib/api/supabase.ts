@@ -13,6 +13,7 @@ import { createSupabaseBodyApi } from '@/lib/api/modules/body';
 import { createSupabaseActivityApi } from '@/lib/api/modules/activity';
 import { createSupabaseGoalsApi } from '@/lib/api/modules/goals';
 import { createSupabasePublicSiteApi } from '@/lib/api/modules/public-site';
+import { createSupabasePhotosApi } from '@/lib/api/modules/photos';
 import { createSupabaseInvoiceShareApi, createSupabaseWhatsappApi } from '@/lib/api/modules/whatsapp';
 import type { AdjustmentFilters, AppApi, DispatchResult, PrivacyRequestFilters, SecurityEventFilters, GymUpdateInput, MemberProfileUpdate, NotificationPreferenceInput, PdfResult, ReportFilters, SchedulerResult, TaskInput } from '@/lib/api/types';
 import type {
@@ -158,7 +159,17 @@ async function bootstrapSession(): Promise<AuthSessionState> {
   if (sessionError) throw toApiError(sessionError);
   if (!sessionData.session) return { user: null, gym: null, member: null, staff: null };
   const state = await rpc<AuthSessionState>('app_bootstrap');
-  return state ?? { user: null, gym: null, member: null, staff: null };
+  if (!state) return { user: null, gym: null, member: null, staff: null };
+  if (state.user && state.user.avatar_url === undefined) {
+    // app_bootstrap does not return the photo: read it from the user's own profile row (RLS: id = auth.uid()).
+    try {
+      const { data } = await getClient().from('profiles').select('avatar_url').eq('id', state.user.id).maybeSingle();
+      state.user = { ...state.user, avatar_url: (data as { avatar_url?: string | null } | null)?.avatar_url ?? null };
+    } catch {
+      state.user = { ...state.user, avatar_url: null };
+    }
+  }
+  return state;
 }
 
 async function membershipById(id: string): Promise<Membership> {
@@ -561,4 +572,5 @@ export const supabaseApi: AppApi = {
   body: createSupabaseBodyApi(rpc),
   goals: createSupabaseGoalsApi(rpc),
   activity: createSupabaseActivityApi(rpc),
+  photos: createSupabasePhotosApi(rpc, getClient),
 };

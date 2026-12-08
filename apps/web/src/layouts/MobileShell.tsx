@@ -81,7 +81,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
   useDocumentTheme('dark');
   const t = useT();
   const language = useLanguage();
-  const { user, gymName, signOut } = useAuth();
+  const { user, gymName, avatarUrl, logoUrl, signOut } = useAuth();
   const labelOf = (item: { label: string; labelKey?: TKey }) => (item.labelKey ? translateIn(language, item.labelKey) : item.label);
   const roleKey = `shell.roles.${user?.role ?? ''}`;
   const role = hasKey(roleKey) ? translateIn(language, roleKey) : roleLabel;
@@ -110,7 +110,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
         <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] short:h-12 md:max-w-3xl lg:max-w-5xl">
           {/* No aria-label: the accessible name must contain the visible text (WCAG 2.5.3, voice control). */}
           <Link to={homePath} className="focus-ring flex min-h-11 items-center gap-2 rounded-xl">
-            <BrandLogo eager className="size-9" />
+            <BrandLogo eager src={logoUrl} className="size-9" />
             <span className="leading-tight">
               <span className="block font-display text-[15px] font-bold">Rangade</span>
               <span className="block text-[11px] text-muted">{role}<span className="sr-only"> {t('shell.homeOf', { gym: gymName })}</span></span>
@@ -126,7 +126,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
               aria-haspopup="dialog"
               className="focus-ring flex size-11 items-center justify-center rounded-full"
             >
-              <Avatar name={user?.display_name} size="sm" />
+              <Avatar name={user?.display_name} src={avatarUrl} size="sm" />
               <span className="sr-only">{t('shell.accountMenu')}</span>
             </button>
           </div>
@@ -177,7 +177,7 @@ export function MobileShell({ tabs, roleLabel, homePath, notificationsPath, noti
 
       <Sheet open={accountOpen} onOpenChange={setAccountOpen} side="bottom" title={t('shell.account')}>
         <div className="flex items-center gap-3 pb-4">
-          <Avatar name={user?.display_name} size="lg" />
+          <Avatar name={user?.display_name} src={avatarUrl} size="lg" />
           <div className="min-w-0">
             <p className="truncate font-display text-lg font-semibold">{user?.display_name}</p>
             <p className="truncate text-sm text-muted">{displayLoginId(user?.email)}</p>

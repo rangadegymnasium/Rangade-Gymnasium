@@ -14,6 +14,7 @@ import { adminComms } from './adminComms';
 import { adminOps } from './adminOps';
 import { shared } from './shared';
 import { activity } from './activity';
+import { photo } from './photo';
 
 /** मराठी (Marathi). Loaded on demand as its own chunk. Same namespaces as ../en/index.ts. */
 const mr: Dictionary = {
@@ -32,6 +33,7 @@ const mr: Dictionary = {
   adminOps,
   shared,
   activity,
+  photo,
 };
 
 export default mr;

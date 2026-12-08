@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, ChevronRight, FileLock2, HeartPulse, KeyRound, LogOut, PauseCircle, PencilLine, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Camera, ChevronRight, FileLock2, HeartPulse, KeyRound, LogOut, PauseCircle, PencilLine, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/app/auth-context';
 import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
@@ -40,6 +40,7 @@ import type { Member, NotificationPreferences, PrivacyRequestType } from '@/type
 import type { NotificationPreferenceInput } from '@/lib/api/types';
 import { AppUpdateRow } from '@/components/app-update-row';
 import { LanguageSection } from '@/components/language-picker';
+import { MyPhotoDialog } from '@/components/photo-dialogs';
 import { glowCta, memberKeys, usePortalSummary } from './shared';
 
 type ProfileValues = z.infer<typeof memberProfileSchema>;
@@ -128,6 +129,7 @@ const detailTile = 'min-w-0 rounded-[20px] border border-white/5 bg-surface-rais
 function IdentityCard({ member }: { member: Member }) {
   const t = useT();
   const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const years = age(member.date_of_birth);
   return (
     <section aria-label={t('member.profile.yourDetails')} className="relative overflow-hidden rounded-[28px] border border-white/5 bg-surface p-5">
@@ -135,14 +137,18 @@ function IdentityCard({ member }: { member: Member }) {
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-member-glow opacity-[0.12]" />
       <div className="relative flex items-center gap-4">
         <span className="shrink-0 rounded-full bg-member-glow p-[3px]">
-          <span className="block rounded-full bg-surface p-0.5"><Avatar name={member.full_name} size="xl" /></span>
+          <span className="block rounded-full bg-surface p-0.5"><Avatar name={member.full_name} src={member.photo_url} size="xl" /></span>
         </span>
         <div className="min-w-0">
           <p className="break-words font-display text-[1.6rem] font-semibold leading-tight">{member.full_name}</p>
           <p className="text-sm text-muted tabular">{member.member_code}</p>
           <div className="mt-1.5"><StatusChip status={member.status} kind="member" /></div>
+          <Button size="sm" variant="ghost" className="-ml-3 mt-1 rounded-full text-fg" leftIcon={<Camera aria-hidden className="size-4" />} onClick={() => setPhotoOpen(true)}>
+            {member.photo_url ? t('photo.changePhoto') : t('photo.addPhoto')}
+          </Button>
         </div>
       </div>
+      <MyPhotoDialog open={photoOpen} onOpenChange={setPhotoOpen} />
       <dl className="relative mt-5 grid grid-cols-2 gap-3 text-sm">
         <div className={detailTile}>
           <dt className="text-xs text-muted">{t('member.health.mobile')}</dt>

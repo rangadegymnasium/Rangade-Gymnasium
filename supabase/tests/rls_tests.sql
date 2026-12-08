@@ -2898,6 +2898,8 @@ declare
     'goal_checkin_save(uuid, jsonb)', 'goal_checkin_delete(uuid)', 'goal_notifications_my()', 'goal_list_for_member(uuid)',
     -- 11.13 steps and water intake (members: own data only)
     'activity_my_range(date, date)', 'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)',
+    -- 11.14: logo and profile photos
+    'admin_set_gym_logo(text)', 'admin_set_member_photo(uuid, text)', 'profile_set_my_photo(text)',
     -- 11.7 staff salary and payroll
     'staff_salary_list(uuid)', 'staff_salary_save(uuid, jsonb)',
     'salary_advance_list(uuid)', 'salary_advance_create(jsonb)', 'salary_advance_cancel(uuid, text)',
@@ -3956,12 +3958,14 @@ declare
     -- 11.11: members list their own goals and in-app goal reminders
     'goal_my_list()', 'goal_notifications_my()',
     -- 11.13: members read and change their own steps, water and goals (no member-id argument)
-    'activity_my_range(date, date)', 'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)'];
+    'activity_my_range(date, date)', 'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)',
+    -- 11.14: own profile photo
+    'profile_set_my_photo(text)'];
   v_member_mutate text[] := array[
     'member_portal_privacy_submit(text, text)', 'member_portal_request_renewal(text)', 'member_portal_support_request(text, text)',
     'member_portal_update_preferences(jsonb)', 'member_portal_update_profile(jsonb)',
     -- 11.13: own daily activity row / own goals
-    'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)'];
+    'activity_log_steps(jsonb)', 'activity_add_water(date, integer)', 'activity_set_goals(integer, integer)', 'profile_set_my_photo(text)'];
   -- SOP 2: staff work with member records, attendance, notes and tasks; no finance,
   -- health (without permission), settings, roles or reports.
   v_staff_ok text[] := array[
@@ -3978,11 +3982,11 @@ declare
     -- 11.9: staff read the timetable (trainers also manage it; the catalogue's arguments never succeed in writing)
     'timetable_list(jsonb)',
     -- 11.11: read-only view of a member's goals (weight goals only with health access)
-    'goal_list_for_member(uuid)'];
+    'goal_list_for_member(uuid)', 'profile_set_my_photo(text)'];
   v_staff_mutate text[] := array[
     'attendance_check_in()', 'attendance_check_out()', 'member_create(jsonb)', 'member_note_add(uuid, text, text)',
     'member_update(uuid, jsonb)', 'task_create(jsonb)', 'task_escalate(uuid, text)', 'task_reschedule(uuid, date, text)',
-    'task_update_status(uuid, task_status)'];
+    'task_update_status(uuid, task_status)', 'profile_set_my_photo(text)'];
   -- suspended accounts: only data-free helpers (gym-scoped lists resolve to no gym and return nothing)
   v_suspended_ok text[] := array['attendance_history(uuid, date, date)', 'attendance_today()', 'task_list(jsonb)'];
   v_bad text;
@@ -7650,5 +7654,105 @@ begin
     raise exception '11.13: merge did not move activity correctly';
   end if;
   raise notice '11.13 steps and water intake: ok';
+end $$;
+rollback;
+
+-- ===========================================================================
+-- 11.14 Logo and profile photos: own photo only, refs must point into the
+-- caller's gym and own folder, admin-only member photos and logo.
+-- ===========================================================================
+begin;
+create function pg_temp.t1114_err(p_sql text) returns text language plpgsql as $f$
+begin
+  execute p_sql;
+  return null;
+exception
+  when insufficient_privilege then return 'DENIED';
+  when others then return sqlerrm;
+end $f$;
+create function pg_temp.t1114_expect(p_sql text, p_code text, p_what text) returns void language plpgsql as $f$
+declare v_err text := pg_temp.t1114_err(p_sql);
+begin
+  if v_err is distinct from p_code then
+    raise exception '11.14: % expected %, got %', p_what, p_code, coalesce(v_err, 'success');
+  end if;
+end $f$;
+
+do $$
+declare
+  v_gym uuid := 'fe100000-0000-0000-0000-000000000001';
+  v_other uuid := 'fe100000-0000-0000-0000-000000000002';
+begin
+  insert into auth.users (id, email) values
+    ('fe000000-0000-0000-0000-000000000001', 'img.owner@example.test'),
+    ('fe000000-0000-0000-0000-000000000002', 'img.staff@example.test'),
+    ('fe000000-0000-0000-0000-000000000003', 'img.member@example.test'),
+    ('fe000000-0000-0000-0000-000000000005', 'img.other@example.test');
+  insert into gyms (id, legal_name, display_name, address_line1, city, state, postal_code, phone, email) values
+    (v_gym, 'Image Gym LLP', 'Image Gym', 'One Street', 'Pune', 'MH', '411001', '+919876543230', 'img@example.test'),
+    (v_other, 'Other Image Gym LLP', 'Other Image Gym', 'Two Street', 'Pune', 'MH', '411002', '+919876543231', 'img2@example.test');
+  insert into profiles (id, gym_id, email, display_name, account_status) values
+    ('fe000000-0000-0000-0000-000000000001', v_gym, 'img.owner@example.test', 'Owner', 'active'),
+    ('fe000000-0000-0000-0000-000000000002', v_gym, 'img.staff@example.test', 'Staff', 'active'),
+    ('fe000000-0000-0000-0000-000000000003', v_gym, 'img.member@example.test', 'Member', 'active'),
+    ('fe000000-0000-0000-0000-000000000005', v_other, 'img.other@example.test', 'Other Owner', 'active');
+  insert into user_roles (user_id, gym_id, role, permissions) values
+    ('fe000000-0000-0000-0000-000000000001', v_gym, 'admin', '{}'),
+    ('fe000000-0000-0000-0000-000000000002', v_gym, 'staff', '{}'),
+    ('fe000000-0000-0000-0000-000000000003', v_gym, 'member', '{}'),
+    ('fe000000-0000-0000-0000-000000000005', v_other, 'admin', '{}');
+  insert into members (id, gym_id, member_code, auth_user_id, full_name, phone, emergency_contact_name, emergency_contact_phone, joined_on, status) values
+    ('fe200000-0000-0000-0000-000000000001', v_gym, 'IMG-0001', 'fe000000-0000-0000-0000-000000000003', 'Member', '+919876500501', 'EC', '+919876500511', current_date, 'active'),
+    ('fe200000-0000-0000-0000-000000000002', v_gym, 'IMG-0002', null, 'Walk In', '+919876500502', 'EC', '+919876500512', current_date, 'active');
+end $$;
+
+do $$
+declare
+  v_gym text := 'fe100000-0000-0000-0000-000000000001';
+  v_ref text;
+begin
+  -- member: own member-photos folder only
+  perform test.login('fe000000-0000-0000-0000-000000000003');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'profile-photos/' || v_gym || '/fe000000-0000-0000-0000-000000000003/p.webp'), 'VALIDATION', 'member using staff bucket');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000002/p.webp'), 'VALIDATION', 'another member folder');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'member-photos/fe100000-0000-0000-0000-000000000002/fe200000-0000-0000-0000-000000000001/p.webp'), 'VALIDATION', 'other gym');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'https://evil.example/p.webp'), 'VALIDATION', 'url');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000001/../x.webp'), 'VALIDATION', 'dot dot');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000001/p.svg'), 'VALIDATION', 'svg');
+  v_ref := 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000001/photo-1.webp';
+  perform profile_set_my_photo(v_ref);
+  if (select photo_url from members where id = 'fe200000-0000-0000-0000-000000000001') is distinct from v_ref
+     or (select avatar_url from profiles where id = 'fe000000-0000-0000-0000-000000000003') is distinct from v_ref then
+    raise exception '11.14: member photo not saved';
+  end if;
+  perform pg_temp.t1114_expect($q$select admin_set_member_photo('fe200000-0000-0000-0000-000000000002', null)$q$, 'FORBIDDEN', 'member sets member photo');
+  perform pg_temp.t1114_expect($q$select admin_set_gym_logo(null)$q$, 'FORBIDDEN', 'member sets logo');
+  perform profile_set_my_photo(null);
+  if (select photo_url from members where id = 'fe200000-0000-0000-0000-000000000001') is not null then
+    raise exception '11.14: member photo not removed';
+  end if;
+
+  -- staff: own profile-photos folder
+  perform test.login('fe000000-0000-0000-0000-000000000002');
+  perform pg_temp.t1114_expect(format('select profile_set_my_photo(%L)', 'profile-photos/' || v_gym || '/fe000000-0000-0000-0000-000000000001/p.webp'), 'VALIDATION', 'staff using owner folder');
+  perform profile_set_my_photo('profile-photos/' || v_gym || '/fe000000-0000-0000-0000-000000000002/photo-2.webp');
+  perform pg_temp.t1114_expect($q$select admin_set_gym_logo(null)$q$, 'FORBIDDEN', 'staff sets logo');
+
+  -- admin: member photo and logo
+  perform test.login('fe000000-0000-0000-0000-000000000001');
+  perform admin_set_member_photo('fe200000-0000-0000-0000-000000000002', 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000002/photo-3.webp');
+  perform pg_temp.t1114_expect(format('select admin_set_member_photo(%L, %L)', 'fe200000-0000-0000-0000-000000000002', 'member-photos/' || v_gym || '/fe200000-0000-0000-0000-000000000001/p.webp'), 'VALIDATION', 'wrong member folder');
+  perform admin_set_gym_logo('https://abc.supabase.co/storage/v1/object/public/branding/' || v_gym || '/logo-1.webp');
+  perform pg_temp.t1114_expect(format('select admin_set_gym_logo(%L)', 'https://abc.supabase.co/storage/v1/object/public/branding/fe100000-0000-0000-0000-000000000002/logo.webp'), 'VALIDATION', 'other gym logo');
+  perform pg_temp.t1114_expect(format('select admin_set_gym_logo(%L)', 'javascript:alert(1)'), 'VALIDATION', 'script url');
+  if (select logo_url from gyms where id = v_gym::uuid) not like 'https://abc.supabase.co/%' then
+    raise exception '11.14: logo not saved';
+  end if;
+
+  -- other gym's admin cannot touch this gym's member
+  perform test.login('fe000000-0000-0000-0000-000000000005');
+  perform pg_temp.t1114_expect($q$select admin_set_member_photo('fe200000-0000-0000-0000-000000000002', null)$q$, 'NOT_FOUND', 'other gym admin');
+  perform test.logout();
+  raise notice '11.14 logo and profile photos: ok';
 end $$;
 rollback;
