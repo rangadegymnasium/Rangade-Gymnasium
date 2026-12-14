@@ -43,8 +43,8 @@
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^24.19.4",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
     "typescript": "^5.9.3"
   },
   "engines": {
