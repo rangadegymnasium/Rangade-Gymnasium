@@ -3,7 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/errors';
 import { api } from '@/lib/api/client';
 import { clearSignedUrlCache } from '@/lib/image-ref';
-import { clearPersistedSession } from '@/app/session-storage';
+import {
+  clearPersistedSession,
+  initializeNativeSessionWindow,
+  isNativeSessionExpired,
+  resetNativeSessionWindow,
+} from '@/app/session-storage';
 import type { AuthSessionState, AuthUser, Gym } from '@/types/domain';
 
 export type SignedOutReason = 'revoked' | null;
@@ -40,6 +45,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     const gen = ++refreshGen.current;
     try {
+      if (await isNativeSessionExpired()) {
+        await api.auth.signOut().catch(() => clearPersistedSession().catch(() => undefined));
+        await resetNativeSessionWindow();
+        if (gen !== refreshGen.current) return;
+        previousUserId.current = null;
+        setState(null);
+        setLoading(false);
+        return;
+      }
+      await initializeNativeSessionWindow();
       const session = await api.bootstrap();
       if (gen !== refreshGen.current) return;
       const nextUserId = session.user?.id ?? null;
@@ -102,7 +117,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient, refresh]);
 
   const signIn = useCallback(async (email: string, password: string) => {
+    await resetNativeSessionWindow();
     const user = await api.auth.signIn(email, password);
+    await initializeNativeSessionWindow();
     await refresh();
     return user;
   }, [refresh]);
@@ -115,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Offline or session already revoked: still clear everything locally.
       if (api.mode !== 'demo') await clearPersistedSession().catch(() => undefined);
     } finally {
+      await resetNativeSessionWindow();
       // TSD 13.3: clear cached member data on logout/account switch/revocation.
       queryClient.cancelQueries().catch(() => undefined);
       queryClient.clear();

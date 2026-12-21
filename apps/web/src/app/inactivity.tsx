@@ -7,6 +7,7 @@ import { shellConfig } from '@/app/config';
 import { useIdleTimer } from '@/hooks/useIdleTimer';
 import { Button, Dialog, toast } from '@/components/ui';
 import { translate } from '@/lib/i18n/store';
+import { Capacitor } from '@capacitor/core';
 
 function formatRemaining(ms: number) {
   const s = Math.ceil(ms / 1000);
@@ -43,7 +44,7 @@ export function InactivityGuard() {
     timeoutMs: minutes * 60_000,
     warningMs: shellConfig.idleWarningSeconds * 1000,
     onIdle,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !Capacitor.isNativePlatform(),
   });
 
   if (!user) return null;

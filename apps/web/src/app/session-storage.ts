@@ -88,6 +88,40 @@ export const isSecureSessionStorage = Capacitor.isNativePlatform();
 /** Storage adapter to pass to Supabase `auth.storage`. */
 export const supabaseSessionStorage: SessionStorageAdapter = isSecureSessionStorage ? nativeAdapter : webAdapter;
 
+export const NATIVE_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_STARTED_AT_KEY = 'rangade_session_started_at';
+
+/** Records or initializes the native login window. Supabase refreshes do not extend this 30-day window. */
+export async function initializeNativeSessionWindow(): Promise<void> {
+  if (!isSecureSessionStorage) return;
+  await ensurePrefix();
+  try {
+    const existing = await SecureStorage.getItem(SESSION_STARTED_AT_KEY);
+    if (!existing) await SecureStorage.setItem(SESSION_STARTED_AT_KEY, String(Date.now()));
+  } catch {
+    // Secure storage failure is handled by the Supabase adapter and should not block bootstrap.
+  }
+}
+
+export async function resetNativeSessionWindow(): Promise<void> {
+  if (!isSecureSessionStorage) return;
+  await ensurePrefix();
+  await SecureStorage.removeItem(SESSION_STARTED_AT_KEY).catch(() => undefined);
+}
+
+export async function isNativeSessionExpired(): Promise<boolean> {
+  if (!isSecureSessionStorage) return false;
+  await ensurePrefix();
+  try {
+    const raw = await SecureStorage.getItem(SESSION_STARTED_AT_KEY);
+    if (!raw) return false;
+    const startedAt = Number(raw);
+    return Number.isFinite(startedAt) && Date.now() - startedAt >= NATIVE_SESSION_MAX_AGE_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes every persisted auth item (used as a belt-and-braces cleanup after sign-out). */
 export async function clearPersistedSession(): Promise<void> {
   const local = safeLocal();
