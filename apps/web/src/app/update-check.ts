@@ -4,8 +4,8 @@
  * Every build publishes /version.json ({ version, build }) next to index.html (vite.config.ts).
  *  - Web / installed PWA: a different `build` on the server means a new deploy is live -> the open tab must reload.
  *  - Android app (sideloaded APK): the bundle is frozen inside the APK, so it compares its own app version with the
- *    server `version`; when the server is newer AND that release's APK is already downloadable on GitHub, the app is
- *    blocked until the member installs the update. iOS has no distribution channel yet, so it is never blocked.
+ *    server `version`; any newer server version blocks the app immediately. It retries while a newly published release
+ *    asset is still uploading, then becomes a download action. iOS has no distribution channel yet, so it is never blocked.
  */
 
 export interface RemoteVersion {

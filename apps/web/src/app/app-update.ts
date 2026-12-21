@@ -112,7 +112,8 @@ async function checkAndroid(): Promise<Partial<AppUpdateState>> {
   const version = nativeUpdateCandidate(installed, remote);
   if (!version) return { latestVersion: remote.version, latestBuild: remote.build, status: 'up-to-date', apkUrl: null };
   const url = apkUrl(version);
-  // Only offer (and force) once the release workflow has attached the APK — never strand members on a missing download.
+  // Show the newer version immediately. The exact release asset may still be publishing,
+  // in which case the blocking gate keeps retrying until the download is ready.
   const head = await CapacitorHttp.request({ method: 'HEAD', url, connectTimeout: HTTP_TIMEOUT, readTimeout: HTTP_TIMEOUT });
   const ready = head.status >= 200 && head.status < 300;
   return { latestVersion: version, latestBuild: remote.build, status: ready ? 'update-available' : 'update-pending', apkUrl: url };
@@ -131,7 +132,7 @@ export function checkForAppUpdate(): Promise<AppUpdateState> {
   }
   if (inFlight) return inFlight;
   const previous = state.status;
-  if (previous !== 'update-available') setState({ status: 'checking' });
+  if (previous !== 'update-available' && previous !== 'update-pending') setState({ status: 'checking' });
   inFlight = (async () => {
     let patch: Partial<AppUpdateState>;
     try {
@@ -139,7 +140,9 @@ export function checkForAppUpdate(): Promise<AppUpdateState> {
     } catch {
       patch = { status: 'error' };
     }
-    if (patch.status === 'error' && previous === 'update-available') patch = { status: 'update-available' };
+    if (patch.status === 'error' && (previous === 'update-available' || previous === 'update-pending')) {
+      patch = { status: previous, latestVersion: state.latestVersion, latestBuild: state.latestBuild, apkUrl: state.apkUrl };
+    }
     setState({ ...patch, checkedAt: Date.now() });
     return state;
   })().finally(() => {

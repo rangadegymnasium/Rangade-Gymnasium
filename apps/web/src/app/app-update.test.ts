@@ -108,6 +108,14 @@ describe('app update store', () => {
       expect((await checkForAppUpdate()).status).toBe('update-available');
     });
 
+    it('keeps the forced gate in pending state while a newer APK is publishing', async () => {
+      native.get.mockResolvedValue({ status: 200, data: { version: '1.2.0', build: 'def5678' } });
+      native.request.mockResolvedValue({ status: 404 });
+      expect((await checkForAppUpdate()).status).toBe('update-pending');
+      native.get.mockRejectedValueOnce(new Error('offline'));
+      expect((await checkForAppUpdate()).status).toBe('update-pending');
+    });
+
     it('reports an error when the server is unreachable', async () => {
       native.get.mockResolvedValue({ status: 503, data: '' });
       expect((await checkForAppUpdate()).status).toBe('error');

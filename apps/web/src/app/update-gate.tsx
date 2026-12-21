@@ -8,6 +8,7 @@ import { applyWebUpdate, checkForAppUpdate, openExternalUrl, useAppUpdate } from
 const WEB_POLL_MS = 10 * 60 * 1000;
 const FOCUS_THROTTLE_MS = 2 * 60 * 1000;
 const NATIVE_THROTTLE_MS = 30 * 60 * 1000;
+const PENDING_POLL_MS = 30 * 1000;
 
 /**
  * Blocks the app with an "Update required" screen when a newer version is released (see update-check.ts and
@@ -38,16 +39,22 @@ export default function UpdateGate() {
     const onOnline = () => void check(true);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
-    const timer = platform === 'web' ? window.setInterval(() => void check(true), WEB_POLL_MS) : undefined;
+    const timer = platform === 'web'
+      ? window.setInterval(() => void check(true), WEB_POLL_MS)
+      : platform === 'android'
+        ? window.setInterval(() => void check(true), update.status === 'update-pending' ? PENDING_POLL_MS : NATIVE_THROTTLE_MS)
+        : undefined;
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
       if (timer) window.clearInterval(timer);
     };
-  }, [check, platform]);
+  }, [check, platform, update.status]);
 
   const android = platform === 'android';
-  const required = update.status === 'update-available' && (!android || Boolean(update.apkUrl));
+  const required = update.status === 'update-available'
+    ? (!android || Boolean(update.apkUrl))
+    : android && update.status === 'update-pending';
 
   useEffect(() => {
     if (required) buttonRef.current?.focus();
@@ -74,7 +81,7 @@ export default function UpdateGate() {
             t('update.requiredWeb')
           )}
         </p>
-        {android && update.apkUrl ? (
+        {android && update.status === 'update-available' && update.apkUrl ? (
           <>
             <a
               ref={buttonRef}
@@ -89,6 +96,22 @@ export default function UpdateGate() {
             <p className="mt-4 text-xs text-muted">
               <T k="update.installed" values={{ version: <span className="tabular">v{update.installedVersion}</span> }} />
             </p>
+          </>
+        ) : android && update.status === 'update-pending' ? (
+          <>
+            <p className="mt-6 rounded-2xl border border-line bg-surface-raised px-4 py-3 text-sm text-muted">
+              {t('update.pending', { version: update.latestVersion ?? '' })}
+            </p>
+            <button
+              ref={buttonRef}
+              type="button"
+              disabled={busy}
+              onClick={() => { setBusy(true); void check(true).finally(() => setBusy(false)); }}
+              className="focus-ring mt-8 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand px-6 font-semibold text-ink disabled:opacity-70"
+            >
+              <RefreshCw aria-hidden className={busy ? 'size-5 animate-spin' : 'size-5'} />
+              {busy ? t('update.checking') : t('update.checkForUpdates')}
+            </button>
           </>
         ) : (
           <button
