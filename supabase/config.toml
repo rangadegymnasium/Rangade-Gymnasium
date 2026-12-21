@@ -9,7 +9,7 @@ max_rows = 1000
 
 [db]
 port = 54322
-major_version = 15
+major_version = 17
 
 [studio]
 enabled = true
@@ -17,8 +17,17 @@ port = 54323
 
 [auth]
 enabled = true
-site_url = "http://localhost:5173"
-additional_redirect_urls = ["http://localhost:5173/reset-password", "http://localhost:5173/activate-account"]
+site_url = "https://rangade-gymnasium.vercel.app"
+additional_redirect_urls = [
+  "https://rangade-gymnasium.vercel.app/reset-password",
+  "https://rangade-gymnasium.vercel.app/activate-account",
+  "https://rangade-gymnasium.vercel.app/**",
+  "http://localhost:5173/reset-password",
+  "http://localhost:5173/activate-account",
+  "http://localhost:5173/**",
+  "https://localhost/**",
+  "capacitor://localhost/**"
+]
 enable_signup = false
 # Mirrors the production Auth settings (Dashboard → Authentication). Local only
 # unless someone runs `supabase config push`.

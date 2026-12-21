@@ -94,20 +94,22 @@ begin
     coalesce((select max(sort_order) from invoice_lines where invoice_id = v_invoice.id), 0) + 1
   );
 
-  perform invoice_adjustment_create(
-    v_invoice.id,
-    'debit_note',
-    p_amount_minor,
-    'Membership add-on: ' || trim(p_reason)
-  );
-
-  if v_discount_minor > 0 then
+  if not v_invoice_created then
     perform invoice_adjustment_create(
       v_invoice.id,
-      'credit_note',
-      v_discount_minor,
-      'Discount on membership add-on: ' || trim(p_reason)
+      'debit_note',
+      p_amount_minor,
+      'Membership add-on: ' || trim(p_reason)
     );
+
+    if v_discount_minor > 0 then
+      perform invoice_adjustment_create(
+        v_invoice.id,
+        'credit_note',
+        v_discount_minor,
+        'Discount on membership add-on: ' || trim(p_reason)
+      );
+    end if;
   end if;
 
   perform cancel_fee_reminders(

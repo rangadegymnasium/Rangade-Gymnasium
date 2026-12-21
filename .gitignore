@@ -19,3 +19,4 @@ ios/App/DerivedData/
 supabase/.temp/
 .vscode/
 apps/web/apps/
+.vercel
