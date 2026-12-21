@@ -36,6 +36,7 @@
     "@sentry/react": "11.28.0",
     "@supabase/supabase-js": "^2.120.1",
     "@tanstack/react-query": "^5.108.8",
+    "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
