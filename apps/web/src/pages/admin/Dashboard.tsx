@@ -475,15 +475,17 @@ function RowIcon({ tab }: { tab: string }) {
 }
 
 function expiringRenewalMessage(m: MemberListItem): string {
+  const renewUrl = `${GYM_FACTS.siteUrl}/member/buy`;
   if (m.plan_name && m.membership_end_date) {
-    return `Hi ${m.full_name}, your ${m.plan_name} membership at ${GYM_FACTS.name} (${m.member_code}) is ending on ${formatDate(m.membership_end_date)}. Please renew soon to continue your workouts without interruption!`;
+    return `Hi ${m.full_name}, your ${m.plan_name} membership at ${GYM_FACTS.name} (${m.member_code}) is ending on ${formatDate(m.membership_end_date)}. Please renew soon to continue your workouts without interruption!\n\nRenew here: ${renewUrl}`;
   }
-  return `Hi ${m.full_name}, your membership at ${GYM_FACTS.name} (${m.member_code}) is expiring soon. Please renew soon to continue your workouts!`;
+  return `Hi ${m.full_name}, your membership at ${GYM_FACTS.name} (${m.member_code}) is expiring soon. Please renew soon to continue your workouts!\n\nRenew here: ${renewUrl}`;
 }
 
 function overdueRenewalMessage(m: DashboardData['overdue_members'][number]): string {
   const days = m.days_overdue === 1 ? '1 day' : `${m.days_overdue} days`;
-  return `Hi ${m.member_name}, a fee balance of ${formatINR(m.outstanding_minor)} for your ${m.plan_name} plan at ${GYM_FACTS.name} (${m.member_code}) is overdue by ${days}. Please clear the dues or renew at your earliest convenience. Thank you!`;
+  const membershipUrl = `${GYM_FACTS.siteUrl}/member/membership`;
+  return `Hi ${m.member_name}, a fee balance of ${formatINR(m.outstanding_minor)} for your ${m.plan_name} plan at ${GYM_FACTS.name} (${m.member_code}) is overdue by ${days}. Please clear the dues or renew at your earliest convenience.\n\nUpdate or renew here: ${membershipUrl}`;
 }
 
 /** Direct click-to-chat WhatsApp icon link opening the gym's own WhatsApp via wa.me. */
