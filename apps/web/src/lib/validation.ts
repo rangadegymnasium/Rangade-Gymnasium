@@ -126,6 +126,7 @@ export type FreezeFormValues = z.infer<typeof freezeSchema>;
 
 export const extensionSchema = z.object({
   extension_days: z.coerce.number().int().min(1, msg('validation.extensionDays')).max(365),
+  amount: rupeesField('validation.paymentAmount'),
   reason: z.string().trim().min(5, msg('validation.extensionReason')).max(500),
 });
 export type ExtensionFormValues = z.infer<typeof extensionSchema>;

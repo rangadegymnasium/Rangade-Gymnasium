@@ -284,6 +284,7 @@ export function FreezeDialog({ membership, plan, onClose }: { membership: Member
 
 const extendSchema = z.object({
   days: z.string().trim().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365, { error: () => translate('adminFinance.membership.daysRange') }),
+  amount: z.string().trim().refine((v) => { const m = parseRupeesToMinor(v); return m !== null && m > 0; }, { error: () => translate('validation.amount', { label: translate('validation.paymentAmount') }) }),
   reason: reason('adminFinance.membership.reasonExtension'),
 });
 type ExtendForm = z.infer<typeof extendSchema>;
@@ -291,7 +292,7 @@ type ExtendForm = z.infer<typeof extendSchema>;
 export function ExtendDialog({ membership, onClose }: { membership: Membership; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', reason: '' }, mode: 'onTouched' });
+  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', amount: '', reason: '' }, mode: 'onTouched' });
   const days = Number(useWatch({ control, name: 'days' }) || 0);
   const oneMonthDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 1));
   const twoMonthsDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 2));
@@ -307,7 +308,7 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
     }
   };
   const save = useMutation({
-    mutationFn: (v: ExtendForm) => api.memberships.extend(membership.id, Number(v.days), v.reason.trim()),
+    mutationFn: (v: ExtendForm) => api.memberships.extend(membership.id, Number(v.days), v.reason.trim(), parseRupeesToMinor(v.amount)!),
     meta: { silentError: true },
     onSuccess: (m) => { notify.success(translate('adminFinance.membership.extended'), translate('adminFinance.membership.newEndDate', { date: formatDate(m.end_date) })); invalidateMembershipData(qc); onClose(); },
   });
@@ -346,6 +347,14 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
         {days >= 1 && days <= 365 && (
           <p className="text-sm text-muted"><T k="adminFinance.membership.extendPreview" values={{ date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span> }} /></p>
         )}
+        <Input
+          label={t('adminFinance.labels.amountRupees')}
+          required
+          inputMode="decimal"
+          {...register('amount')}
+          error={errors.amount?.message}
+          hint={t('adminFinance.membership.addOnInvoiceHint')}
+        />
         <Textarea label={t('common.reason')} required {...register('reason')} error={errors.reason?.message} placeholder={t('adminFinance.membership.extendPlaceholder')} />
         {save.isError && <Notice tone="danger" title={t('adminFinance.membership.extendFailed')}>{errorText(save.error)}</Notice>}
       </form>

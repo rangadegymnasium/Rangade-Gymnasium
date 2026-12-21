@@ -172,6 +172,11 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
   page.drawLine({ start: { x: totalsX, y: y + 8 }, end: { x: valueX, y: y + 8 }, thickness: 0.7, color: LINE });
   y -= 4;
   row('Total', money(invoice.total_minor), true);
+  if ((invoice.debit_minor ?? 0) > 0) row('Add-on / debit adjustments', money(invoice.debit_minor ?? 0));
+  if ((invoice.credit_minor ?? 0) > 0) row('Credit adjustments', `- ${money(invoice.credit_minor ?? 0)}`);
+  if ((invoice.debit_minor ?? 0) > 0 || (invoice.credit_minor ?? 0) > 0) {
+    row('Adjusted total', money(invoice.total_minor + (invoice.debit_minor ?? 0) - (invoice.credit_minor ?? 0)), true);
+  }
   row('Amount paid', money(invoice.amount_paid_minor));
   page.drawRectangle({ x: totalsX - 8, y: y - 6, width: 198, height: 30, color: SOFT });
   page.drawText('Balance due', { x: totalsX, y: y + 4, size: 9, font: bold, color: INK });

@@ -8,7 +8,7 @@ import { api } from '@/lib/api/client';
 import { userMessageForError } from '@/lib/api/errors';
 import { defaultRenewalStart } from '@/lib/membership';
 import { extensionSchema, freezeSchema, type ExtensionFormValues, type FreezeFormValues } from '@/lib/validation';
-import { formatINR } from '@/lib/money';
+import { formatINR, parseRupeesToMinor } from '@/lib/money';
 import { addDaysToDate, addMonthsToDate, daysBetween, formatDate, gymToday, relativeDaysLabel } from '@/lib/dates';
 import { useT } from '@/lib/i18n';
 import {
@@ -287,11 +287,11 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
   const t = useT();
   const { register, handleSubmit, watch, setValue, getValues, formState: { errors } } = useForm<z.input<typeof extensionSchema>, unknown, ExtensionFormValues>({
     resolver: zodResolver(extensionSchema),
-    defaultValues: { extension_days: 7, reason: '' },
+    defaultValues: { extension_days: 7, amount: '', reason: '' },
   });
   const save = useMutation({
     meta: { silentError: true },
-    mutationFn: (v: ExtensionFormValues) => api.memberships.extend(membership.id, v.extension_days, v.reason),
+    mutationFn: (v: ExtensionFormValues) => api.memberships.extend(membership.id, v.extension_days, v.reason, parseRupeesToMinor(v.amount)!),
     onSuccess: () => {
       onDone();
       toast.success(t('adminMembers.memberships.extended'));
@@ -350,6 +350,14 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
             { label: t('adminMembers.memberships.currentEnd'), value: <span className="tabular">{formatDate(membership.end_date)}</span> },
             { label: t('adminMembers.memberships.newEnd'), value: <span className="tabular">{days > 0 ? formatDate(addDaysToDate(membership.end_date, days)) : '—'}</span> },
           ]}
+        />
+        <Input
+          label={t('adminFinance.labels.amountRupees')}
+          required
+          inputMode="decimal"
+          {...register('amount')}
+          error={errors.amount?.message}
+          hint={t('adminFinance.membership.addOnInvoiceHint')}
         />
         <Textarea label={t('common.reason')} required rows={2} {...register('reason')} error={errors.reason?.message} />
         {save.isError && <Notice tone="danger">{userMessageForError(save.error)}</Notice>}

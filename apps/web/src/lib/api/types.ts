@@ -261,7 +261,7 @@ export interface AppApi {
     create(input: MembershipInput): Promise<Membership>;
     renew(id: string, input: Omit<MembershipInput, 'member_id'>): Promise<Membership>;
     freeze(id: string, freezeStart: string, freezeEnd: string, reason: string): Promise<Membership>;
-    extend(id: string, days: number, reason: string): Promise<Membership>;
+    extend(id: string, days: number, reason: string, amountMinor: number): Promise<Membership>;
     setHold(id: string, onHold: boolean, reason: string): Promise<Membership>;
     /** Admin: corrects the start/end dates of one period (due date follows; issued invoices are not edited). */
     changeDates(id: string, input: MembershipDatesInput): Promise<Membership>;
