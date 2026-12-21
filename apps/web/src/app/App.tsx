@@ -1,6 +1,7 @@
 import { lazy as reactLazy, Suspense, useCallback, useLayoutEffect, useRef } from 'react';
 import type React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { useAuth } from '@/app/auth-context';
 // Route screens/layouts: React.lazy + per-route error boundary + stale-deploy chunk reload (app/lazy-route.tsx).
 import { lazyRoute as lazy } from '@/app/lazy-route';
@@ -238,6 +239,7 @@ export default function App() {
           <UpdateGate />
         </Suspense>
       )}
+      <SpeedInsights />
     </>
   );
 }
