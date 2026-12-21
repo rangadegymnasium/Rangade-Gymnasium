@@ -9,7 +9,7 @@
 // The matching and the per-name rate limit live in the database (master 11.5, service role only).
 // Logs never carry names, phone numbers, emails or passwords.
 import { errorResponse, jsonResponse, readJson, ResponseError, serve, serviceClient } from '../_shared/http.ts';
-import { isWeakPasswordError, loginEmailForMobile, memberLoginEmailFallback, normaliseMobile } from '../_shared/logins.ts';
+import { isWeakPasswordError, LOGIN_EMAIL_DOMAIN, loginEmailForMobile, memberLoginEmailFallback, normaliseMobile } from '../_shared/logins.ts';
 
 const NAME_MAX = 120;
 const PASSWORD_MAX = 72;
@@ -138,8 +138,7 @@ function isResetRateLimited(key: string): boolean {
 
 function isInternalLoginEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  const lower = email.toLowerCase();
-  return lower.endsWith('@member.rangadegym.in') || lower.endsWith('@rangadegym.in');
+  return email.toLowerCase().endsWith(`@${LOGIN_EMAIL_DOMAIN}`);
 }
 
 async function reset(client: Client, request: Request, body: Record<string, unknown>): Promise<Response> {

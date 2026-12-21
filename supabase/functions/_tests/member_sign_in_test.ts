@@ -149,7 +149,7 @@ Deno.test({ name: 'reset moves logins onto the member email and never reveals a 
   assertEquals(await post({ action: 'reset', email: ' Ravi@Example.com ' }), { status: 200, body: { ok: true } });
   assertEquals(calls[0].body, { p_email: 'ravi@example.com' }, 'rpc args');
   const updates = calls.filter((c) => c.method === 'PUT');
-  assertEquals(updates.map((c) => [c.path, c.body]), [['/auth/v1/admin/users/aaaaaaaa-0000-4000-8000-000000000003', { email: 'ravi@example.com', email_confirm: true }]], 'updates');
+  assertEquals(updates.map((c) => [c.path, c.body]), [['/auth/v1/admin/users/aaaaaaaa-0000-4000-8000-000000000003', { email: 'ravi@example.com', email_confirm: false }]], 'updates');
 
   setup(({ path }) => path === '/rest/v1/rpc/member_reset_email_targets' ? json([]) : undefined);
   assertEquals(await post({ action: 'reset', email: 'nobody@example.com' }), { status: 200, body: { ok: true } });
