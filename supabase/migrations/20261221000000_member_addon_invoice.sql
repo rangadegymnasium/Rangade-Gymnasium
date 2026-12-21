@@ -1,3 +1,5 @@
+drop function if exists membership_extend(uuid, integer, text);
+
 create or replace function membership_extend(
   p_membership_id uuid,
   p_days integer,
@@ -15,6 +17,7 @@ declare
   v_before jsonb;
   v_old_end date;
   v_new_end date;
+  v_invoice_created boolean := false;
 begin
   perform assert_admin();
   if p_days is null or p_days < 1 or p_days > 365 then
@@ -61,6 +64,7 @@ begin
 
   if v_invoice.id is null then
     v_invoice := invoice_finalize(v_membership.id, business_today());
+    v_invoice_created := true;
   end if;
 
   insert into invoice_lines (
@@ -79,12 +83,14 @@ begin
     coalesce((select max(sort_order) from invoice_lines where invoice_id = v_invoice.id), 0) + 1
   );
 
-  perform invoice_adjustment_create(
-    v_invoice.id,
-    'debit_note',
-    p_amount_minor,
-    'Membership add-on: ' || trim(p_reason)
-  );
+  if not v_invoice_created then
+    perform invoice_adjustment_create(
+      v_invoice.id,
+      'debit_note',
+      p_amount_minor,
+      'Membership add-on: ' || trim(p_reason)
+    );
+  end if;
 
   perform cancel_fee_reminders(
     p_membership_id,
