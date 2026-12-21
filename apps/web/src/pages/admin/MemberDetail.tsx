@@ -35,7 +35,7 @@ import { HealthTab } from './members/detail-health';
 import { BodyTab } from './members/detail-body';
 import { MemberGoalsPanel } from '@/components/goals/MemberGoalsPanel';
 import { ActivityTab, NotesTab, NotificationsTab } from './members/detail-comms';
-import { DeactivateDialog, EditProfileDialog, MergeDialog } from './members/detail-actions';
+import { DeactivateDialog, EditProfileDialog, MergeDialog, ReactivateDialog } from './members/detail-actions';
 import { AddExistingInvoiceDialog, AddExistingMembershipDialog } from './import/manual-entry';
 import { canImportData } from '@/lib/imports/csv';
 import { MemberPhotoDialog } from '@/components/photo-dialogs';
@@ -52,7 +52,7 @@ export default function AdminMemberDetail() {
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab: Tab = (TABS as readonly string[]).includes(tabParam ?? '') ? (tabParam as Tab) : 'overview';
-  const [dialog, setDialog] = useState<'photo' | 'edit' | 'change-dates' | 'deactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
+  const [dialog, setDialog] = useState<'photo' | 'edit' | 'change-dates' | 'deactivate' | 'reactivate' | 'merge' | 'create-login' | 'reset-password' | 'existing-membership' | 'existing-invoice' | null>(null);
   const qc = useQueryClient();
 
   const member = useQuery({ queryKey: ['member', id], queryFn: () => api.members.get(id), enabled: Boolean(id) });
@@ -185,13 +185,22 @@ export default function AdminMemberDetail() {
                         <GitMerge aria-hidden className="size-4" /> {t('adminMembers.detail.menu.merge')}
                       </DropdownMenu.Item>
                     )}
-                    <DropdownMenu.Item
-                      disabled={cancelled}
-                      onSelect={() => setDialog('deactivate')}
-                      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm text-danger-fg outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
-                    >
-                      <Ban aria-hidden className="size-4" /> {t('adminMembers.detail.menu.deactivate')}
-                    </DropdownMenu.Item>
+                    {cancelled && isAdmin ? (
+                      <DropdownMenu.Item
+                        onSelect={() => setDialog('reactivate')}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm text-positive-fg outline-none data-[highlighted]:bg-surface-raised"
+                      >
+                        <RefreshCw aria-hidden className="size-4" /> {t('adminMembers.detail.menu.reactivate')}
+                      </DropdownMenu.Item>
+                    ) : (
+                      <DropdownMenu.Item
+                        disabled={cancelled}
+                        onSelect={() => setDialog('deactivate')}
+                        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl px-3 text-sm text-danger-fg outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-raised"
+                      >
+                        <Ban aria-hidden className="size-4" /> {t('adminMembers.detail.menu.deactivate')}
+                      </DropdownMenu.Item>
+                    )}
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
@@ -206,7 +215,16 @@ export default function AdminMemberDetail() {
         </Notice>
       )}
       {cancelled && !merged && (
-        <Notice tone="info" className="mb-4" title={t('adminMembers.detail.deactivated.title', { date: m.deactivated_at ? formatDate(m.deactivated_at) : '' }).trim()}>
+        <Notice
+          tone="info"
+          className="mb-4"
+          title={t('adminMembers.detail.deactivated.title', { date: m.deactivated_at ? formatDate(m.deactivated_at) : '' }).trim()}
+          action={isAdmin ? (
+            <Button size="sm" variant="secondary" leftIcon={<RefreshCw aria-hidden className="size-3.5" />} onClick={() => setDialog('reactivate')}>
+              {t('adminMembers.detail.menu.reactivate')}
+            </Button>
+          ) : undefined}
+        >
           {t('adminMembers.detail.deactivated.body')}
         </Notice>
       )}
@@ -247,6 +265,7 @@ export default function AdminMemberDetail() {
         <ChangeDatesDialog membership={m.current_membership} open={dialog === 'change-dates'} onOpenChange={(o) => setDialog(o ? 'change-dates' : null)} />
       )}
       <DeactivateDialog member={m} open={dialog === 'deactivate'} onOpenChange={(o) => setDialog(o ? 'deactivate' : null)} />
+      <ReactivateDialog member={m} open={dialog === 'reactivate'} onOpenChange={(o) => setDialog(o ? 'reactivate' : null)} />
       {/* Stays mounted after success (auth_user_id is then set) so the hand-over details remain visible. */}
       {(canCreateLogin || dialog === 'create-login') && (
         <LoginPasswordDialog

@@ -8,6 +8,7 @@ import { api } from '@/lib/api/client';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { isApiError, userMessageForError } from '@/lib/api/errors';
 import { formatDate, gymToday } from '@/lib/dates';
+import { deriveMemberStatus } from '@/lib/membership';
 import { displayPhone, normaliseIndianPhone } from '@/lib/phone';
 import { useT } from '@/lib/i18n';
 import {
@@ -135,6 +136,32 @@ export function DeactivateDialog({ member, open, onOpenChange }: { member: Membe
           toast.success(t('adminMembers.actions.deactivated'));
         } catch (e) {
           toast.error(t('adminMembers.actions.deactivateFailed'), { description: userMessageForError(e) });
+          throw e;
+        }
+      }}
+    />
+  );
+}
+
+export function ReactivateDialog({ member, open, onOpenChange }: { member: MemberDetail; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
+  const invalidate = useInvalidateMember(member.id);
+  const nextStatus = deriveMemberStatus(member.memberships, { expiringSoonDays: 7 });
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('adminMembers.actions.reactivateTitle', { name: member.full_name })}
+      description={t('adminMembers.actions.reactivateDescription')}
+      confirmLabel={t('adminMembers.actions.reactivateConfirm')}
+      requireReason={false}
+      onConfirm={async () => {
+        try {
+          await api.members.update(member.id, { status: nextStatus });
+          invalidate();
+          toast.success(t('adminMembers.actions.reactivated'));
+        } catch (e) {
+          toast.error(t('adminMembers.actions.reactivateFailed'), { description: userMessageForError(e) });
           throw e;
         }
       }}
