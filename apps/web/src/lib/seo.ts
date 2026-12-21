@@ -4,7 +4,7 @@
  * file to write the same title, description and JSON-LD into the static index.html (crawlers and link previews
  * read that before any JavaScript runs).
  */
-import { GYM_FACTS, SECOND_BRANCH } from './gym-facts';
+import { GYM_FACTS, SECOND_BRANCH } from './gym-facts.ts';
 
 export const LANDING_TITLE = 'Gym in Nalasopara East | Rangade Gymnasium & Rangade Fitness Point';
 

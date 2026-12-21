@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { LANDING_TITLE, staticHeadTags } from './src/lib/seo';
+import { LANDING_TITLE, staticHeadTags } from './src/lib/seo.ts';
 
 // One app version for web, Android and iOS: the root package.json "version" (see scripts/sync-native-version.mjs).
 const rootPackage = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8')) as { version: string };
