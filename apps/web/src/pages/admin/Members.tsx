@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Download, UserPlus } from 'lucide-react';
+import { Download, MessageCircle, UserPlus } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatINR } from '@/lib/money';
 import { formatDate, relativeDaysLabel } from '@/lib/dates';
 import { displayPhone } from '@/lib/phone';
+import { GYM_FACTS } from '@/lib/gym-facts';
+import { buildWhatsappLink, canSendWhatsapp, handleWhatsappLinkClick } from '@/lib/whatsapp';
 import { userMessageForError } from '@/lib/api/errors';
 import { useT } from '@/lib/i18n';
 import { GradientButton } from '@/components/member-ui';
@@ -70,6 +72,7 @@ export default function AdminMembers() {
   const t = useT();
   const { user } = useAuth();
   const canExport = Boolean(user?.permissions.export_reports);
+  const canWhatsapp = canSendWhatsapp(user);
   const [params, setParams] = useSearchParams();
 
   // The admin top bar navigates to ?q=; keep the box in local state and debounce into the URL.
@@ -125,6 +128,37 @@ export default function AdminMembers() {
         return out;
       },
       { replace: true },
+    );
+  }
+
+  function expiredRenewalMessage(member: MemberListItem): string {
+    const renewUrl = `${GYM_FACTS.siteUrl}/member/buy`;
+    if (member.plan_name && member.membership_end_date) {
+      return `Hi ${member.full_name}, your ${member.plan_name} membership at ${GYM_FACTS.name} (${member.member_code}) ended on ${formatDate(member.membership_end_date)}. Please renew it when convenient to continue your workouts without interruption.\n\nRenew here: ${renewUrl}`;
+    }
+    return `Hi ${member.full_name}, your membership at ${GYM_FACTS.name} (${member.member_code}) has expired. Please renew it when convenient to continue your workouts.\n\nRenew here: ${renewUrl}`;
+  }
+
+  function ExpiredRenewalWhatsappAction({ member, compact = false }: { member: MemberListItem; compact?: boolean }) {
+    const t = useT();
+    const link = buildWhatsappLink(member.phone, expiredRenewalMessage(member));
+    if (!link) return <span className="text-xs text-muted">{compact ? '' : t('adminMembers.list.invalidMobile')}</span>;
+    const label = t('adminMembers.list.sendExpiredRenewal', { name: member.full_name });
+    return (
+      <a
+        href={link.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={label}
+        title={label}
+        onClick={(event) => handleWhatsappLinkClick(event, link.url)}
+        className={buttonStyles({
+          variant: 'ghost',
+          size: 'sm',
+        }) + ' size-10 shrink-0 rounded-full p-0 text-glow-mint hover:bg-mint/15 hover:text-glow-mint'}
+      >
+        <MessageCircle aria-hidden className="size-[18px]" />
+      </a>
     );
   }
 
@@ -194,6 +228,15 @@ export default function AdminMembers() {
       numeric: true,
       cell: (r) => <span className={r.outstanding_minor > 0 ? 'font-semibold text-danger-fg' : 'text-muted'}>{formatINR(r.outstanding_minor)}</span>,
     },
+    ...(canWhatsapp
+      ? [{
+          id: 'whatsapp',
+          header: t('adminMembers.list.columns.whatsapp'),
+          numeric: true,
+          hideBelow: 'md',
+          cell: (r: MemberListItem) => r.status === 'expired' ? <ExpiredRenewalWhatsappAction member={r} /> : <span className="text-muted">—</span>,
+        } satisfies DataTableColumn<MemberListItem>]
+      : []),
   ];
 
   const sort = COLUMN_BY_SORT[filters.sort ?? 'newest'];
@@ -280,10 +323,20 @@ export default function AdminMembers() {
             title={r.full_name}
             subtitle={<span className="tabular"><span className="whitespace-nowrap">{r.member_code}</span> · {r.plan_name ?? t('adminMembers.common.noPlan')}{r.membership_end_date ? ` · ${t('adminMembers.common.endsOn', { date: formatDate(r.membership_end_date) })}` : ''}</span>}
             trailing={
-              <span className="flex flex-col items-end gap-1">
-                <StatusChip status={r.status} kind="member" />
-                {r.outstanding_minor > 0 && <span className="text-xs font-semibold tabular text-danger-fg">{formatINR(r.outstanding_minor)}</span>}
-              </span>
+              r.status === 'expired' && canWhatsapp ? (
+                <span className="flex items-center gap-2">
+                  <ExpiredRenewalWhatsappAction member={r} compact />
+                  <span className="flex flex-col items-end gap-1">
+                    <StatusChip status={r.status} kind="member" />
+                    {r.outstanding_minor > 0 && <span className="text-xs font-semibold tabular text-danger-fg">{formatINR(r.outstanding_minor)}</span>}
+                  </span>
+                </span>
+              ) : (
+                <span className="flex flex-col items-end gap-1">
+                  <StatusChip status={r.status} kind="member" />
+                  {r.outstanding_minor > 0 && <span className="text-xs font-semibold tabular text-danger-fg">{formatINR(r.outstanding_minor)}</span>}
+                </span>
+              )
             }
           />
         )}
