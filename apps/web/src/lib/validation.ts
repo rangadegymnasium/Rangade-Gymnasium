@@ -124,11 +124,18 @@ export const freezeSchema = z.object({
 });
 export type FreezeFormValues = z.infer<typeof freezeSchema>;
 
-export const extensionSchema = z.object({
-  extension_days: z.coerce.number().int().min(1, msg('validation.extensionDays')).max(365),
-  amount: rupeesField('validation.paymentAmount'),
-  reason: z.string().trim().min(5, msg('validation.extensionReason')).max(500),
-});
+export const extensionSchema = z
+  .object({
+    extension_days: z.coerce.number().int().min(1, msg('validation.extensionDays')).max(365),
+    amount: rupeesField('validation.paymentAmount'),
+    discount: z.string().trim().optional().or(z.literal('')).refine((value) => !value || parseRupeesToMinor(value) !== null, msg('validation.discount')),
+    reason: z.string().trim().min(5, msg('validation.extensionReason')).max(500),
+  })
+  .refine((values) => {
+    const amount = parseRupeesToMinor(values.amount);
+    const discount = values.discount ? parseRupeesToMinor(values.discount) : 0;
+    return amount !== null && discount !== null && discount <= amount;
+  }, { path: ['discount'], message: 'Discount cannot be more than the add-on amount' });
 export type ExtensionFormValues = z.infer<typeof extensionSchema>;
 
 export const gymSettingsSchema = z.object({

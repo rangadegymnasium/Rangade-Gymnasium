@@ -282,17 +282,24 @@ export function FreezeDialog({ membership, plan, onClose }: { membership: Member
 // Extend
 // ---------------------------------------------------------------------------
 
-const extendSchema = z.object({
-  days: z.string().trim().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365, { error: () => translate('adminFinance.membership.daysRange') }),
-  amount: z.string().trim().refine((v) => { const m = parseRupeesToMinor(v); return m !== null && m > 0; }, { error: () => translate('validation.amount', { label: translate('validation.paymentAmount') }) }),
-  reason: reason('adminFinance.membership.reasonExtension'),
-});
+const extendSchema = z
+  .object({
+    days: z.string().trim().refine((v) => /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 365, { error: () => translate('adminFinance.membership.daysRange') }),
+    amount: z.string().trim().refine((v) => { const m = parseRupeesToMinor(v); return m !== null && m > 0; }, { error: () => translate('validation.amount', { label: translate('validation.paymentAmount') }) }),
+    discount: z.string().trim().refine((v) => v === '' || parseRupeesToMinor(v) !== null, { error: () => translate('adminFinance.membership.validDiscount') }),
+    reason: reason('adminFinance.membership.reasonExtension'),
+  })
+  .refine((values) => {
+    const amount = parseRupeesToMinor(values.amount);
+    const discount = values.discount ? parseRupeesToMinor(values.discount) : 0;
+    return amount !== null && discount !== null && discount <= amount;
+  }, { path: ['discount'], message: translate('adminFinance.membership.discountTooHigh') });
 type ExtendForm = z.infer<typeof extendSchema>;
 
 export function ExtendDialog({ membership, onClose }: { membership: Membership; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', amount: '', reason: '' }, mode: 'onTouched' });
+  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', amount: '', discount: '', reason: '' }, mode: 'onTouched' });
   const days = Number(useWatch({ control, name: 'days' }) || 0);
   const oneMonthDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 1));
   const twoMonthsDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 2));
@@ -308,7 +315,13 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
     }
   };
   const save = useMutation({
-    mutationFn: (v: ExtendForm) => api.memberships.extend(membership.id, Number(v.days), v.reason.trim(), parseRupeesToMinor(v.amount)!),
+    mutationFn: (v: ExtendForm) => api.memberships.extend(
+      membership.id,
+      Number(v.days),
+      v.reason.trim(),
+      parseRupeesToMinor(v.amount)!,
+      v.discount ? parseRupeesToMinor(v.discount) ?? 0 : 0,
+    ),
     meta: { silentError: true },
     onSuccess: (m) => { notify.success(translate('adminFinance.membership.extended'), translate('adminFinance.membership.newEndDate', { date: formatDate(m.end_date) })); invalidateMembershipData(qc); onClose(); },
   });
@@ -354,6 +367,13 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
           {...register('amount')}
           error={errors.amount?.message}
           hint={t('adminFinance.membership.addOnInvoiceHint')}
+        />
+        <Input
+          label={t('adminFinance.membership.discountRupees')}
+          optional
+          inputMode="decimal"
+          {...register('discount')}
+          error={errors.discount?.message}
         />
         <Textarea label={t('common.reason')} required {...register('reason')} error={errors.reason?.message} placeholder={t('adminFinance.membership.extendPlaceholder')} />
         {save.isError && <Notice tone="danger" title={t('adminFinance.membership.extendFailed')}>{errorText(save.error)}</Notice>}

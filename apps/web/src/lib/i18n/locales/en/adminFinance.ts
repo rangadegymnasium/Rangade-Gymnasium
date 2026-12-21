@@ -217,6 +217,7 @@ export const adminFinance = {
     extendPreview: 'New end date: {date}. No extra fee is charged.',
     extendPlaceholder: 'e.g. Gym closed for maintenance – saved to the audit log',
     addOnInvoiceHint: 'Required: this charge is added to the member invoice before payment can be recorded.',
+    discountTooHigh: 'Discount cannot be more than the add-on amount',
     extendFailed: 'Couldn’t extend the membership',
     releaseTitle: 'Release hold?',
     holdTitle: 'Put membership on hold?',

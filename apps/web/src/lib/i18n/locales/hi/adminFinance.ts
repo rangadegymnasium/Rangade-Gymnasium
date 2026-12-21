@@ -213,6 +213,7 @@ export const adminFinance: Dictionary['adminFinance'] = {
     extendPreview: 'नई खत्म की तारीख: {date}। कोई अतिरिक्त फ़ीस नहीं लगेगी।',
     extendPlaceholder: 'जैसे: मरम्मत के लिए जिम बंद था – ऑडिट लॉग में सेव होगा',
     addOnInvoiceHint: 'आवश्यक: भुगतान दर्ज करने से पहले यह शुल्क सदस्य इनवॉइस में जोड़ा जाएगा।',
+    discountTooHigh: 'छूट एक्सटेंशन की रकम से ज़्यादा नहीं हो सकती',
     extendFailed: 'मेंबरशिप नहीं बढ़ सकी',
     releaseTitle: 'होल्ड हटाएँ?',
     holdTitle: 'मेंबरशिप होल्ड पर रखें?',

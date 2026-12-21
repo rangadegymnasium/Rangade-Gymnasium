@@ -373,21 +373,24 @@ export const demoMembershipsApi: AppApi['memberships'] = {
     return database.memberships.find((candidate) => candidate.id === id) ?? membership;
   },
 
-  async extend(id, days, reason, amountMinor) {
+  async extend(id, days, reason, amountMinor, discountMinor = 0) {
     const database = db();
     const profile = requireAdmin(database);
     if (!reason.trim()) throw new ApiError('VALIDATION', 'A reason is required for an extension.');
     assertAmount(amountMinor, 'Add-on amount');
+    if (discountMinor < 0 || discountMinor > amountMinor) throw new ApiError('VALIDATION', 'Discount cannot be more than the add-on amount.');
     const membership = database.memberships.find((candidate) => candidate.id === id);
     if (!membership) throw new ApiError('NOT_FOUND', 'Membership not found.');
     if (membership.status === 'cancelled') throw new ApiError('CONFLICT', 'A cancelled membership cannot be extended.');
     const before = { ...membership };
     membership.end_date = calculateExtension(membership.end_date, days);
     membership.extension_days += days;
-    membership.total_minor += amountMinor;
+    const netMinor = amountMinor - discountMinor;
+    membership.total_minor += netMinor;
     membership.updated_at = nowIso();
     const invoice = invoiceForMembership(database, membership);
     invoice.debit_minor = (invoice.debit_minor ?? 0) + amountMinor;
+    invoice.credit_minor = (invoice.credit_minor ?? 0) + discountMinor;
     invoice.balance_minor = Math.max(0, invoice.total_minor + invoice.debit_minor - (invoice.credit_minor ?? 0) - invoice.amount_paid_minor);
     membership.outstanding_minor = invoice.balance_minor;
     const cancelled = cancelPendingFeeReminders(database, membership.id, 'Membership extension applied; reminder schedule recalculated.');

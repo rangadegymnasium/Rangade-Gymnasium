@@ -287,11 +287,17 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
   const t = useT();
   const { register, handleSubmit, watch, setValue, getValues, formState: { errors } } = useForm<z.input<typeof extensionSchema>, unknown, ExtensionFormValues>({
     resolver: zodResolver(extensionSchema),
-    defaultValues: { extension_days: 7, amount: '', reason: '' },
+    defaultValues: { extension_days: 7, amount: '', discount: '', reason: '' },
   });
   const save = useMutation({
     meta: { silentError: true },
-    mutationFn: (v: ExtensionFormValues) => api.memberships.extend(membership.id, v.extension_days, v.reason, parseRupeesToMinor(v.amount)!),
+    mutationFn: (v: ExtensionFormValues) => api.memberships.extend(
+      membership.id,
+      v.extension_days,
+      v.reason,
+      parseRupeesToMinor(v.amount)!,
+      v.discount ? parseRupeesToMinor(v.discount) ?? 0 : 0,
+    ),
     onSuccess: () => {
       onDone();
       toast.success(t('adminMembers.memberships.extended'));
@@ -358,6 +364,13 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
           {...register('amount')}
           error={errors.amount?.message}
           hint={t('adminFinance.membership.addOnInvoiceHint')}
+        />
+        <Input
+          label={t('adminFinance.membership.discountRupees')}
+          optional
+          inputMode="decimal"
+          {...register('discount')}
+          error={errors.discount?.message}
         />
         <Textarea label={t('common.reason')} required rows={2} {...register('reason')} error={errors.reason?.message} />
         {save.isError && <Notice tone="danger">{userMessageForError(save.error)}</Notice>}

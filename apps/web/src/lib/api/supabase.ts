@@ -369,8 +369,8 @@ export const supabaseApi: AppApi = {
       await rpc('membership_freeze', { p_membership_id: id, p_start: freezeStart, p_end: freezeEnd, p_reason: reason });
       return membershipById(id);
     },
-    async extend(id: string, days: number, reason: string, amountMinor: number) {
-      await rpc('membership_extend', { p_membership_id: id, p_days: days, p_reason: reason, p_amount_minor: amountMinor });
+    async extend(id: string, days: number, reason: string, amountMinor: number, discountMinor = 0) {
+      await rpc('membership_extend', { p_membership_id: id, p_days: days, p_reason: reason, p_amount_minor: amountMinor, p_discount_minor: discountMinor });
       return membershipById(id);
     },
     async setHold(id: string, onHold: boolean, reason: string) {
