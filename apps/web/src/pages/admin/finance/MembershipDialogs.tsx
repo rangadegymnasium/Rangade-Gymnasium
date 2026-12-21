@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/lib/api/client';
 import { formatINR, parseRupeesToMinor, computeInvoiceTotals } from '@/lib/money';
-import { addDaysToDate, daysBetween, formatDate, gymToday } from '@/lib/dates';
+import { addDaysToDate, addMonthsToDate, daysBetween, formatDate, gymToday } from '@/lib/dates';
 import { computeMembershipEndDate, defaultRenewalStart } from '@/lib/membership';
 import {
   Button,
@@ -291,8 +291,21 @@ type ExtendForm = z.infer<typeof extendSchema>;
 export function ExtendDialog({ membership, onClose }: { membership: Membership; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const { register, handleSubmit, control, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', reason: '' }, mode: 'onTouched' });
+  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ExtendForm>({ resolver: zodResolver(extendSchema), defaultValues: { days: '', reason: '' }, mode: 'onTouched' });
   const days = Number(useWatch({ control, name: 'days' }) || 0);
+  const oneMonthDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 1));
+  const twoMonthsDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 2));
+  const presets = [
+    { label: t('adminMembers.memberships.addOnOneMonth'), days: oneMonthDays, reason: t('adminMembers.memberships.addOnOneMonthReason') },
+    { label: t('adminMembers.memberships.addOnTwoMonths'), days: twoMonthsDays, reason: t('adminMembers.memberships.addOnTwoMonthsReason') },
+  ];
+  const applyPreset = (presetDays: number, presetReason: string) => {
+    setValue('days', String(presetDays), { shouldValidate: true, shouldDirty: true });
+    const currentReason = getValues('reason').trim();
+    if (!currentReason || presets.some((p) => p.reason === currentReason)) {
+      setValue('reason', presetReason, { shouldValidate: true, shouldDirty: true });
+    }
+  };
   const save = useMutation({
     mutationFn: (v: ExtendForm) => api.memberships.extend(membership.id, Number(v.days), v.reason.trim()),
     meta: { silentError: true },
@@ -313,6 +326,22 @@ export function ExtendDialog({ membership, onClose }: { membership: Membership; 
       }
     >
       <form id="extend-form" noValidate onSubmit={handleSubmit((v) => save.mutate(v))} className="space-y-4 pb-2">
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-muted">{t('adminMembers.memberships.addOnPresets')}</span>
+          <div className="flex flex-wrap gap-2">
+            {presets.map((p) => (
+              <Button
+                key={p.label}
+                type="button"
+                size="sm"
+                variant={days === p.days ? 'primary' : 'secondary'}
+                onClick={() => applyPreset(p.days, p.reason)}
+              >
+                {p.label} ({p.days}d)
+              </Button>
+            ))}
+          </div>
+        </div>
         <Input label={t('adminFinance.membership.extraDays')} required inputMode="numeric" {...register('days')} error={errors.days?.message} />
         {days >= 1 && days <= 365 && (
           <p className="text-sm text-muted"><T k="adminFinance.membership.extendPreview" values={{ date: <span className="font-semibold tabular text-fg">{formatDate(addDaysToDate(membership.end_date, days))}</span> }} /></p>

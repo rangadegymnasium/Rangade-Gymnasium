@@ -9,7 +9,7 @@ import { userMessageForError } from '@/lib/api/errors';
 import { defaultRenewalStart } from '@/lib/membership';
 import { extensionSchema, freezeSchema, type ExtensionFormValues, type FreezeFormValues } from '@/lib/validation';
 import { formatINR } from '@/lib/money';
-import { addDaysToDate, daysBetween, formatDate, gymToday, relativeDaysLabel } from '@/lib/dates';
+import { addDaysToDate, addMonthsToDate, daysBetween, formatDate, gymToday, relativeDaysLabel } from '@/lib/dates';
 import { useT } from '@/lib/i18n';
 import {
   Button,
@@ -285,7 +285,7 @@ function FreezeDialog({ open, onOpenChange, membership, onDone }: { open: boolea
 
 function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; membership: Membership; onDone: () => void }) {
   const t = useT();
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<z.input<typeof extensionSchema>, unknown, ExtensionFormValues>({
+  const { register, handleSubmit, watch, setValue, getValues, formState: { errors } } = useForm<z.input<typeof extensionSchema>, unknown, ExtensionFormValues>({
     resolver: zodResolver(extensionSchema),
     defaultValues: { extension_days: 7, reason: '' },
   });
@@ -299,6 +299,19 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
     },
   });
   const days = Number(watch('extension_days')) || 0;
+  const oneMonthDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 1));
+  const twoMonthsDays = daysBetween(membership.end_date, addMonthsToDate(membership.end_date, 2));
+  const presets = [
+    { label: t('adminMembers.memberships.addOnOneMonth'), days: oneMonthDays, reason: t('adminMembers.memberships.addOnOneMonthReason') },
+    { label: t('adminMembers.memberships.addOnTwoMonths'), days: twoMonthsDays, reason: t('adminMembers.memberships.addOnTwoMonthsReason') },
+  ];
+  const applyPreset = (presetDays: number, presetReason: string) => {
+    setValue('extension_days', presetDays, { shouldValidate: true, shouldDirty: true });
+    const currentReason = getValues('reason').trim();
+    if (!currentReason || presets.some((p) => p.reason === currentReason)) {
+      setValue('reason', presetReason, { shouldValidate: true, shouldDirty: true });
+    }
+  };
   return (
     <Dialog
       open={open}
@@ -314,6 +327,22 @@ function ExtendDialog({ open, onOpenChange, membership, onDone }: { open: boolea
       }
     >
       <form id="extend-form" noValidate className="space-y-4 pb-2" onSubmit={handleSubmit((v) => save.mutate(v))}>
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-muted">{t('adminMembers.memberships.addOnPresets')}</span>
+          <div className="flex flex-wrap gap-2">
+            {presets.map((p) => (
+              <Button
+                key={p.label}
+                type="button"
+                size="sm"
+                variant={days === p.days ? 'primary' : 'secondary'}
+                onClick={() => applyPreset(p.days, p.reason)}
+              >
+                {p.label} ({p.days}d)
+              </Button>
+            ))}
+          </div>
+        </div>
         <Input label={t('adminMembers.memberships.extraDays')} required type="number" inputMode="numeric" min={1} max={365} className="tabular" {...register('extension_days')} error={errors.extension_days?.message} />
         <DescriptionList
           columns={2}
