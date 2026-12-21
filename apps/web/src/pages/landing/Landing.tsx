@@ -312,11 +312,12 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
   return (
     <Section id="contact" labelledBy="contact-title" className="bg-ink-900/60">
       <SectionHeading id="contact-title" eyebrow="Visit us" title="Come say hello" intro="Drop in, call or message — we’ll help you choose a plan and get started." />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="flex min-w-0 flex-col gap-4">
-        <Reveal className="min-w-0">
-          <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6 not-italic">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+        <Reveal className="h-full min-w-0">
+          <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-5 not-italic sm:p-6">
             <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand text-ink"><MapPin className="size-6" /></span>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Main branch</p>
             <p className="font-display text-xl font-bold text-fg">{c.name}</p>
             <p className="mt-2 text-[15px] leading-relaxed text-muted">
               {addressParts.filter(Boolean).map((part, i) => <span key={i} className="block">{part}</span>)}
@@ -325,13 +326,13 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
               <Clock aria-hidden className="mt-0.5 size-4 shrink-0 text-mint" />
               <span className="whitespace-pre-line">{c.hours ?? 'Call or WhatsApp us for current timings.'}</span>
             </p>
-            <a href={mapsLink(addressParts)} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'mt-6 self-start')}>
+            <a href={mapsLink(addressParts)} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'mt-auto self-start')}>
               Open in Maps <ArrowRight aria-hidden className="size-4" />
             </a>
           </address>
         </Reveal>
-        <Reveal className="min-w-0" delay={80}>
-          <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-6 not-italic">
+        <Reveal className="h-full min-w-0" delay={80}>
+          <address className="flex h-full flex-col rounded-[24px] border border-white/[0.06] bg-surface p-5 not-italic sm:p-6">
             <span aria-hidden className="mb-5 flex size-12 items-center justify-center rounded-2xl bg-brand text-ink"><MapPin className="size-6" /></span>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Second branch</p>
             <p className="font-display text-xl font-bold text-fg">{SECOND_BRANCH.name}</p>
@@ -342,21 +343,21 @@ function ContactSection({ profile }: { profile: PublicSiteProfile | undefined })
               href={mapsLink([...SECOND_BRANCH.lines, SECOND_BRANCH.city, `${SECOND_BRANCH.state} ${SECOND_BRANCH.postalCode}`], SECOND_BRANCH.name)}
               target="_blank"
               rel="noopener noreferrer"
-              className={buttonClass('secondary', 'mt-6 self-start')}
+              className={buttonClass('secondary', 'mt-auto self-start')}
             >
               Open in Maps<span className="sr-only">: {SECOND_BRANCH.name}</span> <ArrowRight aria-hidden className="size-4" />
             </a>
           </address>
         </Reveal>
         </div>
-        <ul className="grid min-w-0 grid-cols-1 gap-4">
+        <ul className="grid min-w-0 grid-cols-1 grid-rows-3 gap-4">
           {tiles.map((tile, index) => (
             <li key={tile.label} className="min-w-0">
-              <Reveal delay={index * 80}>
+              <Reveal delay={index * 80} className="h-full">
                 <a
                   href={tile.href}
                   {...(tile.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                  className="focus-ring group flex items-center gap-4 rounded-[24px] border border-white/[0.06] bg-surface p-5 transition-colors hover:border-white/20"
+                  className="focus-ring group flex h-full items-center gap-4 rounded-[24px] border border-white/[0.06] bg-surface p-5 transition-colors hover:border-white/20"
                 >
                   <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-white/[0.05]"><tile.icon className="size-5 text-brand" /></span>
                   <span className="min-w-0 flex-1">
