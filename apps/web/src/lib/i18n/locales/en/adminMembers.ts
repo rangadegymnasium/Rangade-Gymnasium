@@ -148,6 +148,7 @@ export const adminMembers = {
       dueOn: 'due {date}',
       missingCheckout: 'Missing check-out',
       correctedEntry: 'Corrected entry',
+      whatsappDm: 'Send WhatsApp renewal reminder to {name}',
     },
     collection: {
       title: 'Collection overview',

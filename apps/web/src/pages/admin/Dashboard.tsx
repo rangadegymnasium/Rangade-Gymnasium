@@ -15,6 +15,7 @@ import {
   IndianRupee,
   ListTodo,
   MailWarning,
+  MessageCircle,
   Receipt,
   ShieldAlert,
   ShieldCheck,
@@ -29,6 +30,8 @@ import { api } from '@/lib/api/client';
 import { useAuth } from '@/app/auth-context';
 import { formatINR } from '@/lib/money';
 import { formatDate, gymToday, monthBounds, relativeDaysLabel, startOfMonthString } from '@/lib/dates';
+import { GYM_FACTS } from '@/lib/gym-facts';
+import { buildWhatsappLink, canSendWhatsapp, handleWhatsappLinkClick } from '@/lib/whatsapp';
 import { hasKey, translateIn, useLanguage, useT } from '@/lib/i18n';
 import {
   Card,
@@ -231,6 +234,8 @@ interface PriorityQueueProps {
 function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, className }: PriorityQueueProps) {
   const t = useT();
   const language = useLanguage();
+  const { user } = useAuth();
+  const canWhatsapp = canSendWhatsapp(user);
   const [tab, setTab] = useState('expiring');
   const expiringRows = expiring.data?.rows ?? [];
   const today = gymToday();
@@ -272,15 +277,22 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
         return (
           <ul className="space-y-2">
             {expiringRows.map((m) => (
-              <li key={m.id}>
+              <li key={m.id} className={cn(ROW_CLASS, 'flex items-center overflow-hidden')}>
                 <ListItem
-                  className={ROW_CLASS}
+                  className="min-w-0 flex-1"
                   leading={<RowIcon tab={tab} />}
                   to={`/admin/members/${m.id}`}
                   title={m.full_name}
                   subtitle={<span className="tabular">{m.member_code} · {m.plan_name ?? t('adminMembers.common.noPlan')} · {t('adminMembers.common.endsOn', { date: formatDate(m.membership_end_date) })}</span>}
                   trailing={<span className="text-xs font-semibold tabular text-warn-fg">{relativeDaysLabel(m.days_remaining)}</span>}
                 />
+                {canWhatsapp && (
+                  <WhatsappDmAction
+                    phone={m.phone}
+                    name={m.full_name}
+                    message={expiringRenewalMessage(m)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -290,9 +302,9 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
         return (
           <ul className="space-y-2">
             {data.overdue_members.map((m) => (
-              <li key={`${m.member_id}-${m.end_date}`}>
+              <li key={`${m.member_id}-${m.end_date}`} className={cn(ROW_CLASS, 'flex items-center overflow-hidden')}>
                 <ListItem
-                  className={ROW_CLASS}
+                  className="min-w-0 flex-1"
                   leading={<RowIcon tab={tab} />}
                   to={`/admin/members/${m.member_id}?tab=payments`}
                   title={m.member_name}
@@ -304,6 +316,13 @@ function PriorityQueue({ data, loading, expiring, reviewQueue, privacyQueue, cla
                     </span>
                   }
                 />
+                {canWhatsapp && (
+                  <WhatsappDmAction
+                    phone={m.phone}
+                    name={m.member_name}
+                    message={overdueRenewalMessage(m)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -452,6 +471,42 @@ function RowIcon({ tab }: { tab: string }) {
     <span aria-hidden className="flex size-11 items-center justify-center rounded-2xl bg-surface-raised text-brand [&>svg]:size-5">
       {TAB_ICON[tab] ?? <ListTodo />}
     </span>
+  );
+}
+
+function expiringRenewalMessage(m: MemberListItem): string {
+  if (m.plan_name && m.membership_end_date) {
+    return `Hi ${m.full_name}, your ${m.plan_name} membership at ${GYM_FACTS.name} (${m.member_code}) is ending on ${formatDate(m.membership_end_date)}. Please renew soon to continue your workouts without interruption!`;
+  }
+  return `Hi ${m.full_name}, your membership at ${GYM_FACTS.name} (${m.member_code}) is expiring soon. Please renew soon to continue your workouts!`;
+}
+
+function overdueRenewalMessage(m: DashboardData['overdue_members'][number]): string {
+  const days = m.days_overdue === 1 ? '1 day' : `${m.days_overdue} days`;
+  return `Hi ${m.member_name}, a fee balance of ${formatINR(m.outstanding_minor)} for your ${m.plan_name} plan at ${GYM_FACTS.name} (${m.member_code}) is overdue by ${days}. Please clear the dues or renew at your earliest convenience. Thank you!`;
+}
+
+/** Direct click-to-chat WhatsApp icon link opening the gym's own WhatsApp via wa.me. */
+function WhatsappDmAction({ phone, name, message }: { phone: string | null | undefined; name: string; message: string }) {
+  const t = useT();
+  const link = buildWhatsappLink(phone, message);
+  if (!link) return null;
+  const label = t('adminMembers.dashboard.queue.whatsappDm', { name });
+  return (
+    <a
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      title={label}
+      onClick={(e) => handleWhatsappLinkClick(e, link.url)}
+      className={cn(
+        buttonStyles({ variant: 'ghost', size: 'sm' }),
+        'mr-2.5 size-10 shrink-0 rounded-full p-0 text-glow-mint hover:bg-mint/15 hover:text-glow-mint',
+      )}
+    >
+      <MessageCircle aria-hidden className="size-[18px]" />
+    </a>
   );
 }
 

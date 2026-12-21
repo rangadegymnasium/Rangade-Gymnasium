@@ -149,6 +149,7 @@ export const adminMembers: Dictionary['adminMembers'] = {
       dueOn: '{date} तक',
       missingCheckout: 'चेक-आउट छूटा',
       correctedEntry: 'सुधारी गई एंट्री',
+      whatsappDm: '{name} को WhatsApp पर नवीनीकरण रिमाइंडर भेजें',
     },
     collection: {
       title: 'वसूली का हाल',
