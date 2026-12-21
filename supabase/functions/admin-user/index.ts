@@ -78,7 +78,11 @@ serve(async (request) => {
     };
 
     const activateAccount = async (userId: string, role: InviteRole) => {
-      const permissions = { health_access: false, export_reports: false, manage_payments: false, reverse_payments: false, manage_staff: false, manage_settings: false, manage_roles: false };
+      const { data: existingRole } = await client.from('user_roles')
+        .select('permissions')
+        .eq('user_id', userId)
+        .maybeSingle();
+      const permissions = (existingRole?.permissions as Record<string, boolean> | null) ?? {};
       const { error: roleError } = await client.from('user_roles').upsert({
         user_id: userId, gym_id: profile.gym_id, role, permissions, assigned_by: profile.id,
       });
@@ -138,7 +142,9 @@ serve(async (request) => {
       if (displayName.length < 2) throw new ResponseError(400, 'Enter the account holder’s name.');
       const phone = String(body.phone ?? '').trim().slice(0, 20) || null;
       const userId = await createLogin(body.mobile ?? body.phone, body.password, displayName, phone, {
-        role, memberMobile: role === 'member' ? normaliseMobile(body.phone ?? body.mobile) : undefined,
+        role,
+        memberId: typeof body.member_id === 'string' && body.member_id ? body.member_id : (role === 'member' ? crypto.randomUUID() : undefined),
+        memberMobile: role === 'member' ? normaliseMobile(body.phone ?? body.mobile) : undefined,
       });
       await audit('account.login_created', userId, { role });
       return jsonResponse({ user_id: userId });
@@ -161,12 +167,20 @@ serve(async (request) => {
 
     if (action === 'delete_unlinked') {
       const userId = accountId(body.user_id);
-      const [{ data: target }, { data: member }, { data: staff }, { data: role }] = await Promise.all([
+      const [
+        { data: target, error: targetError },
+        { data: member, error: memberError },
+        { data: staff, error: staffError },
+        { data: role, error: roleError },
+      ] = await Promise.all([
         client.from('profiles').select('id, gym_id, account_status').eq('id', userId).eq('gym_id', profile.gym_id).maybeSingle(),
         client.from('members').select('id').eq('auth_user_id', userId).maybeSingle(),
         client.from('staff_profiles').select('id').eq('user_id', userId).maybeSingle(),
         client.from('user_roles').select('user_id').eq('user_id', userId).maybeSingle(),
       ]);
+      if (targetError || memberError || staffError || roleError) {
+        throw new ResponseError(500, 'Could not verify the invitation links. Try again.');
+      }
       if (!target || target.account_status !== 'invited') throw new ResponseError(404, 'Only an unlinked invitation from this gym can be removed.');
       if (member || staff || role) throw new ResponseError(409, 'The account is already linked to a gym record and cannot be removed.');
       const { error: deleteError } = await client.auth.admin.deleteUser(userId);

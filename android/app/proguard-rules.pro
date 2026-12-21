@@ -40,4 +40,5 @@
 # Community/third-party plugins used by this app.
 -keep class com.capacitorjs.plugins.** { *; }
 -keep class com.aparajita.capacitor.** { *; }
+-keep class app.capgo.plugin.health.** { *; }
 -dontwarn com.getcapacitor.**

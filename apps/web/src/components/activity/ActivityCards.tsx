@@ -27,7 +27,7 @@ export function WeeklyStepBars({ series, height = 112, className }: { series: Ac
   const t = useT();
   const max = Math.max(1, ...series.map((d) => d.steps));
   const today = series.find((d) => d.isToday);
-  const pillOn = today && today.steps > 0 ? today : series.reduce((best, d) => (d.steps > best.steps ? d : best), series[0]!);
+  const pillOn = today && today.steps > 0 ? today : series.reduce<ActivitySeriesDay | undefined>((best, d) => (!best || d.steps > best.steps ? d : best), undefined);
   const summary = series.map((d) => t('activity.steps.dayValue', { day: weekdayShort(d.day, t), steps: formatNumber(d.steps) })).join(', ');
   return (
     <div className={cn('w-full', className)}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, TicketPercent, XCircle } from 'lucide-react';
 import { api } from '@/lib/api/client';
@@ -61,7 +61,7 @@ export function CouponField({ planId, memberId, kind, onQuote, onCodeChange, def
     onQuoteRef.current(current);
   }, [current]);
 
-  const describedBy = 'coupon-field-status';
+  const describedBy = useId();
   let status: ReactNode = null;
   if (!normalised) {
     status = null;

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/errors';
 import { api } from '@/lib/api/client';
+import { clearSignedUrlCache } from '@/lib/image-ref';
 import { clearPersistedSession } from '@/app/session-storage';
 import type { AuthSessionState, AuthUser, Gym } from '@/types/domain';
 
@@ -34,23 +35,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AuthSessionState | null>(null);
   const [loading, setLoading] = useState(true);
   const [signedOutReason, setSignedOutReason] = useState<SignedOutReason>(null);
+  const refreshGen = useRef(0);
 
   const refresh = useCallback(async () => {
+    const gen = ++refreshGen.current;
     try {
       const session = await api.bootstrap();
+      if (gen !== refreshGen.current) return;
       const nextUserId = session.user?.id ?? null;
-      if (previousUserId.current !== nextUserId && previousUserId.current !== null) queryClient.clear();
+      if (previousUserId.current !== nextUserId && previousUserId.current !== null) {
+        queryClient.clear();
+        clearSignedUrlCache();
+      }
       if (previousUserId.current !== null && nextUserId === null) setSignedOutReason('revoked');
       if (nextUserId !== null) setSignedOutReason(null);
       previousUserId.current = nextUserId;
       setState(session);
     } catch (cause) {
+      if (gen !== refreshGen.current) return;
       const accessDenied = cause instanceof ApiError && ['FORBIDDEN', 'UNAUTHENTICATED'].includes(cause.code);
       if (accessDenied || previousUserId.current === null) {
-        // FORBIDDEN from bootstrap = account suspended/deactivated: drop the local session too, so a
-        // reload does not keep presenting a dead token, and tell the user why they were signed out.
+        // FORBIDDEN/UNAUTHENTICATED from bootstrap: drop the local session too so a reload does not
+        // keep presenting a dead token.
         const suspended = cause instanceof ApiError && cause.code === 'FORBIDDEN';
-        if (suspended) await api.auth.signOut().catch(() => clearPersistedSession().catch(() => undefined));
+        if (accessDenied) {
+          await api.auth.signOut().catch(() => clearPersistedSession().catch(() => undefined));
+        }
         if (previousUserId.current !== null || suspended) {
           queryClient.cancelQueries().catch(() => undefined);
           queryClient.clear();
@@ -60,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setState(null);
       }
     } finally {
-      setLoading(false);
+      if (gen === refreshGen.current) setLoading(false);
     }
   }, [queryClient]);
 
@@ -98,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const signOut = useCallback(async () => {
+    refreshGen.current += 1;
     try {
       await api.auth.signOut();
     } catch {
@@ -107,6 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // TSD 13.3: clear cached member data on logout/account switch/revocation.
       queryClient.cancelQueries().catch(() => undefined);
       queryClient.clear();
+      clearSignedUrlCache();
       previousUserId.current = null;
       setSignedOutReason(null);
       setState(null);

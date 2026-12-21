@@ -7,10 +7,10 @@
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
-const BEARER = /\b(bearer|apikey|token|key|secret|password)([=:\s]+)[^\s&"']+/gi;
+const BEARER = /\b(bearer|apikey|access_token|refresh_token|token|key|secret|password)([=:\s]+)[^\s&"']+/gi;
 const LONG_TOKEN = /\b[A-Za-z0-9_-]{32,}\b/g;
 // Phone numbers (+91 98..., 10-digit), UTRs (12 digits), amounts, member codes with digits — any run of 4+ digits.
-const DIGITS = /\+?\d[\d\s-]{3,}\d/g;
+const DIGITS = /\+?\d[\d\s-]{2,}\d/g;
 const UPI_VPA = /\b[\w.-]{2,256}@[a-z]{2,64}\b/gi;
 
 export function scrubText(input: string | undefined | null, maxLength = 500): string {

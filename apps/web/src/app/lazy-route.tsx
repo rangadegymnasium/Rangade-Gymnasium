@@ -1,4 +1,4 @@
-import { lazy, useReducer, useState } from 'react';
+import { lazy, useEffect, useReducer, useRef } from 'react';
 import type { ComponentProps, ComponentType } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ErrorBoundary } from '@/app/error-boundary';
@@ -29,14 +29,21 @@ export function lazyRoute<T extends ComponentType<any>>(factory: () => Promise<{
   function RouteScreen(props: ComponentProps<T>) {
     const { pathname } = useLocation();
     const [, rerender] = useReducer((n: number) => n + 1, 0);
-    // Coming back to a screen whose download failed earlier: start a fresh import.
-    useState(() => {
+    const lastPath = useRef<string | null>(null);
+    if (lastPath.current !== pathname) {
+      lastPath.current = pathname;
       if (failed) {
         failed = false;
         Current = make();
       }
-      return null;
-    });
+    }
+    useEffect(() => {
+      if (failed) {
+        failed = false;
+        Current = make();
+        rerender();
+      }
+    }, [pathname]);
     const onReset = () => {
       if (failed) {
         failed = false;

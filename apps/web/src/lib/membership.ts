@@ -109,7 +109,8 @@ export function deriveMemberStatus(
 ): MemberStatus {
   if (options.manualStatus === 'cancelled' || options.manualStatus === 'enquiry') return options.manualStatus;
   const today = options.today ?? gymToday();
-  const current = [...memberships].sort((a, b) => b.end_date.localeCompare(a.end_date))[0];
+  const nonCancelled = memberships.filter((m) => m.status !== 'cancelled');
+  const current = [...nonCancelled].sort((a, b) => b.end_date.localeCompare(a.end_date))[0];
   if (!current) return options.manualStatus ?? 'enquiry';
   const derived = deriveMembershipStatus({
     startDate: current.start_date,

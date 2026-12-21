@@ -148,7 +148,7 @@ export default function App() {
   const landingWithoutAuth = pathname === '/' && !shouldSkipLanding();
 
   const onResume = useCallback(() => {
-    void api.auth.refreshSession().then(refresh).catch(() => undefined);
+    void api.auth.refreshSession().catch(() => undefined).then(() => refresh());
   }, [refresh]);
   useNativeShell({ ready: !loading, onResume });
 

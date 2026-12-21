@@ -133,7 +133,8 @@ export default function AdminReports() {
       setExporting(format);
       if (format === 'csv') {
         const res = await api.reports.exportCsv(def.type, filters);
-        download(new Blob(['﻿', res.content], { type: 'text/csv;charset=utf-8' }), res.filename);
+        const content = res.content.startsWith('\ufeff') ? res.content : `\ufeff${res.content}`;
+        download(new Blob([content], { type: 'text/csv;charset=utf-8' }), res.filename);
       } else {
         const res = await api.reports.exportPdf(def.type, filters);
         download(res.blob, res.filename);

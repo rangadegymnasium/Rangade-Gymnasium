@@ -113,8 +113,12 @@ function applyDocumentLanguage(language: Language) {
  * subscribers, sets <html lang> and remembers the choice on this device. Signed-in users' choice is also saved to
  * their profile by useChangeLanguage() (app/language.tsx).
  */
+let languageSeq = 0;
+
 export async function setLanguage(language: Language, options: { persist?: boolean } = {}): Promise<void> {
+  const seq = ++languageSeq;
   await loadDictionary(language);
+  if (seq !== languageSeq) return;
   if (options.persist !== false) storeLanguage(language);
   applyDocumentLanguage(language);
   if (language === currentLanguage) return;

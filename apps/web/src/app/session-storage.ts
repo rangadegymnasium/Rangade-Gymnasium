@@ -62,8 +62,9 @@ const nativeAdapter: SessionStorageAdapter = {
     if (legacy !== null) {
       try {
         await SecureStorage.setItem(key, legacy);
-      } finally {
         safeLocal()?.removeItem(key);
+      } catch {
+        // Keep the legacy copy if SecureStorage write failed so the session isn't lost.
       }
     }
     return legacy;

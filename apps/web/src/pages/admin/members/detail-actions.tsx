@@ -53,14 +53,14 @@ export function EditProfileDialog({ member, open, onOpenChange }: { member: Memb
       api.members.update(member.id, {
         full_name: v.full_name,
         phone: v.phone,
-        email: v.email || undefined,
-        date_of_birth: v.date_of_birth || undefined,
-        address: v.address || undefined,
+        email: v.email || '',
+        date_of_birth: v.date_of_birth || '',
+        address: v.address || '',
         emergency_contact_name: v.emergency_contact_name,
         emergency_contact_phone: v.emergency_contact_phone,
         joined_on: v.joined_on,
         preferred_channel: v.preferred_channel,
-        notes: v.notes || undefined,
+        notes: v.notes || '',
       }),
     onSuccess: () => {
       invalidate();

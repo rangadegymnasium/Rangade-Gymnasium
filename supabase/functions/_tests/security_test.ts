@@ -133,7 +133,8 @@ Deno.test('cors: configured origins only, never * once configured', () => {
   assertEquals(corsOriginFor('https://rangade-gymnasium.vercel.app.evil.example', allowed), null);
   assertEquals(corsOriginFor(null, allowed), null);
   // nothing configured: unchanged permissive behaviour (bearer tokens, no cookies)
-  assertEquals(corsOriginFor('https://any.example', allowedOrigins(undefined, '')), '*');
+  assertEquals(corsOriginFor('https://any.example', allowedOrigins(undefined, '')), null);
+  assertEquals(corsOriginFor('https://localhost', allowedOrigins(undefined, '')), 'https://localhost');
 });
 
 Deno.test('logs: personal data and credentials are redacted', () => {

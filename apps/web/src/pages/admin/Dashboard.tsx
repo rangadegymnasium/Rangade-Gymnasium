@@ -70,7 +70,7 @@ function categoryLabel(language: ReturnType<typeof useLanguage>, category: strin
 export default function AdminDashboard() {
   const t = useT();
   const { user } = useAuth();
-  const canExport = Boolean(user?.permissions.export_reports);
+  const canExport = Boolean(user) && user?.permissions.export_reports !== false;
   const today = gymToday();
   const monthStart = startOfMonthString(today);
   const thisMonth = monthBounds(today.slice(0, 7));

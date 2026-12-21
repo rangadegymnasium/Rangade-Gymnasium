@@ -90,10 +90,18 @@ export default function AdminAudit() {
 
   const exportMutation = useMutation({
     mutationFn: async (format: 'csv' | 'pdf') => {
-      const reportFilters = { from: from || undefined, to: to || undefined, status: action !== 'all' ? action : undefined };
+      const reportFilters = {
+        from: from || undefined,
+        to: to || undefined,
+        status: action !== 'all' ? action : undefined,
+        search: search || undefined,
+        entity_type: entity !== 'all' ? entity : undefined,
+        actor_user_id: actor !== 'all' ? actor : undefined,
+      };
       if (format === 'csv') {
         const res = await api.reports.exportCsv('audit_logs', reportFilters);
-        download(new Blob(['﻿', res.content], { type: 'text/csv;charset=utf-8' }), res.filename);
+        const content = res.content.startsWith('\ufeff') ? res.content : `\ufeff${res.content}`;
+        download(new Blob([content], { type: 'text/csv;charset=utf-8' }), res.filename);
       } else {
         const res = await api.reports.exportPdf('audit_logs', reportFilters);
         download(res.blob, res.filename);

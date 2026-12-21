@@ -70,6 +70,10 @@ export function gymNowIso(now: Date = new Date()): string {
 }
 
 export function parseGymDate(value: string): Date {
+  if (value.length > 10) {
+    const instant = new Date(value);
+    if (isValid(instant)) return parseISO(`${gymToday(instant)}T00:00:00`);
+  }
   return parseISO(`${value.slice(0, 10)}T00:00:00`);
 }
 
@@ -144,8 +148,12 @@ export function subtractDaysFromDate(date: string, days: number): string {
 }
 
 export function monthKey(value: string | Date): string {
-  const date = typeof value === 'string' ? parseISO(value.length <= 10 ? `${value}T00:00:00` : value) : value;
-  return format(date, 'yyyy-MM');
+  if (value instanceof Date) return gymToday(value).slice(0, 7);
+  if (value.length > 10) {
+    const instant = new Date(value);
+    if (isValid(instant)) return gymToday(instant).slice(0, 7);
+  }
+  return format(parseISO(`${value.slice(0, 10)}T00:00:00`), 'yyyy-MM');
 }
 
 export function monthLabel(value: string): string {

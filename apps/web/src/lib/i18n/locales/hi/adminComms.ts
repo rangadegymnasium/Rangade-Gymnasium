@@ -663,6 +663,7 @@ export const adminComms: Dictionary['adminComms'] = {
       send_whatsapp: 'जिम के नंबर से WhatsApp मैसेज भेजना',
       import_data: 'पुराना डेटा इंपोर्ट करना (CSV / हाथ से एंट्री)',
       verify_upi_payments: 'UPI पेमेंट जाँचना (सिर्फ़ एडमिन; जिम के UPI अकाउंट से मिलाकर)',
+      manage_timetable: 'एक्सरसाइज़ टाइमटेबल प्रबंधित करना (एडमिन और ट्रेनर्स डिफ़ॉल्ट रूप से)',
     },
     names: {
       admin: 'एडमिन / मालिक',

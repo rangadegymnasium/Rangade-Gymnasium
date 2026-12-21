@@ -81,10 +81,8 @@ export default function AdminAttendance() {
 
   const split = Boolean(settings.data?.split_shifts_enabled);
   const exceptionRows = useMemo(() => {
-    const merged = new Map<string, AttendanceRecord>();
-    for (const r of [...(exceptions.data ?? []), ...(daily.data ?? [])]) merged.set(r.id, r);
-    return classify([...merged.values()], split, today).sort((a, b) => b.record.attendance_date.localeCompare(a.record.attendance_date));
-  }, [exceptions.data, daily.data, split, today]);
+    return classify(exceptions.data ?? [], split, today).sort((a, b) => b.record.attendance_date.localeCompare(a.record.attendance_date));
+  }, [exceptions.data, split, today]);
   const openExceptionCount = exceptionRows.filter((e) => e.kinds.some((k) => k === 'missed_checkout' || k === 'duplicate_punch')).length;
 
   const notCheckedIn: StaffProfile[] = useMemo(() => {
@@ -100,8 +98,8 @@ export default function AdminAttendance() {
     const present = rows.filter((r) => ['present', 'late', 'half_day'].includes(r.status));
     return {
       present: new Set(present.map((r) => r.staff_id)).size,
-      late: rows.filter((r) => r.status === 'late').length,
-      leave: rows.filter((r) => r.status === 'leave' || r.status === 'absent').length,
+      late: new Set(rows.filter((r) => r.status === 'late').map((r) => r.staff_id)).size,
+      leave: new Set(rows.filter((r) => r.status === 'leave' || r.status === 'absent').map((r) => r.staff_id)).size,
       minutes: rows.reduce((s, r) => s + (r.worked_minutes ?? 0), 0),
     };
   })();

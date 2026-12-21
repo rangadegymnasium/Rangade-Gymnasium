@@ -126,7 +126,11 @@ export async function readBodyText(request: Request, maxBytes: number): Promise<
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new BodyError(400, 'The request body must be valid UTF-8.');
+  }
 }
 
 /** Reads and parses a JSON object body (empty body = {}), bounded by `maxBytes`. */
@@ -158,21 +162,19 @@ function originOf(value: string): string | null {
 
 /**
  * Origins allowed to call the browser-facing functions: APP_PUBLIC_URL plus any
- * CORS_ALLOWED_ORIGINS (comma separated) plus the native/dev origins. Returns
- * null when nothing is configured (callers then keep the permissive default).
+ * CORS_ALLOWED_ORIGINS (comma separated) plus the native/dev origins.
  */
-export function allowedOrigins(appPublicUrl: string | undefined, extra: string | undefined): Set<string> | null {
+export function allowedOrigins(appPublicUrl: string | undefined, extra: string | undefined): Set<string> {
   const configured = [appPublicUrl ?? '', ...(extra ?? '').split(',')]
     .map((value) => value.trim()).filter(Boolean)
     .map(originOf).filter((value): value is string => Boolean(value));
-  if (configured.length === 0) return null;
   return new Set([...configured, ...BUILTIN_ORIGINS]);
 }
 
-/** Access-Control-Allow-Origin value for a request origin (never `*` once configured). */
+/** Access-Control-Allow-Origin value for a request origin (never `*`). */
 export function corsOriginFor(requestOrigin: string | null, allowed: Set<string> | null): string | null {
-  if (allowed === null) return '*';
-  if (requestOrigin && allowed.has(requestOrigin)) return requestOrigin;
+  if (!allowed || !requestOrigin) return null;
+  if (allowed.has(requestOrigin)) return requestOrigin;
   return null;
 }
 

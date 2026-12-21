@@ -60,6 +60,11 @@ async function defaultSigner(ref: string, expiresInSeconds: number): Promise<str
   return api.photos.signedUrl(ref, expiresInSeconds);
 }
 
+/** Clears cached private signed URLs (e.g. on sign-out or user switch). */
+export function clearSignedUrlCache(): void {
+  cache.clear();
+}
+
 /** Tests: replace the signer (null restores the API) and empty the cache. */
 export function setImageRefSignerForTests(signer: Signer | null): void {
   signerOverride = signer;

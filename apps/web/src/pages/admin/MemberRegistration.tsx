@@ -353,7 +353,7 @@ export default function AdminMemberRegistration() {
           <PaymentStep
             balanceMinor={state.invoice?.balance_minor ?? state.membership.outstanding_minor ?? state.membership.total_minor}
             totalMinor={state.membership.total_minor}
-            canRecord={Boolean(user?.permissions.manage_payments)}
+            canRecord={Boolean(user) && user?.permissions.manage_payments !== false}
             hasInvoice={Boolean(state.invoice)}
             saving={recordPayment.isPending}
             error={recordPayment.isError ? userMessageForError(recordPayment.error) : null}

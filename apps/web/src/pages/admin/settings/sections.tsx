@@ -442,6 +442,7 @@ const PERMISSION_KEYS = [
   'send_whatsapp',
   'import_data',
   'verify_upi_payments',
+  'manage_timetable',
 ] as const satisfies ReadonlyArray<keyof RolePermissions>;
 
 const ROLES: Array<{ role: 'admin' | 'staff' | 'member'; perms: RolePermissions }> = [

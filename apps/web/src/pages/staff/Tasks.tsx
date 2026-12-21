@@ -33,6 +33,16 @@ export default function StaffTasks() {
     mutationFn: ({ id, status }: { id: string; status: TaskStatus }) => api.tasks.updateStatus(id, status),
     onSuccess: (task) => {
       void qc.invalidateQueries({ queryKey: staffKeys.tasks });
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: staffKeys.member(task.member_id) });
+    },
+  });
+
+  const escalate = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.tasks.escalate(id, reason),
+    onSuccess: (task) => {
+      void qc.invalidateQueries({ queryKey: staffKeys.tasks });
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
       void qc.invalidateQueries({ queryKey: staffKeys.member(task.member_id) });
     },
   });
@@ -131,12 +141,17 @@ export default function StaffTasks() {
           pending?.action === 'complete' ? t('staff.tasks.completeBody') : t('staff.tasks.escalateBody')
         }
         confirmLabel={pending?.action === 'complete' ? t('staff.tasks.markCompleted') : t('staff.tasks.escalate')}
-        requireReason={false}
-        onConfirm={async () => {
+        requireReason={pending?.action === 'escalate'}
+        onConfirm={async (reason) => {
           if (!pending) return;
           try {
-            await update.mutateAsync({ id: pending.task.id, status: pending.action === 'complete' ? 'completed' : 'escalated' });
-            notify.success(pending.action === 'complete' ? t('staff.tasks.completed') : t('staff.tasks.escalated'));
+            if (pending.action === 'complete') {
+              await update.mutateAsync({ id: pending.task.id, status: 'completed' });
+              notify.success(t('staff.tasks.completed'));
+            } else {
+              await escalate.mutateAsync({ id: pending.task.id, reason: reason?.trim() || 'Escalated by staff' });
+              notify.success(t('staff.tasks.escalated'));
+            }
           } catch (e) {
             notify.error(t('staff.tasks.notUpdated'), userMessageForError(e));
             throw e;

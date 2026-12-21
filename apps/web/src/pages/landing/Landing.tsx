@@ -288,7 +288,7 @@ function FaqSection() {
         {LANDING_FAQ.map(({ q, a }) => (
           <details key={q} className="group min-w-0 rounded-[20px] border border-white/[0.06] bg-surface px-5 py-1 open:border-white/15">
             <summary className="focus-ring flex min-h-touch cursor-pointer list-none items-center justify-between gap-4 rounded-lg py-3 font-display text-base font-semibold text-fg [&::-webkit-details-marker]:hidden">
-              <h3 className="min-w-0 text-base font-semibold">{q}</h3>
+              <span role="heading" aria-level={3} className="min-w-0 text-base font-semibold">{q}</span>
               <ArrowRight aria-hidden className="size-4 shrink-0 text-brand transition-transform group-open:rotate-90" />
             </summary>
             <p className="pb-4 text-[15px] leading-relaxed text-muted">{a}</p>

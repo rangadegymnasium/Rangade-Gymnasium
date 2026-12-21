@@ -127,7 +127,7 @@ function toInput(v: CouponFormOut): CouponInput {
     kind: v.kind,
     percent_bps: v.kind === 'percent' ? Math.round(Number(v.percent) * 100) : null,
     amount_minor: v.kind === 'flat' ? parseRupeesToMinor(v.amount) : null,
-    max_discount_minor: v.max_discount ? parseRupeesToMinor(v.max_discount) : null,
+    max_discount_minor: v.kind === 'percent' && v.max_discount ? parseRupeesToMinor(v.max_discount) : null,
     min_amount_minor: v.min_amount ? parseRupeesToMinor(v.min_amount) ?? 0 : 0,
     valid_from: v.valid_from || null,
     valid_to: v.valid_to || null,

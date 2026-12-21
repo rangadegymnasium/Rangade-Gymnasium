@@ -29,7 +29,7 @@ export function logCompletedDays(accountId: string, api: Pick<ActivityApi, 'logS
     const days = completedDaysToLog(daily, source, { today, lastLoggedDay: lastLogged, windowDays: LOG_WINDOW_DAYS });
     let logged = 0;
     if (days.length > 0) logged = (await api.logSteps(days)).logged;
-    await deps.setLastLoggedDay(accountId, yesterday);
+    if (daily.length > 0) await deps.setLastLoggedDay(accountId, yesterday);
     return logged;
   })().finally(() => inFlight.delete(accountId));
   inFlight.set(accountId, task);

@@ -131,7 +131,7 @@ export function checkForAppUpdate(): Promise<AppUpdateState> {
   }
   if (inFlight) return inFlight;
   const previous = state.status;
-  setState({ status: 'checking' });
+  if (previous !== 'update-available') setState({ status: 'checking' });
   inFlight = (async () => {
     let patch: Partial<AppUpdateState>;
     try {
@@ -164,8 +164,9 @@ export function openExternalUrl(url: string): void {
 /** Web/PWA: activates a waiting service worker (if any), then reloads; a repeat attempt also drops SW caches. */
 export async function applyWebUpdate(build: string | null): Promise<void> {
   const key = build ?? 'unknown';
-  const repeat = sessionStorage.getItem(ATTEMPT_KEY) === key;
+  let repeat = false;
   try {
+    repeat = sessionStorage.getItem(ATTEMPT_KEY) === key;
     sessionStorage.setItem(ATTEMPT_KEY, key);
   } catch {
     // storage blocked: still reload

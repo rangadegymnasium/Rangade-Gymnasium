@@ -110,6 +110,7 @@ export default function WhatsappQueuePage() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || skipTarget) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
       const key = e.key.toLowerCase();
       if (key === 'o') {

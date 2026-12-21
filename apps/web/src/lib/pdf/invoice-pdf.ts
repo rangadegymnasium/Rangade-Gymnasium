@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { formatDate } from '@/lib/dates';
 import { formatINRPlain } from '@/lib/money';
 import { drawBrandMark } from './brand';
+import { formatPdfDate, safePdfText } from './text';
 import type { Gym, Invoice, Payment } from '@/types/domain';
 
 const INK = rgb(0.08, 0.09, 0.09);
@@ -17,12 +17,17 @@ function money(minor: number): string {
 }
 
 function right(page: PDFPage, text: string, x: number, y: number, font: PDFFont, size: number, color = INK) {
-  const width = font.widthOfTextAtSize(text, size);
-  page.drawText(text, { x: x - width, y, size, font, color });
+  const safe = safePdfText(text);
+  const width = font.widthOfTextAtSize(safe, size);
+  page.drawText(safe, { x: x - width, y, size, font, color });
+}
+
+function drawSafe(page: PDFPage, text: string, opts: Parameters<PDFPage['drawText']>[1]) {
+  page.drawText(safePdfText(text), opts);
 }
 
 function wrap(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
-  const words = text.split(/\s+/);
+  const words = safePdfText(text).split(/\s+/);
   const lines: string[] = [];
   let current = '';
   for (const word of words) {
@@ -61,15 +66,15 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
   // Header
   page.drawRectangle({ x: 0, y: page.getHeight() - 154, width, height: 154, color: INK });
   await drawBrandMark(doc, page, bold, margin - 2, page.getHeight() - 86, 46, gym.logo_url);
-  page.drawText(gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: WHITE });
-  page.drawText(`${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
+  drawSafe(page, gym.display_name, { x: margin + 50, y: page.getHeight() - 58, size: 19, font: bold, color: WHITE });
+  drawSafe(page, `${gym.address_line1}${gym.address_line2 ? `, ${gym.address_line2}` : ''}`, {
     x: margin + 50,
     y: page.getHeight() - 75,
     size: 8.5,
     font,
     color: rgb(0.72, 0.75, 0.74),
   });
-  page.drawText(`${gym.city}, ${gym.state} ${gym.postal_code} · ${gym.phone} · ${gym.email}`, {
+  drawSafe(page, `${gym.city}, ${gym.state} ${gym.postal_code} - ${gym.phone} - ${gym.email}`, {
     x: margin + 50,
     y: page.getHeight() - 88,
     size: 8.5,
@@ -77,7 +82,7 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
     color: rgb(0.72, 0.75, 0.74),
   });
 
-  page.drawText(gym.gst_enabled ? 'TAX INVOICE' : 'INVOICE', {
+  drawSafe(page, gym.gst_enabled ? 'TAX INVOICE' : 'INVOICE', {
     x: width - margin - 120,
     y: page.getHeight() - 56,
     size: 15,
@@ -85,54 +90,62 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
     color: BRAND,
   });
   right(page, invoice.invoice_no, width - margin, page.getHeight() - 80, bold, 11, WHITE);
-  right(page, `Invoice date: ${formatDate(invoice.invoice_date)}`, width - margin, page.getHeight() - 96, font, 8.5, rgb(0.72, 0.75, 0.74));
+  right(page, `Invoice date: ${formatPdfDate(invoice.invoice_date)}`, width - margin, page.getHeight() - 96, font, 8.5, rgb(0.72, 0.75, 0.74));
 
   // Billed to / service details
-  let y = page.getHeight() - 190;
-  page.drawText('BILLED TO', { x: margin, y, size: 7.5, font: bold, color: MUTED });
-  page.drawText('MEMBERSHIP', { x: width / 2 + 20, y, size: 7.5, font: bold, color: MUTED });
-  y -= 17;
-  page.drawText(invoice.member_name_snapshot, { x: margin, y, size: 12, font: bold, color: INK });
-  page.drawText(invoice.plan_name_snapshot, { x: width / 2 + 20, y, size: 12, font: bold, color: INK });
-  y -= 14;
-  page.drawText(invoice.member_phone_snapshot, { x: margin, y, size: 9, font, color: MUTED });
-  page.drawText(`Member ID: ${invoice.member_code ?? '—'}`, { x: width / 2 + 20, y, size: 9, font, color: MUTED });
-  y -= 13;
+  const sectionTop = page.getHeight() - 190;
+  let leftY = sectionTop;
+  let rightY = sectionTop;
+  drawSafe(page, 'BILLED TO', { x: margin, y: leftY, size: 7.5, font: bold, color: MUTED });
+  drawSafe(page, 'MEMBERSHIP', { x: width / 2 + 20, y: rightY, size: 7.5, font: bold, color: MUTED });
+  leftY -= 17;
+  rightY -= 17;
+  drawSafe(page, invoice.member_name_snapshot, { x: margin, y: leftY, size: 12, font: bold, color: INK });
+  drawSafe(page, invoice.plan_name_snapshot, { x: width / 2 + 20, y: rightY, size: 12, font: bold, color: INK });
+  leftY -= 14;
+  rightY -= 14;
+  drawSafe(page, invoice.member_phone_snapshot, { x: margin, y: leftY, size: 9, font, color: MUTED });
+  drawSafe(page, `Member ID: ${invoice.member_code ?? '-'}`, { x: width / 2 + 20, y: rightY, size: 9, font, color: MUTED });
+  leftY -= 13;
+  rightY -= 13;
   if (invoice.member_address_snapshot) {
     const lines = wrap(invoice.member_address_snapshot, font, 9, contentWidth / 2 - 30);
-    for (const line of lines.slice(0, 2)) {
-      page.drawText(line, { x: margin, y, size: 9, font, color: MUTED });
-      y -= 12;
+    for (const line of lines.slice(0, 3)) {
+      drawSafe(page, line, { x: margin, y: leftY, size: 9, font, color: MUTED });
+      leftY -= 12;
     }
   }
-  page.drawText(`Service period: ${formatDate(invoice.service_period_start)} – ${formatDate(invoice.service_period_end)}`, {
+  drawSafe(page, `Service period: ${formatPdfDate(invoice.service_period_start)} - ${formatPdfDate(invoice.service_period_end)}`, {
     x: width / 2 + 20,
-    y: page.getHeight() - 234,
+    y: rightY,
     size: 9,
     font,
     color: MUTED,
   });
-  page.drawText(`Due date: ${formatDate(invoice.due_date)}`, {
+  rightY -= 13;
+  drawSafe(page, `Due date: ${formatPdfDate(invoice.due_date)}`, {
     x: width / 2 + 20,
-    y: page.getHeight() - 247,
+    y: rightY,
     size: 9,
     font,
     color: MUTED,
   });
+  rightY -= 13;
   if (input.memberEmail) {
-    page.drawText(input.memberEmail, { x: width / 2 + 20, y: page.getHeight() - 260, size: 9, font, color: MUTED });
+    drawSafe(page, input.memberEmail, { x: width / 2 + 20, y: rightY, size: 9, font, color: MUTED });
+    rightY -= 13;
   }
 
   // Table
-  y = page.getHeight() - 292;
+  let y = Math.min(leftY, rightY, page.getHeight() - 268) - 24;
   page.drawRectangle({ x: margin, y: y - 4, width: contentWidth, height: 26, color: INK });
-  page.drawText('DESCRIPTION', { x: margin + 10, y: y + 4, size: 7.5, font: bold, color: WHITE });
-  page.drawText('SERVICE PERIOD', { x: margin + 260, y: y + 4, size: 7.5, font: bold, color: WHITE });
+  drawSafe(page, 'DESCRIPTION', { x: margin + 10, y: y + 4, size: 7.5, font: bold, color: WHITE });
+  drawSafe(page, 'SERVICE PERIOD', { x: margin + 260, y: y + 4, size: 7.5, font: bold, color: WHITE });
   right(page, 'AMOUNT', width - margin - 10, y + 4, bold, 7.5, WHITE);
 
   y -= 32;
-  page.drawText(invoice.plan_name_snapshot, { x: margin + 10, y, size: 10, font: bold, color: INK });
-  page.drawText(`${formatDate(invoice.service_period_start)} – ${formatDate(invoice.service_period_end)}`, {
+  drawSafe(page, invoice.plan_name_snapshot, { x: margin + 10, y, size: 10, font: bold, color: INK });
+  drawSafe(page, `${formatPdfDate(invoice.service_period_start)} - ${formatPdfDate(invoice.service_period_end)}`, {
     x: margin + 260,
     y,
     size: 9,
@@ -164,47 +177,51 @@ export async function buildInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arra
   page.drawText('Balance due', { x: totalsX, y: y + 4, size: 9, font: bold, color: INK });
   right(page, money(invoice.balance_minor), valueX, y + 4, bold, 12, invoice.balance_minor > 0 ? DANGER : INK);
 
-  // Payment details
+  // Payment details (guarded above footer at y = 82)
   let paymentY = y - 48;
-  page.drawText('PAYMENT DETAILS', { x: margin, y: paymentY, size: 7.5, font: bold, color: MUTED });
-  paymentY -= 16;
-  const paidPayments = input.payments.filter((payment) => payment.status === 'paid');
-  if (paidPayments.length === 0) {
-    page.drawText(invoice.balance_minor > 0 ? 'Payment pending. Please contact the gym.' : 'No payment recorded.', {
-      x: margin,
-      y: paymentY,
-      size: 9,
-      font,
-      color: MUTED,
-    });
-  } else {
-    for (const payment of paidPayments.slice(0, 3)) {
-      const mode = payment.mode.replace('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
-      const reference = payment.reference ? ` · Ref ${payment.reference}` : '';
-      page.drawText(
-        `${formatDate(payment.received_at)} · ${mode}${reference} · ${money(payment.amount_minor)}`,
-        { x: margin, y: paymentY, size: 8.5, font, color: MUTED },
-      );
-      paymentY -= 13;
+  if (paymentY > 106) {
+    drawSafe(page, 'PAYMENT DETAILS', { x: margin, y: paymentY, size: 7.5, font: bold, color: MUTED });
+    paymentY -= 16;
+    const paidPayments = input.payments.filter((payment) => payment.status === 'paid');
+    if (paidPayments.length === 0) {
+      drawSafe(page, invoice.balance_minor > 0 ? 'Payment pending. Please contact the gym.' : 'No payment recorded.', {
+        x: margin,
+        y: paymentY,
+        size: 9,
+        font,
+        color: MUTED,
+      });
+    } else {
+      for (const payment of paidPayments.slice(0, 3)) {
+        if (paymentY < 104) break;
+        const mode = payment.mode.replace('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
+        const reference = payment.reference ? ` - Ref ${payment.reference}` : '';
+        drawSafe(
+          page,
+          `${formatPdfDate(payment.received_at)} - ${mode}${reference} - ${money(payment.amount_minor)}`,
+          { x: margin, y: paymentY, size: 8.5, font, color: MUTED },
+        );
+        paymentY -= 13;
+      }
     }
-  }
-  if (invoice.status === 'cancelled') {
-    page.drawText(`CANCELLED: ${invoice.cancellation_reason ?? 'Invoice cancelled by the gym.'}`, {
-      x: margin,
-      y: paymentY - 8,
-      size: 9,
-      font: bold,
-      color: DANGER,
-    });
+    if (invoice.status === 'cancelled' && paymentY > 98) {
+      drawSafe(page, `CANCELLED: ${invoice.cancellation_reason ?? 'Invoice cancelled by the gym.'}`, {
+        x: margin,
+        y: paymentY - 8,
+        size: 9,
+        font: bold,
+        color: DANGER,
+      });
+    }
   }
 
   // Footer
   page.drawLine({ start: { x: margin, y: 82 }, end: { x: width - margin, y: 82 }, thickness: 0.7, color: LINE });
-  page.drawText('This is a computer-generated document.', { x: margin, y: 64, size: 7.5, font, color: MUTED });
+  drawSafe(page, 'This is a computer-generated document.', { x: margin, y: 64, size: 7.5, font, color: MUTED });
   if (gym.gst_enabled && gym.gstin) {
-    page.drawText(`GSTIN: ${gym.gstin}`, { x: margin, y: 52, size: 7.5, font, color: MUTED });
+    drawSafe(page, `GSTIN: ${gym.gstin}`, { x: margin, y: 52, size: 7.5, font, color: MUTED });
   }
-  right(page, `${gym.display_name} · ${gym.phone}`, width - margin, 64, font, 7.5, MUTED);
+  right(page, `${gym.display_name} - ${gym.phone}`, width - margin, 64, font, 7.5, MUTED);
   right(page, 'Thank you for training with us.', width - margin, 52, font, 7.5, MUTED);
 
   if (invoice.status === 'cancelled') {

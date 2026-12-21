@@ -76,8 +76,8 @@ export const adminNav: NavEntry[] = [
     icon: Wallet,
     children: [
       // `end`: otherwise Payments is also highlighted on /admin/payments/upi.
-      { to: '/admin/payments', label: 'Payments', labelKey: 'shell.admin.nav.payments', end: true },
-      { to: '/admin/payments/upi', label: 'UPI verification', labelKey: 'shell.admin.nav.upi' },
+      { to: '/admin/payments', label: 'Payments', labelKey: 'shell.admin.nav.payments', end: true, permission: 'manage_payments' },
+      { to: '/admin/payments/upi', label: 'UPI verification', labelKey: 'shell.admin.nav.upi', permission: 'verify_upi_payments' },
       { to: '/admin/invoices', label: 'Invoices', labelKey: 'shell.admin.nav.invoices' },
       { to: '/admin/coupons', label: 'Coupons', labelKey: 'shell.admin.nav.coupons', permission: 'manage_coupons' },
     ],
@@ -87,16 +87,16 @@ export const adminNav: NavEntry[] = [
     labelKey: 'shell.admin.nav.staffAttendance',
     icon: UserCog,
     children: [
-      { to: '/admin/staff', label: 'Staff', labelKey: 'shell.admin.nav.staff' },
+      { to: '/admin/staff', label: 'Staff', labelKey: 'shell.admin.nav.staff', permission: 'manage_staff' },
       { to: '/admin/attendance', label: 'Attendance', labelKey: 'shell.admin.nav.attendance' },
       { to: '/admin/payroll', label: 'Payroll', labelKey: 'shell.admin.nav.payroll', permission: 'manage_staff' },
       { to: '/admin/timetable', label: 'Timetable', labelKey: 'adminMembers.nav.timetable' },
     ],
   },
   { to: '/admin/notifications', label: 'Reminders', labelKey: 'shell.admin.nav.reminders', icon: BellRing },
-  { to: '/admin/whatsapp', label: 'WhatsApp queue', labelKey: 'shell.admin.nav.whatsapp', icon: MessageCircle },
+  { to: '/admin/whatsapp', label: 'WhatsApp queue', labelKey: 'shell.admin.nav.whatsapp', icon: MessageCircle, permission: 'send_whatsapp' },
   { to: '/admin/reports', label: 'Reports', labelKey: 'shell.admin.nav.reports', icon: BarChart3 },
-  { to: '/admin/settings', label: 'Settings', labelKey: 'shell.admin.nav.settings', icon: Settings },
+  { to: '/admin/settings', label: 'Settings', labelKey: 'shell.admin.nav.settings', icon: Settings, permission: 'manage_settings' },
   { to: '/admin/import', label: 'Import data', labelKey: 'shell.admin.nav.import', icon: FileUp, permission: 'import_data' },
   { to: '/admin/privacy-requests', label: 'Privacy requests', labelKey: 'shell.admin.nav.privacy', icon: ShieldCheck },
   { to: '/admin/audit', label: 'Audit Log', labelKey: 'shell.admin.nav.audit', icon: ScrollText },
@@ -122,11 +122,14 @@ function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
   const { user } = useAuth();
   const language = useLanguage();
   const labelOf = (item: { label: string; labelKey?: TKey }) => (item.labelKey ? translateIn(language, item.labelKey) : item.label);
-  const visibleNav = adminNav.filter((entry) => !entry.permission || user?.permissions?.[entry.permission] !== false).map((entry) =>
-    entry.children
-      ? { ...entry, children: entry.children.filter((child) => !child.permission || user?.permissions?.[child.permission] !== false) }
-      : entry,
-  );
+  const visibleNav = adminNav
+    .filter((entry) => !entry.permission || user?.permissions?.[entry.permission] !== false)
+    .map((entry) =>
+      entry.children
+        ? { ...entry, children: entry.children.filter((child) => !child.permission || user?.permissions?.[child.permission] !== false) }
+        : entry,
+    )
+    .filter((entry) => !entry.children || entry.children.length > 0);
 
   const linkClass = (active: boolean, nested = false) =>
     cn(

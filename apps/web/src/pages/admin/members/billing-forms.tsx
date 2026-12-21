@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { useAuth } from '@/app/auth-context';
 import { computeMembershipEndDate } from '@/lib/membership';
 import { computeInvoiceTotals, formatINR, parseRupeesToMinor } from '@/lib/money';
 import { formatDate, gymToday } from '@/lib/dates';
@@ -87,9 +88,10 @@ export function MembershipPlanForm({
   const validStart = /^\d{4}-\d{2}-\d{2}$/.test(start);
   const endDate = plan && validStart ? computeMembershipEndDate(start, plan) : null;
   const discountMinor = appliedCoupon ? appliedCoupon.discount_minor : parseRupeesToMinor(discountText || '0') ?? 0;
+  const { gym } = useAuth();
   const totals = useMemo(
-    () => (plan ? computeInvoiceTotals({ priceMinor: plan.price_minor, discountMinor, taxRateBps: plan.tax_rate_bps, taxInclusive: plan.tax_inclusive }) : null),
-    [plan, discountMinor],
+    () => (plan ? computeInvoiceTotals({ priceMinor: plan.price_minor, discountMinor, taxRateBps: gym?.gst_enabled ? plan.tax_rate_bps : 0, taxInclusive: plan.tax_inclusive }) : null),
+    [plan, discountMinor, gym?.gst_enabled],
   );
 
   function submit(values: PlanFormValues) {
@@ -218,6 +220,12 @@ export function PaymentForm({
   onSubmit: (values: PaymentSubmit) => void;
 }) {
   const t = useT();
+  const { gym } = useAuth();
+  const allowedModes = gym?.settings.payment_modes;
+  const modeOptions = useMemo(
+    () => (allowedModes?.length ? PAYMENT_MODE_OPTIONS.filter((o) => allowedModes.includes(o.value)) : PAYMENT_MODE_OPTIONS),
+    [allowedModes],
+  );
   const schema = useMemo(
     () =>
       z
@@ -247,7 +255,7 @@ export function PaymentForm({
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { amount_rupees: (balanceMinor / 100).toFixed(2).replace(/\.00$/, ''), mode: 'cash', reference: '', received_at: gymToday(), notes: '' },
+    defaultValues: { amount_rupees: (balanceMinor / 100).toFixed(2).replace(/\.00$/, ''), mode: modeOptions[0]?.value ?? 'cash', reference: '', received_at: gymToday(), notes: '' },
   });
   const mode = watch('mode');
 
@@ -267,7 +275,7 @@ export function PaymentForm({
       )}
     >
       <Input label={t('adminMembers.billing.amountReceived')} required inputMode="decimal" className="tabular" hint={t('adminMembers.billing.balanceHint', { amount: formatINR(balanceMinor) })} {...register('amount_rupees')} error={errors.amount_rupees?.message} />
-      <Select label={t('adminMembers.billing.paymentMode')} required options={PAYMENT_MODE_OPTIONS.map((o) => ({ value: o.value, label: t(PAYMENT_MODE_KEY[o.value]) }))} {...register('mode')} error={errors.mode?.message} />
+      <Select label={t('adminMembers.billing.paymentMode')} required options={modeOptions.map((o) => ({ value: o.value, label: t(PAYMENT_MODE_KEY[o.value]) }))} {...register('mode')} error={errors.mode?.message} />
       <Input label={t('adminMembers.billing.reference')} required={mode !== 'cash'} optional={mode === 'cash'} autoComplete="off" {...register('reference')} error={errors.reference?.message} />
       <DateInput label={t('adminMembers.billing.dateReceived')} required max={gymToday()} {...register('received_at')} error={errors.received_at?.message} />
       <Textarea label={t('adminMembers.billing.note')} optional rows={2} containerClassName="sm:col-span-2" {...register('notes')} error={errors.notes?.message} />

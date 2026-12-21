@@ -235,8 +235,8 @@ function ContactForm({ member }: { member: Member }) {
   const save = useMutation({
     mutationFn: (values: ProfileValues) =>
       api.memberPortal.updateProfile({
-        email: values.email?.trim() || undefined,
-        address: values.address?.trim() || undefined,
+        email: values.email?.trim() ?? '',
+        address: values.address?.trim() ?? '',
         emergency_contact_name: values.emergency_contact_name.trim(),
         emergency_contact_phone: values.emergency_contact_phone.trim(),
         preferred_channel: values.preferred_channel,

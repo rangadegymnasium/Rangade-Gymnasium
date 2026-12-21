@@ -253,7 +253,7 @@ export function parseImportCsv(kind: ImportKind, text: string): ParsedImportFile
   const fileWarnings: string[] = [];
   const parsed = Papa.parse<Record<string, unknown>>(text.replace(/^﻿/, ''), {
     header: true,
-    skipEmptyLines: 'greedy',
+    skipEmptyLines: false,
     transformHeader: (header) => normaliseHeader(header),
   });
   const headers = (parsed.meta.fields ?? []).filter(Boolean);
@@ -273,14 +273,17 @@ export function parseImportCsv(kind: ImportKind, text: string): ParsedImportFile
   if (unknownHeaders.length > 0) {
     fileWarnings.push(`Ignored column${unknownHeaders.length > 1 ? 's' : ''}: ${unknownHeaders.join(', ')}.`);
   }
-  const structural = parsed.errors.filter((error) => error.type !== 'FieldMismatch');
+  const structural = parsed.errors.filter((error) => error.type !== 'FieldMismatch' && error.code !== 'UndetectableDelimiter');
   for (const error of structural.slice(0, 5)) {
     fileErrors.push(`Row ${(error.row ?? 0) + 2}: ${error.message}`);
   }
   if (parsed.errors.some((error) => error.type === 'FieldMismatch')) {
     fileWarnings.push('Some rows have more or fewer cells than the header. Check for stray commas.');
   }
-  const rows = parsed.data.map((record, index) => normaliseImportRecord(kind, record, index + 2))
+  const rows = parsed.data
+    .map((record, index) => ({ record, line: index + 2 }))
+    .filter(({ record }) => Object.values(record).some((v) => String(v ?? '').trim() !== ''))
+    .map(({ record, line }) => normaliseImportRecord(kind, record, line))
     .filter((row) => Object.keys(row).length > 1);
   if (rows.length === 0 && fileErrors.length === 0) fileErrors.push('The file has a header but no data rows.');
   if (rows.length > IMPORT_MAX_ROWS) fileErrors.push(`The file has ${rows.length} rows; split it into files of at most ${IMPORT_MAX_ROWS}.`);

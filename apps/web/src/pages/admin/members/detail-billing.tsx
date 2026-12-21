@@ -44,8 +44,8 @@ export function PaymentsTab({ member }: { member: MemberDetail }) {
   const [recordOpen, setRecordOpen] = useState(false);
   const [reverseTarget, setReverseTarget] = useState<Payment | null>(null);
   const [disputeTarget, setDisputeTarget] = useState<Payment | null>(null);
-  const canRecord = Boolean(user?.permissions.manage_payments);
-  const canReverse = Boolean(user?.permissions.reverse_payments);
+  const canRecord = Boolean(user) && user?.permissions.manage_payments !== false;
+  const canReverse = Boolean(user) && user?.permissions.reverse_payments !== false;
 
   // Payable invoice: the newest issued invoice with a balance.
   const payable = member.invoices.find((inv) => inv.balance_minor > 0 && inv.status === 'finalised') ?? null;

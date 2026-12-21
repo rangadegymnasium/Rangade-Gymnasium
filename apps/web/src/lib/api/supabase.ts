@@ -222,7 +222,7 @@ export const supabaseApi: AppApi = {
     },
     async signOut() {
       const { error } = await getClient().auth.signOut();
-      if (error) throw toApiError(error);
+      if (error) throw toAuthApiError(error);
     },
     async getCurrentUser() {
       return (await bootstrapSession()).user;
@@ -264,7 +264,7 @@ export const supabaseApi: AppApi = {
     },
     async refreshSession() {
       const { error } = await getClient().auth.refreshSession();
-      if (error) throw toApiError(error);
+      if (error) throw toAuthApiError(error);
     },
     onAuthStateChange(callback) {
       try {
@@ -519,7 +519,7 @@ export const supabaseApi: AppApi = {
       const headers = result.columns.map((column) => column.label);
       const rows = result.rows.map((row) => result.columns.map((column) => {
         const value = row[column.key];
-        return csvCell(value !== null && column.format === 'money' ? formatINRPlain(Number(value)) : value);
+        return csvCell(value !== null && value !== undefined && value !== '' && column.format === 'money' ? formatINRPlain(Number(value)) : value);
       }));
       return {
         filename: `${type.replaceAll('_', '-')}-${new Date().toISOString().slice(0, 10)}.csv`,

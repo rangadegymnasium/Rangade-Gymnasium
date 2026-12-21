@@ -115,20 +115,55 @@ async function resolve(client: Client, body: Record<string, unknown>): Promise<R
   return jsonResponse({ email });
 }
 
-async function reset(client: Client, body: Record<string, unknown>): Promise<Response> {
+const RESET_WINDOW_MS = 10 * 60 * 1000;
+const RESET_MAX_PER_KEY = 5;
+const resetAttempts = new Map<string, number[]>();
+
+function isResetRateLimited(key: string): boolean {
+  const now = Date.now();
+  const recent = (resetAttempts.get(key) ?? []).filter((ts) => now - ts < RESET_WINDOW_MS);
+  if (recent.length >= RESET_MAX_PER_KEY) {
+    resetAttempts.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  resetAttempts.set(key, recent);
+  if (resetAttempts.size > 1000) {
+    for (const [k, list] of resetAttempts) {
+      if (list.every((ts) => now - ts >= RESET_WINDOW_MS)) resetAttempts.delete(k);
+    }
+  }
+  return false;
+}
+
+function isInternalLoginEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const lower = email.toLowerCase();
+  return lower.endsWith('@member.rangadegym.in') || lower.endsWith('@rangadegym.in');
+}
+
+async function reset(client: Client, request: Request, body: Record<string, unknown>): Promise<Response> {
   const raw = boundedString(body.email, EMAIL_MAX);
   const email = raw?.trim().toLowerCase() ?? '';
   if (!EMAIL.test(email)) throw new ResponseError(400, 'Enter a valid email address.');
+  const clientIp = request.headers.get('cf-connecting-ip')
+    ?? request.headers.get('x-real-ip')
+    ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown';
+  if (isResetRateLimited(`ip:${clientIp}`) || isResetRateLimited(`email:${email}`)) {
+    return jsonResponse({ error: 'Too many attempts. Wait a few minutes and try again.' }, 429);
+  }
   const { data, error } = await client.rpc('member_reset_email_targets', { p_email: email });
   if (error) {
     console.error('member-sign-in: reset lookup failed', error.code ?? 'unknown');
   } else if (Array.isArray(data)) {
-    // Move each matching member login onto the member's email so Auth can send the reset mail there.
+    // Only move synthetic internal logins onto the member's email; never overwrite a real verified email.
     for (const target of data as Array<{ user_id?: string; auth_email?: string | null; member_email?: string | null }>) {
       if (!target.user_id || !target.member_email) continue;
       if ((target.auth_email ?? '').toLowerCase() === target.member_email.toLowerCase()) continue;
+      if (target.auth_email && !isInternalLoginEmail(target.auth_email)) continue;
       const { error: updateError } = await client.auth.admin.updateUserById(target.user_id, {
-        email: target.member_email, email_confirm: true,
+        email: target.member_email, email_confirm: false,
       }).catch((thrown: unknown) => ({ error: { code: thrown instanceof Error ? thrown.name : 'thrown', status: undefined } }));
       if (updateError) {
         // e.g. the address already belongs to another login: skip it silently.
@@ -151,7 +186,7 @@ serve(async (request) => {
     const body = await readJson(request, 4 * 1024);
     const client = serviceClient();
     if (body.action === 'resolve') return await resolve(client, body);
-    if (body.action === 'reset') return await reset(client, body);
+    if (body.action === 'reset') return await reset(client, request, body);
     throw new ResponseError(400, 'Unknown sign-in action.');
   } catch (error) {
     return errorResponse(error);

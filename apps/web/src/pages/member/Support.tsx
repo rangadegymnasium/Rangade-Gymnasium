@@ -93,7 +93,7 @@ export default function MemberSupport() {
         {gym.isPending ? (
           <Skeleton className="h-20 rounded-[24px]" />
         ) : (
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <ContactTile href={phone ? `tel:${phone}` : undefined} icon={<Phone className="text-brand" />} label={t('member.support.call')} detail={phone ? displayPhone(phone) : t('member.support.notListed')} />
             <ContactTile href={wa ? `https://wa.me/${wa}` : undefined} icon={<MessageCircle className="text-glow-mint" />} label="WhatsApp" detail={wa ? t('member.support.chat') : t('member.support.notListed')} external />
             <ContactTile href={email ? `mailto:${email}` : undefined} icon={<Mail className="text-teal" />} label={t('member.shared.channel.email')} detail={email ?? t('member.support.notListed')} />

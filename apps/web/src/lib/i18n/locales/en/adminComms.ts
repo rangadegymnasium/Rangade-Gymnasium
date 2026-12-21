@@ -662,6 +662,7 @@ export const adminComms = {
       send_whatsapp: 'Send WhatsApp messages from the gym’s number',
       import_data: 'Import existing data (CSV / manual entry)',
       verify_upi_payments: 'Verify UPI payments (administrators only; checked against the gym’s UPI account)',
+      manage_timetable: 'Manage exercise timetable (administrators and trainers by default)',
     },
     names: {
       admin: 'Admin / Owner',

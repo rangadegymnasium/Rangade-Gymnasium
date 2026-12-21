@@ -38,7 +38,9 @@ function minutesBetween(a: string, b: string): number | null {
   if (!/^\d{2}:\d{2}$/.test(a) || !/^\d{2}:\d{2}$/.test(b)) return null;
   const [ah, am] = a.split(':').map(Number);
   const [bh, bm] = b.split(':').map(Number);
-  return (bh! * 60 + bm!) - (ah! * 60 + am!);
+  const diff = (bh! * 60 + bm!) - (ah! * 60 + am!);
+  if (diff === 0) return 0;
+  return diff < 0 ? diff + 24 * 60 : diff;
 }
 
 const timeField = z.string().refine((v) => v === '' || /^\d{2}:\d{2}$/.test(v), { error: () => translate('adminOps.attendance.useHHMM') });
@@ -92,9 +94,9 @@ export function CorrectionDialog({ record, onClose }: { record: AttendanceRecord
     mutationFn: (f: CorrectionForm) => api.attendance.correct({
       attendance_id: record.id,
       status: f.status,
-      // Only send times that changed; the server keeps the existing value for omitted fields.
-      check_in_at: f.check_in && f.check_in !== original.check_in ? f.check_in : undefined,
-      check_out_at: f.check_out && f.check_out !== original.check_out ? f.check_out : undefined,
+      // Only send times that changed; send '' when cleared.
+      check_in_at: f.check_in !== original.check_in ? f.check_in : undefined,
+      check_out_at: f.check_out !== original.check_out ? f.check_out : undefined,
       reason: f.reason.trim(),
     }),
     meta: { silentError: true },

@@ -381,10 +381,10 @@ export function MembershipSheet({ membership, onClose, onAction }: { membership:
       footer={
         <div className="flex w-full flex-wrap gap-2">
           {!closed && <Button onClick={() => onAction('renew')}>{t('adminFinance.membership.renew')}</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('freeze')}>{t('adminFinance.membership.freeze')}</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('extend')}>{t('adminFinance.membership.extend')}</Button>}
+          {status === 'active' && <Button variant="secondary" onClick={() => onAction('freeze')}>{t('adminFinance.membership.freeze')}</Button>}
+          {(status === 'active' || status === 'frozen' || status === 'on_hold') && <Button variant="secondary" onClick={() => onAction('extend')}>{t('adminFinance.membership.extend')}</Button>}
           {!closed && <Button variant="secondary" onClick={() => onAction('dates')}>{t('adminFinance.membership.changeDates')}</Button>}
-          {!closed && <Button variant="secondary" onClick={() => onAction('hold')}>{t(status === 'on_hold' ? 'adminFinance.membership.releaseHold' : 'adminFinance.membership.hold')}</Button>}
+          {(status === 'active' || status === 'on_hold') && <Button variant="secondary" onClick={() => onAction('hold')}>{t(status === 'on_hold' ? 'adminFinance.membership.releaseHold' : 'adminFinance.membership.hold')}</Button>}
         </div>
       }
     >

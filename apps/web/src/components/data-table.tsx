@@ -164,8 +164,10 @@ export function DataTable<T>({
     return sort.direction === 'desc' ? out.reverse() : out;
   }, [rows, sort, serverSorted, columns]);
 
-  const clientPaged = !pagination && pageSize ? sortedRows.slice((localPage - 1) * pageSize, localPage * pageSize) : sortedRows;
-  const pageInfo: DataTablePagination | null = pagination ?? (pageSize ? { page: localPage, pageSize, total: sortedRows.length, onPageChange: setLocalPage } : null);
+  const totalPages = pageSize ? Math.max(1, Math.ceil(sortedRows.length / pageSize)) : 1;
+  const effectivePage = Math.min(localPage, totalPages);
+  const clientPaged = !pagination && pageSize ? sortedRows.slice((effectivePage - 1) * pageSize, effectivePage * pageSize) : sortedRows;
+  const pageInfo: DataTablePagination | null = pagination ?? (pageSize ? { page: effectivePage, pageSize, total: sortedRows.length, onPageChange: setLocalPage } : null);
 
   const toggleSort = (col: DataTableColumn<T>) => {
     const next: SortState | null = !sort || sort.id !== col.id ? { id: col.id, direction: 'asc' } : sort.direction === 'asc' ? { id: col.id, direction: 'desc' } : null;
@@ -304,7 +306,11 @@ export function DataTable<T>({
               clientPaged.map((row, index) => (
                 <tr
                   key={getRowId(row)}
-                  onClick={interactive ? () => activate(row) : undefined}
+                  role={interactive ? 'button' : undefined}
+                  onClick={interactive ? (e) => {
+                    if ((e.target as HTMLElement).closest('a,button,input,select,textarea,[role="button"],[role="checkbox"]')) return;
+                    activate(row);
+                  } : undefined}
                   onKeyDown={interactive ? (e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(row); } } : undefined}
                   tabIndex={interactive ? 0 : undefined}
                   className={cn('group', interactive && 'cursor-pointer outline-none hover:bg-surface-raised focus-visible:bg-surface-raised focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus')}

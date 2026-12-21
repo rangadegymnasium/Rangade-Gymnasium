@@ -86,9 +86,14 @@ export function RecordPaymentDialog({ onClose, membershipId, memberCode }: Recor
     queryFn: () => api.members.list({ search: memberCode, page_size: 5 }),
     enabled: Boolean(memberCode),
   });
+  const linkedApplied = useRef(false);
   useEffect(() => {
+    if (linkedApplied.current) return;
     const exact = linked.data?.rows.find((m) => m.member_code === memberCode);
-    if (exact && !member) setMember(exact);
+    if (exact && !member) {
+      linkedApplied.current = true;
+      setMember(exact);
+    }
   }, [linked.data, memberCode, member]);
 
   const memberships = useQuery({
