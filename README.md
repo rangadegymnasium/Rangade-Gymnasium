@@ -11,6 +11,13 @@ Role-based gym management for the gym owner (Admin), staff and members.
 [![Open web app](https://img.shields.io/badge/Open-web_app-1A1A1A?style=for-the-badge)](https://rangade-gymnasium.vercel.app)
 [![iPhone / iPad: Add to Home Screen](https://img.shields.io/badge/iPhone_%2F_iPad-Add_to_Home_Screen-1A1A1A?style=for-the-badge)](#iphone-and-ipad)
 
+### Scan to open
+
+| Android — download the APK | iPhone / iPad — visit the website |
+|---|---|
+| [![Android app download QR code](docs/qrcodes/android-app-download.png)](https://github.com/rangadegymnasium/Rangade-Gymnasium/releases/latest/download/rangade-gymnasium.apk) | [![iOS website QR code](docs/qrcodes/ios-website.png)](https://rangade-gymnasium.vercel.app) |
+| Scan to download `rangade-gymnasium.apk` | Scan to open the web app in Safari |
+
 | Platform | How to get it |
 |---|---|
 | **Android** (7.0+) | [Download the APK](https://github.com/rangadegymnasium/Rangade-Gymnasium/releases/latest/download/rangade-gymnasium.apk) from the latest release. Google Play: coming soon. |
